@@ -1,12 +1,14 @@
 //! The method markers of the `architecture` group (rust-coding-standards.md §14.2).
 
-use gitaverse_api::{EmptyParams, api_method};
+use gitaverse_api::{EmptyParams, NoParams, api_method};
 use gitaverse_application::architecture::model::ArchDocument;
-use gitaverse_application::architecture::{Discovered, Excerpt, ExportPlan};
+use gitaverse_application::architecture::{Ages, Discovered, DiscoveredAt, Excerpt, ExportPlan};
 
 use crate::schemas::{
-    ArchitectureDiscoverParams, ArchitectureExcerptParams, ArchitectureExportParams,
-    ArchitectureExportWritten, ArchitectureRootParams, ArchitectureSavedWriteParams,
+    ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
+    ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportParams,
+    ArchitectureExportWritten, ArchitectureRepoParams, ArchitectureRootParams,
+    ArchitectureSavedWriteParams, ArchitectureSummaries, ArchitectureSummaryParams,
 };
 
 api_method! {
@@ -23,4 +25,17 @@ api_method! {
     pub ArchitectureExportWrite = "architecture.export.write" (ArchitectureExportParams) -> ArchitectureExportWritten;
     /// `architecture.excerpt`: the cited lines of an evidence, with context.
     pub ArchitectureExcerpt = "architecture.excerpt" (ArchitectureExcerptParams) -> Excerpt;
+    /// `architecture.discoverAt`: the model at a revision of an open repository (cached by
+    /// commit), with the commit and its author time.
+    pub ArchitectureDiscoverAt = "architecture.discoverAt" (ArchitectureDiscoverAtParams) -> DiscoveredAt;
+    /// `architecture.baselines`: the revisions the Since control offers.
+    pub ArchitectureBaselines = "architecture.baselines" (ArchitectureRepoParams) -> ArchitectureBaselineRevisions;
+    /// `architecture.ages`: the commit in which each young part of HEAD's model first appears.
+    pub ArchitectureAges = "architecture.ages" (ArchitectureRepoParams) -> Ages;
+    /// `architecture.summary`: one-line summaries of folders, for the folder home.
+    pub ArchitectureSummary = "architecture.summary" (ArchitectureSummaryParams) -> ArchitectureSummaries;
+    /// `architecture.excerptAt`: the cited lines of a file at a revision.
+    pub ArchitectureExcerptAt = "architecture.excerptAt" (ArchitectureExcerptAtParams) -> Excerpt;
+    /// `architecture.cache.clear`: empties the cache of models.
+    pub ArchitectureCacheClear = "architecture.cache.clear" (NoParams) -> EmptyParams;
 }

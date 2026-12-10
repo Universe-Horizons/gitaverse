@@ -4,10 +4,13 @@
 //!
 //! The group is served after `analysis`. Its methods (`architecture.discover`,
 //! `architecture.saved.read`, `architecture.saved.write`, `architecture.export.preview`,
-//! `architecture.export.write`, `architecture.excerpt`) and its event (`architecture.progress`)
-//! return the application layer's records as they are, the model included, named through the
-//! facade (`gitaverse_application::architecture`); `ElementId` is serde-transparent, so the wire
-//! carries plain strings.
+//! `architecture.export.write`, `architecture.excerpt`; from wave 4 `architecture.discoverAt`,
+//! `architecture.baselines`, `architecture.ages`, `architecture.summary`,
+//! `architecture.excerptAt` and `architecture.cache.clear`) and its event
+//! (`architecture.progress`) return the application layer's records as they are, the model
+//! included, named through the facade (`gitaverse_application::architecture`); the baselines,
+//! which the service answers as pairs, are served as plain records. `ElementId` is
+//! serde-transparent, so the wire carries plain strings.
 //!
 //! Rules: rust-coding-standards.md §14. The group depends only on `gitaverse-api` and the
 //! application layer.

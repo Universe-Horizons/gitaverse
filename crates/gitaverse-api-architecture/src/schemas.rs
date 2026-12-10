@@ -1,11 +1,16 @@
 //! Parameters and event payloads of the `architecture` group. Results are the application's own
-//! records (`Discovered`, `ExportPlan`, `Excerpt`, the saved `ArchDocument`), which serialise with
-//! camelCase names.
+//! records (`Discovered`, `ExportPlan`, `Excerpt`, the saved `ArchDocument`, `DiscoveredAt`,
+//! `Ages`, `RootSummary`), which serialise with camelCase names; the baselines, which the
+//! service answers as pairs, are served as the plain records of
+//! [`ArchitectureBaselineRevisions`].
 
 use gitaverse_api::{Issues, Validate, check};
 use gitaverse_application::architecture::model::{ArchDocument, ArchModel, ExportSections};
-use gitaverse_application::architecture::{ExportChoice, Phase};
+use gitaverse_application::architecture::{Baselines, ExportChoice, Phase, RevInfo, RootSummary};
 use serde::{Deserialize, Serialize};
+
+/// The most folders of one `architecture.summary`.
+pub const MAX_SUMMARY_ROOTS: usize = 64;
 
 /// `architecture.discover`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,4 +129,181 @@ pub struct ArchitectureProgressPayload {
     pub phase: Phase,
     /// Files listed (while listing) or read (while reading) so far.
     pub files: u32,
+}
+
+/// `architecture.discoverAt`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureDiscoverAtParams {
+    /// The open repository.
+    pub repo_id: String,
+    /// The revision (a commit, a tag, `HEAD~10`, ...).
+    pub rev: String,
+}
+
+impl Validate for ArchitectureDiscoverAtParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("repoId", |i| check::repo_id(i, &self.repo_id));
+        issues.field("rev", |i| check::revspec(i, &self.rev));
+    }
+}
+
+/// `architecture.baselines` and `architecture.ages`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureRepoParams {
+    /// The open repository.
+    pub repo_id: String,
+}
+
+impl Validate for ArchitectureRepoParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("repoId", |i| check::repo_id(i, &self.repo_id));
+    }
+}
+
+/// `architecture.summary`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureSummaryParams {
+    /// The folders (absolute paths), 1 to [`MAX_SUMMARY_ROOTS`].
+    pub roots: Vec<String>,
+}
+
+impl Validate for ArchitectureSummaryParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("roots", |i| {
+            check::min_items(i, self.roots.len(), 1);
+            check::max_items(i, self.roots.len(), MAX_SUMMARY_ROOTS);
+            check::each(i, &self.roots, |i, root| check::path_string(i, root));
+        });
+    }
+}
+
+/// `architecture.summary` result: one summary per folder, in their order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchitectureSummaries {
+    /// The summaries.
+    pub summaries: Vec<RootSummary>,
+}
+
+/// `architecture.excerptAt`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureExcerptAtParams {
+    /// The open repository.
+    pub repo_id: String,
+    /// The revision the file is read at.
+    pub rev: String,
+    /// The repository-relative path of the file.
+    pub path: String,
+    /// The first cited line (1-based).
+    pub start: u32,
+    /// How many lines are cited (1 to 400).
+    pub lines: u32,
+}
+
+impl Validate for ArchitectureExcerptAtParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("repoId", |i| check::repo_id(i, &self.repo_id));
+        issues.field("rev", |i| check::revspec(i, &self.rev));
+        issues.field("path", |i| check::repo_relative_path(i, &self.path));
+        issues.field("start", |i| check::at_least(i, self.start, 1));
+        issues.field("lines", |i| check::between(i, self.lines, 1, 400));
+    }
+}
+
+/// A commit some number of commits before HEAD (`HEAD~10`, `HEAD~50`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchitectureCommitsAgo {
+    /// How many commits before HEAD.
+    pub commits: u32,
+    /// The commit id.
+    pub oid: String,
+    /// Its author time, in Unix seconds.
+    pub time: i64,
+    /// The first line of its message.
+    pub summary: String,
+}
+
+/// The newest commit at or before HEAD's date minus some days.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchitectureDaysAgo {
+    /// How many days before HEAD's date.
+    pub days: u32,
+    /// The commit id.
+    pub oid: String,
+    /// Its author time, in Unix seconds.
+    pub time: i64,
+    /// The first line of its message.
+    pub summary: String,
+}
+
+/// A tag and the commit it names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchitectureTag {
+    /// The tag's short name.
+    pub name: String,
+    /// The commit id.
+    pub oid: String,
+    /// Its author time, in Unix seconds.
+    pub time: i64,
+    /// The first line of its message.
+    pub summary: String,
+}
+
+/// `architecture.baselines` result: the revisions the Since control offers, as plain records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchitectureBaselineRevisions {
+    /// HEAD; `null` in a repository without a commit.
+    pub head: Option<RevInfo>,
+    /// `HEAD~10` and `HEAD~50`, those that exist.
+    pub commits_ago: Vec<ArchitectureCommitsAgo>,
+    /// The newest commit at or before HEAD's date minus 7, 30 and 90 days, those that exist.
+    pub days_ago: Vec<ArchitectureDaysAgo>,
+    /// The five newest tags by their commit's date.
+    pub tags: Vec<ArchitectureTag>,
+}
+
+impl From<Baselines> for ArchitectureBaselineRevisions {
+    fn from(b: Baselines) -> Self {
+        Self {
+            head: b.head,
+            commits_ago: b
+                .commits_ago
+                .into_iter()
+                .map(|(commits, r)| ArchitectureCommitsAgo {
+                    commits,
+                    oid: r.oid,
+                    time: r.time,
+                    summary: r.summary,
+                })
+                .collect(),
+            days_ago: b
+                .days_ago
+                .into_iter()
+                .map(|(days, r)| ArchitectureDaysAgo {
+                    days,
+                    oid: r.oid,
+                    time: r.time,
+                    summary: r.summary,
+                })
+                .collect(),
+            tags: b
+                .tags
+                .into_iter()
+                .map(|(name, r)| ArchitectureTag {
+                    name,
+                    oid: r.oid,
+                    time: r.time,
+                    summary: r.summary,
+                })
+                .collect(),
+        }
+    }
 }

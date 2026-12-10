@@ -4,34 +4,44 @@ use std::future::Future;
 use std::sync::Arc;
 
 use gitaverse_api::{
-    EmptyParams, EventScope, Method, MethodGroup, MethodGroupBuilder, RequestContext,
+    EmptyParams, EventScope, Method, MethodGroup, MethodGroupBuilder, NoParams, RequestContext,
 };
 use gitaverse_application::architecture::model::ArchDocument;
 use gitaverse_application::architecture::{
-    ArchitectureService, Discovered, Excerpt, ExportPlan, ExportRequest, Progress,
+    Ages, ArchitectureService, Discovered, DiscoveredAt, Excerpt, ExportPlan, ExportRequest,
+    Progress,
 };
 use gitaverse_domain::RepoId;
 use gitaverse_kernel::Result;
 
 use crate::events::ArchitectureProgress;
 use crate::methods::{
-    ArchitectureDiscover, ArchitectureExcerpt, ArchitectureExportPreview, ArchitectureExportWrite,
-    ArchitectureSavedRead, ArchitectureSavedWrite,
+    ArchitectureAges, ArchitectureBaselines, ArchitectureCacheClear, ArchitectureDiscover,
+    ArchitectureDiscoverAt, ArchitectureExcerpt, ArchitectureExcerptAt, ArchitectureExportPreview,
+    ArchitectureExportWrite, ArchitectureSavedRead, ArchitectureSavedWrite, ArchitectureSummary,
 };
 use crate::schemas::{
-    ArchitectureDiscoverParams, ArchitectureExcerptParams, ArchitectureExportParams,
-    ArchitectureExportWritten, ArchitectureProgressPayload, ArchitectureRootParams,
-    ArchitectureSavedWriteParams,
+    ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
+    ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportParams,
+    ArchitectureExportWritten, ArchitectureProgressPayload, ArchitectureRepoParams,
+    ArchitectureRootParams, ArchitectureSavedWriteParams, ArchitectureSummaries,
+    ArchitectureSummaryParams,
 };
 
 /// Every method name, in registration order.
-pub const ARCHITECTURE_METHOD_NAMES: [&str; 6] = [
+pub const ARCHITECTURE_METHOD_NAMES: [&str; 12] = [
     "architecture.discover",
     "architecture.saved.read",
     "architecture.saved.write",
     "architecture.export.preview",
     "architecture.export.write",
     "architecture.excerpt",
+    "architecture.discoverAt",
+    "architecture.baselines",
+    "architecture.ages",
+    "architecture.summary",
+    "architecture.excerptAt",
+    "architecture.cache.clear",
 ];
 
 /// Every event name.
@@ -136,6 +146,60 @@ async fn excerpt(
         .await
 }
 
+async fn discover_at(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    p: ArchitectureDiscoverAtParams,
+) -> Result<DiscoveredAt> {
+    let repo = RepoId::parse(&p.repo_id)?;
+    s.discover_at(&repo, &p.rev, ctx.options()).await
+}
+
+async fn baselines(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    p: ArchitectureRepoParams,
+) -> Result<ArchitectureBaselineRevisions> {
+    let repo = RepoId::parse(&p.repo_id)?;
+    s.baselines(&repo, ctx.options()).await.map(Into::into)
+}
+
+async fn ages(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    p: ArchitectureRepoParams,
+) -> Result<Ages> {
+    let repo = RepoId::parse(&p.repo_id)?;
+    s.ages(&repo, ctx.options()).await
+}
+
+async fn summary(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    p: ArchitectureSummaryParams,
+) -> Result<ArchitectureSummaries> {
+    let summaries = s.summaries(&p.roots, ctx.options()).await?;
+    Ok(ArchitectureSummaries { summaries })
+}
+
+async fn excerpt_at(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    p: ArchitectureExcerptAtParams,
+) -> Result<Excerpt> {
+    let repo = RepoId::parse(&p.repo_id)?;
+    s.excerpt_at(&repo, &p.rev, &p.path, p.start, p.lines, ctx.options())
+        .await
+}
+
+async fn cache_clear(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    _p: NoParams,
+) -> Result<EmptyParams> {
+    s.clear_cache(ctx.options()).await.map(|()| EmptyParams {})
+}
+
 /// Builds the `architecture` group.
 pub fn architecture_methods(deps: ArchitectureApiDeps) -> MethodGroup {
     let s = deps.service;
@@ -146,5 +210,11 @@ pub fn architecture_methods(deps: ArchitectureApiDeps) -> MethodGroup {
     let b = on::<ArchitectureExportPreview, _, _>(b, &s, export_preview);
     let b = on::<ArchitectureExportWrite, _, _>(b, &s, export_write);
     let b = on::<ArchitectureExcerpt, _, _>(b, &s, excerpt);
+    let b = on::<ArchitectureDiscoverAt, _, _>(b, &s, discover_at);
+    let b = on::<ArchitectureBaselines, _, _>(b, &s, baselines);
+    let b = on::<ArchitectureAges, _, _>(b, &s, ages);
+    let b = on::<ArchitectureSummary, _, _>(b, &s, summary);
+    let b = on::<ArchitectureExcerptAt, _, _>(b, &s, excerpt_at);
+    let b = on::<ArchitectureCacheClear, _, _>(b, &s, cache_clear);
     b.event::<ArchitectureProgress>().build()
 }

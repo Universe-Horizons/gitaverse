@@ -16,20 +16,25 @@ use gitaverse_api::{
 };
 use gitaverse_api_architecture::{
     ARCHITECTURE_EVENT_NAMES, ARCHITECTURE_METHOD_NAMES, ArchitectureApiDeps,
-    ArchitectureDiscoverParams, ArchitectureExcerptParams, ArchitectureExportParams,
-    ArchitectureExportWritten, ArchitectureProgressPayload, ArchitectureSavedWriteParams,
+    ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
+    ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportParams,
+    ArchitectureExportWritten, ArchitectureProgressPayload, ArchitectureRepoParams,
+    ArchitectureSavedWriteParams, ArchitectureSummaries, ArchitectureSummaryParams,
     architecture_methods,
 };
 use gitaverse_application::analysis::{InlinePool, RepoResolver};
-use gitaverse_application::architecture::model::{ArchDocument, ArchModel, ExportSections};
+use gitaverse_application::architecture::model::{
+    ArchDocument, ArchModel, ArchSummary, ExportSections,
+};
 use gitaverse_application::architecture::{
-    ArchitectureDeps, ArchitectureService, Discovered, Excerpt, ExportChoice, ExportPlan, Phase,
-    SavedFile,
+    Ages, ArchitectureDeps, ArchitectureService, Baselines, Discovered, DiscoveredAt, Excerpt,
+    ExportChoice, ExportPlan, Phase, RevInfo, RootSummary, SavedFile, SummarySource,
 };
 use gitaverse_application::{SettingsService, SettingsServiceDeps};
 use gitaverse_domain::{RepoId, RepositoryInfo};
 use gitaverse_kernel::{CallOptions, ErrorCode, Result as KResult};
 use gitaverse_ports::{GitEngine, Platform};
+use gitaverse_testing::read_model::{InMemoryReadModel, ScenarioBuilder, ScenarioCommit};
 use gitaverse_testing::{FakeClock, InMemoryDocumentStore, InMemoryFileSystem};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -170,6 +175,12 @@ fn registers_every_method_and_event_in_order() {
             "architecture.export.preview",
             "architecture.export.write",
             "architecture.excerpt",
+            "architecture.discoverAt",
+            "architecture.baselines",
+            "architecture.ages",
+            "architecture.summary",
+            "architecture.excerptAt",
+            "architecture.cache.clear",
         ]
     );
     let group = architecture_methods(ArchitectureApiDeps { service: service() });
@@ -195,6 +206,18 @@ fn every_method_refuses_a_non_object_and_an_unknown_key() {
             "architecture.excerpt",
             json!({ "root": "/repo", "path": "a.rs", "start": 1, "lines": 3 }),
         ),
+        (
+            "architecture.discoverAt",
+            json!({ "repoId": "r-1", "rev": "v1" }),
+        ),
+        ("architecture.baselines", json!({ "repoId": "r-1" })),
+        ("architecture.ages", json!({ "repoId": "r-1" })),
+        ("architecture.summary", json!({ "roots": ["/repo"] })),
+        (
+            "architecture.excerptAt",
+            json!({ "repoId": "r-1", "rev": "HEAD", "path": "a.rs", "start": 1, "lines": 3 }),
+        ),
+        ("architecture.cache.clear", json!({})),
     ];
     for (name, params) in good {
         assert!(r.valid(name, params.clone()), "{name} accepts its params");
@@ -262,6 +285,52 @@ fn validates_each_rule() {
     assert!(!excerpt("src/a.rs", 0, 1));
     assert!(!excerpt("src/a.rs", 1, 0));
     assert!(!excerpt("src/a.rs", 1, 401));
+    // A model at a revision: a repository id and a revision that could be one.
+    let at = |repo: &str, rev: &str| {
+        r.valid(
+            "architecture.discoverAt",
+            json!({ "repoId": repo, "rev": rev }),
+        )
+    };
+    assert!(at("r-1", "HEAD~10"));
+    assert!(at("r-1", "v1.2.0"));
+    assert!(!at("", "HEAD"));
+    assert!(!at("r-1", ""));
+    assert!(!at("r-1", "-x"));
+    assert!(!at("r-1", "a\nb"));
+    assert!(!r.valid("architecture.discoverAt", json!({ "repoId": "r-1" })));
+    for name in ["architecture.baselines", "architecture.ages"] {
+        assert!(r.valid(name, json!({ "repoId": "r-1" })));
+        assert!(!r.valid(name, json!({ "repoId": "" })));
+        assert!(!r.valid(name, json!({})));
+    }
+    // Summaries: 1 to 64 folders, each a path.
+    let roots = |n: usize| (0..n).map(|i| format!("/r{i}")).collect::<Vec<_>>();
+    assert!(r.valid("architecture.summary", json!({ "roots": roots(1) })));
+    assert!(r.valid("architecture.summary", json!({ "roots": roots(64) })));
+    assert!(!r.valid("architecture.summary", json!({ "roots": roots(0) })));
+    assert!(!r.valid("architecture.summary", json!({ "roots": roots(65) })));
+    assert!(!r.valid("architecture.summary", json!({ "roots": ["/a", ""] })));
+    assert!(!r.valid(
+        "architecture.summary",
+        json!({ "roots": ["x".repeat(4097)] })
+    ));
+    // An excerpt at a revision: the excerpt's rules and a revision.
+    let excerpt_at = |rev: &str, path: &str, start: u32, lines: u32| {
+        r.valid(
+            "architecture.excerptAt",
+            json!({ "repoId": "r-1", "rev": rev, "path": path, "start": start, "lines": lines }),
+        )
+    };
+    assert!(excerpt_at("v1", "src/a.rs", 1, 400));
+    assert!(!excerpt_at("", "src/a.rs", 1, 1));
+    assert!(!excerpt_at("v1", "../a.rs", 1, 1));
+    assert!(!excerpt_at("v1", "src/a.rs", 0, 1));
+    assert!(!excerpt_at("v1", "src/a.rs", 1, 401));
+    assert!(!r.valid(
+        "architecture.excerptAt",
+        json!({ "rev": "v1", "path": "a.rs", "start": 1, "lines": 1 })
+    ));
 }
 
 #[test]
@@ -307,6 +376,75 @@ fn parameter_and_result_types_survive_a_json_round_trip() {
         round_trip(&written),
         json!({ "written": ["docs/architecture.md"] })
     );
+    let at = ArchitectureDiscoverAtParams {
+        repo_id: "r-1".into(),
+        rev: "v1".into(),
+    };
+    assert_eq!(round_trip(&at), json!({ "repoId": "r-1", "rev": "v1" }));
+    let repo = ArchitectureRepoParams {
+        repo_id: "r-1".into(),
+    };
+    assert_eq!(round_trip(&repo), json!({ "repoId": "r-1" }));
+    let summary = ArchitectureSummaryParams {
+        roots: vec!["/a".into(), "/b".into()],
+    };
+    assert_eq!(round_trip(&summary), json!({ "roots": ["/a", "/b"] }));
+    let excerpt_at = ArchitectureExcerptAtParams {
+        repo_id: "r-1".into(),
+        rev: "v1".into(),
+        path: "a.rs".into(),
+        start: 2,
+        lines: 3,
+    };
+    assert_eq!(
+        round_trip(&excerpt_at),
+        json!({ "repoId": "r-1", "rev": "v1", "path": "a.rs", "start": 2, "lines": 3 })
+    );
+    let rev = |n: i64| RevInfo {
+        oid: format!("{n:040}"),
+        time: 1_700_000_000 + n,
+        summary: format!("Commit {n}"),
+    };
+    let baselines = ArchitectureBaselineRevisions::from(Baselines {
+        head: Some(rev(3)),
+        commits_ago: vec![(10, rev(2))],
+        days_ago: vec![(7, rev(1))],
+        tags: vec![("v1".into(), rev(0))],
+    });
+    assert_eq!(
+        round_trip(&baselines),
+        json!({
+            "head": { "oid": format!("{:040}", 3), "time": 1_700_000_003, "summary": "Commit 3" },
+            "commitsAgo": [
+                { "commits": 10, "oid": format!("{:040}", 2), "time": 1_700_000_002, "summary": "Commit 2" },
+            ],
+            "daysAgo": [
+                { "days": 7, "oid": format!("{:040}", 1), "time": 1_700_000_001, "summary": "Commit 1" },
+            ],
+            "tags": [
+                { "name": "v1", "oid": format!("{:040}", 0), "time": 1_700_000_000, "summary": "Commit 0" },
+            ],
+        })
+    );
+    assert_eq!(
+        round_trip(&ArchitectureBaselineRevisions::from(Baselines::default())),
+        json!({ "head": null, "commitsAgo": [], "daysAgo": [], "tags": [] })
+    );
+    let summaries = ArchitectureSummaries {
+        summaries: vec![RootSummary {
+            root: "/a".into(),
+            source: SummarySource::Nothing,
+            services: Vec::new(),
+            data_stores: Vec::new(),
+            caches_only: false,
+            externals: Vec::new(),
+            counts: ArchSummary::default(),
+            drift: None,
+        }],
+    };
+    let json = round_trip(&summaries);
+    assert_eq!(json["summaries"][0]["source"], "nothing");
+    assert!(json["summaries"][0].get("drift").is_none());
     let progress = ArchitectureProgressPayload {
         root: "/repo".into(),
         phase: Phase::Reading,
@@ -551,5 +689,229 @@ fn errors_of_the_service_arrive_with_their_codes() {
             .await
             .unwrap_err();
         assert_eq!(not_markdown.code(), ErrorCode::InvalidArgument);
+    });
+}
+
+struct OneRepo {
+    info: RepositoryInfo,
+    engine: GitEngine,
+}
+
+impl RepoResolver for OneRepo {
+    fn resolve(&self, id: &RepoId) -> Option<(RepositoryInfo, GitEngine)> {
+        (id == &self.info.id).then(|| (self.info.clone(), self.engine.clone()))
+    }
+}
+
+/// A compose file of an API built from the folder and `extra` services.
+fn compose(extra: &str) -> String {
+    format!("services:\n  api:\n    build: .\n{extra}")
+}
+
+/// The group over a scripted repository: v1 (an API) and v2 (a cache added), tagged `v1`, and
+/// the in-memory folder `/repo` of the other tests.
+fn history_rig() -> (Rig, String, String) {
+    let b = ScenarioBuilder::new()
+        .commit(
+            "c1",
+            ScenarioCommit::new()
+                .file("docker-compose.yml", compose(""))
+                .file("README.md", "# Shop\n\nThe first version.\n")
+                .message("First"),
+        )
+        .tag("v1", None, None)
+        .commit(
+            "c2",
+            ScenarioCommit::new()
+                .file(
+                    "docker-compose.yml",
+                    compose("  cache:\n    image: redis:7\n"),
+                )
+                .message("Second"),
+        );
+    let data = b.build();
+    let git = InMemoryReadModel::new(&data);
+    let fs = InMemoryFileSystem::default();
+    fs.seed([(
+        "/repo/docker-compose.yml",
+        compose("  db:\n    image: postgres:16\n"),
+    )]);
+    let service = Arc::new(ArchitectureService::new(ArchitectureDeps {
+        fs: Arc::new(fs),
+        repos: Arc::new(OneRepo {
+            info: data.repo.clone(),
+            engine: GitEngine::from(git.engine()),
+        }),
+        settings: Arc::new(SettingsService::new(SettingsServiceDeps {
+            store: Arc::new(InMemoryDocumentStore::new()),
+            clock: Arc::new(FakeClock::new()),
+            platform: Platform::Linux,
+            known_commands: None,
+        })),
+        documents: Arc::new(InMemoryDocumentStore::new()),
+        clock: Arc::new(FakeClock::new()),
+        pool: Arc::new(InlinePool),
+    }));
+    let methods = architecture_methods(ArchitectureApiDeps { service })
+        .methods()
+        .to_vec();
+    (
+        Rig {
+            methods,
+            events: Arc::new(Recorder::default()),
+        },
+        data.repo.id.as_str().to_owned(),
+        b.oid("c1").as_str().to_owned(),
+    )
+}
+
+fn keys(v: &Value) -> Vec<&str> {
+    v.as_object().unwrap().keys().map(String::as_str).collect()
+}
+
+#[test]
+fn the_methods_of_a_repositorys_history_are_served_with_the_names_of_the_wire() {
+    smol::block_on(async {
+        let (r, repo, c1) = history_rig();
+
+        let at = r
+            .call(
+                "architecture.discoverAt",
+                json!({ "repoId": repo, "rev": "v1" }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(keys(&at), ["model", "oid", "time", "cached"]);
+        assert_eq!(at["oid"], c1.as_str());
+        assert_eq!(at["cached"], false);
+        let typed: DiscoveredAt = serde_json::from_value(at).unwrap();
+        assert!(typed.model.containers.iter().all(|c| &*c.name != "cache"));
+        let again = r
+            .call(
+                "architecture.discoverAt",
+                json!({ "repoId": repo, "rev": c1 }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(again["cached"], true);
+
+        let baselines = r
+            .call("architecture.baselines", json!({ "repoId": repo }))
+            .await
+            .unwrap();
+        assert_eq!(keys(&baselines), ["head", "commitsAgo", "daysAgo", "tags"]);
+        assert_eq!(keys(&baselines["head"]), ["oid", "time", "summary"]);
+        assert_eq!(baselines["head"]["summary"], "Second");
+        assert_eq!(baselines["tags"][0]["name"], "v1");
+        assert_eq!(baselines["tags"][0]["oid"], c1.as_str());
+        assert_eq!(baselines["tags"][0]["summary"], "First");
+        let typed: ArchitectureBaselineRevisions = serde_json::from_value(baselines).unwrap();
+        assert_eq!(typed.commits_ago, []);
+
+        let ages = r
+            .call("architecture.ages", json!({ "repoId": repo }))
+            .await
+            .unwrap();
+        assert_eq!(
+            keys(&ages),
+            ["head", "windowDays", "parts", "probes", "cut"]
+        );
+        assert_eq!(ages["windowDays"], 90);
+        let typed: Ages = serde_json::from_value(ages.clone()).unwrap();
+        let cache = typed
+            .parts
+            .iter()
+            .find(|(id, _)| id.as_str().ends_with("#cache"))
+            .map(|(id, _)| id.as_str().to_owned())
+            .unwrap();
+        let seen = &ages["parts"][cache.as_str()];
+        assert_eq!(keys(seen), ["by", "after", "exact"]);
+        assert_eq!(seen["after"]["oid"], c1.as_str());
+        assert_eq!(seen["exact"], true);
+        // The root dates what it holds, with no `after`.
+        let root = typed
+            .parts
+            .iter()
+            .find(|(_, s)| s.after.is_none())
+            .map(|(id, _)| id.as_str().to_owned())
+            .unwrap();
+        assert_eq!(keys(&ages["parts"][root.as_str()]), ["by", "exact"]);
+
+        let summary = r
+            .call(
+                "architecture.summary",
+                json!({ "roots": ["/repo", "/nowhere"] }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(keys(&summary), ["summaries"]);
+        let first = &summary["summaries"][0];
+        assert_eq!(
+            keys(first),
+            [
+                "root",
+                "source",
+                "services",
+                "dataStores",
+                "cachesOnly",
+                "externals",
+                "counts"
+            ]
+        );
+        assert_eq!(first["source"], "quick");
+        assert_eq!(first["dataStores"], json!(["PostgreSQL"]));
+        assert_eq!(summary["summaries"][1]["source"], "nothing");
+        let typed: ArchitectureSummaries = serde_json::from_value(summary).unwrap();
+        assert_eq!(typed.summaries.len(), 2);
+
+        let excerpt = r
+            .call(
+                "architecture.excerptAt",
+                json!({ "repoId": repo, "rev": "v1", "path": "README.md", "start": 3, "lines": 1 }),
+            )
+            .await
+            .unwrap();
+        let typed: Excerpt = serde_json::from_value(excerpt).unwrap();
+        assert_eq!(typed.cited_start, 3);
+        assert!(typed.lines.iter().any(|l| l.contains("first version")));
+
+        let cleared = r.call("architecture.cache.clear", json!({})).await.unwrap();
+        assert_eq!(cleared, json!({}));
+        let after = r
+            .call(
+                "architecture.discoverAt",
+                json!({ "repoId": repo, "rev": c1 }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(after["cached"], false);
+    });
+}
+
+#[test]
+fn errors_of_a_repositorys_history_arrive_with_their_codes() {
+    smol::block_on(async {
+        let (r, repo, _) = history_rig();
+        let closed = r
+            .call("architecture.ages", json!({ "repoId": "closed-repo" }))
+            .await
+            .unwrap_err();
+        assert_eq!(closed.code(), ErrorCode::NotFound);
+        let unknown = r
+            .call(
+                "architecture.discoverAt",
+                json!({ "repoId": repo, "rev": "no-such-tag" }),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(unknown.code(), ErrorCode::UnknownRevision);
+        let missing = r
+            .call(
+                "architecture.excerptAt",
+                json!({ "repoId": repo, "rev": "v1", "path": "nope.rs", "start": 1, "lines": 1 }),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(missing.code(), ErrorCode::NotFound);
     });
 }
