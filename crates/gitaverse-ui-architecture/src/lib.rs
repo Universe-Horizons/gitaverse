@@ -4,7 +4,10 @@
 //! Architecture is a second view of a repository or folder tab: the outline of every part by
 //! kind, the diagrams (Overview, Context, Containers, Components, Data, Flows, CI/CD) in the
 //! colours of the ten kinds with their legend, and the details of the selected part with its
-//! evidence. The view renders `gitaverse_ui_model::AppState::active_architecture` through
+//! evidence. With a Since baseline every part, link and row that is new, changed or removed
+//! says so with a badge and its border's colour (a removed part stays in place, greyed and
+//! hatched), a part added in the last 90 days glows and shows its age, and a change of Since
+//! moves the picture through a transition. The view renders `gitaverse_ui_model::AppState::active_architecture` through
 //! `gitaverse_ui_theme::StoreHandle` and calls the store's actions; everything it shows (the
 //! layout, the routes, the highlight, the frames of what moves, the texts) is computed by
 //! `gitaverse_ui_model::architecture` and every colour comes from `gitaverse_ui_theme`
@@ -21,6 +24,7 @@
 //! - [`ArchDots`]: the dots that run along the links, laid over the diagram beside it (never
 //!   inside it), with the only timer of the view; it rests ten seconds after the last touch.
 
+mod changes;
 mod details;
 mod diagram;
 mod dots;

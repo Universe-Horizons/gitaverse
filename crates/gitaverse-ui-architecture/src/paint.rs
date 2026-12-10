@@ -1,24 +1,24 @@
 //! What the views share for painting: colours from the theme's tokens with a strength, the
-//! icon chip in a kind's colour, the status badge, and a link's path in canvas coordinates.
+//! icon chip in a kind's colour, the status badge, the glow of a fairly new part and its age,
+//! the round status mark of a link, and a link's path in canvas coordinates.
 //!
 //! Every colour is a token of `gitaverse_ui_theme::Theme`; the kinds' through
 //! `Theme::arch_color`. Nothing here decides anything: tones, statuses and routes are the view
 //! model's.
 
 use gitaverse_ui_model::ThemeKind;
-use gitaverse_ui_model::architecture::{Route, Status, Tone};
+use gitaverse_ui_model::architecture::{AgeView, Route, Status, Tone, status_icon, status_word};
 use gitaverse_ui_model::graph::{PathCommand, Point as ModelPoint};
 use gitaverse_ui_theme::metrics::{font, radius};
 use gitaverse_ui_theme::{Icon, IconName, Theme};
 use gpui::{
-    Bounds, Div, Hsla, ParentElement, PathBuilder, Pixels, Point, Rgba, Styled, Window, div, point,
-    prelude::FluentBuilder as _, px,
+    Bounds, BoxShadow, Div, Hsla, ParentElement, PathBuilder, Pixels, Point, Rgba, Styled, Window,
+    div, point, prelude::FluentBuilder as _, px,
 };
 
-use crate::labels::status_word;
 use crate::sizes::{
-    BADGE_HEIGHT, BADGE_ICON, DASH, LAYER_TINT, MIN_LINK_WIDTH, TINT_DARK, TINT_LIGHT, f32_of,
-    zoomed,
+    AGE_DOT, AGE_GAP, BADGE_HEIGHT, BADGE_ICON, DASH, GLOW_BLUR, LAYER_TINT, MIN_LINK_WIDTH,
+    TINT_DARK, TINT_LIGHT, f32_of, zoomed,
 };
 
 /// `color` with its opacity multiplied by `strength`.
@@ -66,13 +66,15 @@ pub(crate) fn status_color(t: &Theme, status: Option<Status>) -> Option<Rgba> {
     }
 }
 
-/// The icon of a status badge.
-pub(crate) const fn status_icon(status: Status) -> IconName {
-    match status {
-        Status::New | Status::Unchanged => IconName::Add,
-        Status::Changed => IconName::Difference,
-        Status::Removed => IconName::Remove,
-    }
+/// The icon of a status badge: the view model's (`Add`, `Difference`, `Remove`).
+pub(crate) fn status_glyph(status: Status) -> IconName {
+    icon_of(status_icon(status))
+}
+
+/// The theme has no blur: the high-contrast theme, where age is the dot at full strength and
+/// the text in `text`, and no glow is drawn (ui-spec.md section 15.4).
+pub(crate) fn no_blur(t: &Theme) -> bool {
+    t.kind == ThemeKind::HighContrast
 }
 
 /// The icon the view model names (a Material Symbols name); the kinds use existing glyphs only
@@ -117,9 +119,22 @@ pub(crate) const fn chip_shape(round: bool) -> &'static str {
 /// `font::BADGE` semibold, 16 px high at 100 %; with `word` false only the icon (a card below
 /// 40 % zoom). `None` for an unchanged part.
 pub(crate) fn badge(status: Option<Status>, zoom: f64, word: bool, t: &Theme) -> Option<Div> {
-    let s = status?;
-    let text = status_word(s)?;
-    let color = status_color(t, Some(s))?;
+    faded_badge(status?, zoom, word, 1.0, t)
+}
+
+/// [`badge`] at the strength `strength` (0 to 1): the old and the new badge cross-fade while a
+/// change of Since moves the picture (section 15.7). The strength is in the colours, never an
+/// element opacity, so the fill never shows through the word.
+pub(crate) fn faded_badge(
+    status: Status,
+    zoom: f64,
+    word: bool,
+    strength: f32,
+    t: &Theme,
+) -> Option<Div> {
+    let color = status_color(t, Some(status))?;
+    let text = status_word(status);
+    let ink = alpha(t.ink, strength);
     Some(
         div()
             .flex()
@@ -129,17 +144,56 @@ pub(crate) fn badge(status: Option<Status>, zoom: f64, word: bool, t: &Theme) ->
             .h(zoomed(BADGE_HEIGHT, zoom))
             .px(zoomed(px(5.0), zoom))
             .rounded(zoomed(radius::XS, zoom))
-            .bg(color)
-            .text_color(t.ink)
+            .bg(alpha(color, strength))
+            .text_color(ink)
             .text_size(zoomed(font::BADGE, zoom))
             .font_weight(font::SEMIBOLD)
+            .whitespace_nowrap()
             .child(
-                Icon::new(status_icon(s))
+                Icon::new(status_glyph(status))
                     .size(zoomed(BADGE_ICON, zoom))
-                    .color(t.ink),
+                    .color(ink),
             )
             .when(word, |d| d.child(text)),
     )
+}
+
+/// The glow of a fairly new part (section 15.4): a drop shadow with no offset, 14 px blur, in
+/// `add` at `strength`. The focus ring is box shadows too, so a card puts both in one list.
+pub(crate) fn glow_shadow(t: &Theme, strength: f32, zoom: f64) -> BoxShadow {
+    BoxShadow {
+        color: alpha(t.add, strength),
+        offset: point(px(0.0), px(0.0)),
+        blur_radius: zoomed(GLOW_BLUR, zoom),
+        spread_radius: px(0.0),
+        inset: false,
+    }
+}
+
+/// The age at the end of a row or of a card's last line (section 15.4): a 6 px dot in `add` at
+/// the step's dot opacity, then the short text in `muted`, mono; in the high-contrast theme the
+/// dot at full strength and the text in `text`. A bracket whose older end is unknown has no
+/// step: the text alone.
+pub(crate) fn age_mark(age: &AgeView, zoom: f64, t: &Theme) -> Div {
+    let hc = no_blur(t);
+    let dot = age.step.map(|s| if hc { 1.0 } else { s.dot() });
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(zoomed(AGE_GAP, zoom))
+        .whitespace_nowrap()
+        .font_family(gitaverse_ui_theme::fonts::MONO)
+        .text_size(zoomed(font::CAPTION, zoom))
+        .text_color(if hc { t.text } else { t.muted })
+        .children(dot.map(|a| {
+            div()
+                .flex_none()
+                .size(zoomed(AGE_DOT, zoom))
+                .rounded_full()
+                .bg(alpha(t.add, a))
+        }))
+        .child(age.chip.clone())
 }
 
 // ------------------------------------------------------------------ links

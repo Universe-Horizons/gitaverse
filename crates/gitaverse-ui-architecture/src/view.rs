@@ -1,8 +1,9 @@
 //! [`ArchitectureView`]: the view the window shows while a tab's Architecture is shown
-//! (ui-spec.md sections 2 to 7): the outline at `layout::LEFT_PANEL`, the diagram pane between,
-//! Details at `layout::RIGHT_PANEL`; the pane head with the seven tabs, Refresh, Save, Export
-//! and the live region; the lines of the whole-view states; the thin bar of the diagram tabs;
-//! the legend under the canvas and the privacy line.
+//! (ui-spec.md sections 2 to 8): the outline at `layout::LEFT_PANEL`, the diagram pane between,
+//! Details at `layout::RIGHT_PANEL`; the pane head with the seven tabs, the live region, Since
+//! with its menu, Refresh, Save and Export (wrapping onto a second row when they do not fit);
+//! the lines of the whole-view states; the thin bar of the diagram tabs; the legend under the
+//! canvas, with its Status and Fairly new groups; and the privacy line.
 //!
 //! This is the shell: GPUI renders it again with every view under it that is notified (a tick
 //! of the dots), so it holds only these few elements and embeds the outline, the diagram and
@@ -12,38 +13,43 @@
 use std::sync::Arc;
 
 use gitaverse_ui_model::architecture::{
-    ArchMenu, ArchModel, ArchStatus, ArchView, Diagram, FIRST_TIME_TEXT, INVALID_TEXT, LegendEntry,
-    LegendGroup, LegendGroupKind, LegendKey, LineSample, NEWER_TEXT, NOTHING_FOUND_TEXT,
-    PRIVACY_TEXT, READ_BUTTON, REFRESH_BUTTON, REFRESH_TOOLTIP, SAVE_TOOLTIP, STALE_TEXT,
-    SavedFile, TABS_NAME, TRY_AGAIN, Tone, cuts_text, element_name, failed_text, is_canvas,
-    left_out_text, legend, motion_chip, motion_on, nothing_found, phase_text, save_label,
-    saved_state,
+    AgeStep, ArchMenu, ArchModel, ArchStatus, ArchView, BaselineState, Diagram, FIRST_TIME_TEXT,
+    INVALID_TEXT, LegendEntry, LegendGroup, LegendGroupKind, LegendKey, LineSample, NEWER_TEXT,
+    NOTHING_FOUND_TEXT, PRIVACY_TEXT, READ_BUTTON, REFRESH_BUTTON, REFRESH_TOOLTIP, REV_FIELD,
+    SAVE_TOOLTIP, SINCE_HEADING, STALE_TEXT, SavedFile, Since, SinceMenuItem, Status, StatusFilter,
+    TABS_NAME, TRY_AGAIN, Tone, arch_legend, cuts_text, element_name, failed_text, is_canvas,
+    left_out_text, motion_chip, motion_on, nothing_found, phase_text, save_label, saved_state,
+    since_label, since_menu, status_word,
 };
 use gitaverse_ui_model::{AppState, AppStore};
-use gitaverse_ui_theme::metrics::{font, icon, layout, radius, space};
+use gitaverse_ui_theme::metrics::{control, font, frame, icon, layout, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, ChipButton, IconButton, MenuItem, Progress, SegButton, SplitPane, Tab, announced, card,
-    empty_state, labelled, menu, pane_head, static_text, tab_list,
+    Button, ChipButton, IconButton, MenuItem, Progress, SegButton, SplitPane, Tab, announced,
+    bare_input, card, empty_state, filter_box, labelled, menu, menu_separator, menu_title,
+    pane_head, static_text, tab_list,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, theme};
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement,
+    AnyElement, App, AppContext as _, BoxShadow, Context, Entity, FocusHandle, InteractiveElement,
     IntoElement, ParentElement, Render, Role, SharedString, StatefulInteractiveElement,
-    StyleRefinement, Styled, Subscription, Toggled, Window, deferred, div,
-    prelude::FluentBuilder as _,
+    StyleRefinement, Styled, Subscription, Toggled, Window, deferred, div, point,
+    prelude::FluentBuilder as _, px,
 };
+use gpui_component::input::{InputEvent, InputState};
 
 use crate::details::ArchDetails;
 use crate::diagram::{ArchDiagram, tab_group};
 use crate::dots::ArchDots;
 use crate::labels::{
-    ALL, CUTS_DETAILS, DISMISS, ENVIRONMENT, EXPORT, LEGEND, MOTION, OF, STOP, TESTS_AND_DEV,
+    ALL, CUTS_DETAILS, DISMISS, ENVIRONMENT, EXPORT, LEGEND, MOTION, NOT_AVAILABLE, OF,
+    SHOW_REMOVED, STOP, TESTS_AND_DEV,
 };
 use crate::outline::ArchOutline;
-use crate::paint::{chip, chip_shape};
+use crate::paint::{alpha, badge, chip, chip_shape, no_blur};
 use crate::sizes::{
-    BAR_HEIGHT, DOT_SAMPLE, LINE_SAMPLE, MENU_WIDTH, SAVE_DOT, SMALL_CHIP, SMALL_CHIP_ICON,
-    STATE_CARD, STATE_PROGRESS,
+    AGE_DOT, BAR_HEIGHT, DOT_SAMPLE, GLOW_SWATCH, GLOW_SWATCH_BLUR, LINE_SAMPLE, MENU_WIDTH,
+    SAVE_DOT, SINCE_MENU_WIDTH, SINCE_PROGRESS, SMALL_CHIP, SMALL_CHIP_ICON, STATE_CARD,
+    STATE_PROGRESS,
 };
 
 /// The Architecture view of the active tab.
@@ -53,8 +59,10 @@ pub struct ArchitectureView {
     diagram: Entity<ArchDiagram>,
     details: Entity<ArchDetails>,
     dots: Entity<ArchDots>,
-    /// The focus of each kind's legend entry: focusing one lights its parts.
-    legend_focus: Vec<(Tone, FocusHandle)>,
+    /// The focus of each kind's and each status's legend entry: focusing one lights its parts.
+    legend_focus: Vec<(LegendKey, FocusHandle)>,
+    /// The Since menu's field for a typed revision (Enter applies it).
+    rev: Entity<InputState>,
     renders: usize,
     _subscriptions: Vec<Subscription>,
 }
@@ -71,11 +79,32 @@ impl ArchitectureView {
         let diagram = cx.new(|cx| ArchDiagram::new(store.clone(), details_focus, window, cx));
         let outline = cx.new(|cx| ArchOutline::new(store.clone(), window, cx));
         let dots = cx.new(|cx| ArchDots::new(store.clone(), diagram.clone(), window, cx));
-        let mut subscriptions = vec![cx.observe(&store, |_, _, cx| cx.notify())];
+        let rev = cx.new(|cx| InputState::new(window, cx).placeholder(REV_FIELD));
+        let mut subscriptions = vec![
+            cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.subscribe(&rev, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let text = input.read(cx).value().trim().to_owned();
+                    if !text.is_empty() {
+                        let store = this.app_store(cx);
+                        store.set_arch_since(Since::Rev(text));
+                        store.close_arch_menu();
+                    }
+                }
+            }),
+        ];
         let mut legend_focus = Vec::new();
-        for tone in Tone::KINDS.into_iter().chain([Tone::Neutral]) {
+        let keys = Tone::KINDS
+            .into_iter()
+            .chain([Tone::Neutral])
+            .map(LegendKey::Tone)
+            .chain(
+                [Status::New, Status::Changed, Status::Removed]
+                    .into_iter()
+                    .map(LegendKey::Status),
+            );
+        for key in keys {
             let handle = cx.focus_handle().tab_stop(true);
-            let key = LegendKey::Tone(tone);
             subscriptions.push(cx.on_focus(&handle, window, move |this, _, cx| {
                 this.app_store(cx).set_arch_legend_hover(Some(key));
             }));
@@ -89,7 +118,7 @@ impl ArchitectureView {
                     store.set_arch_legend_hover(None);
                 }
             }));
-            legend_focus.push((tone, handle));
+            legend_focus.push((key, handle));
         }
         Self {
             store,
@@ -98,6 +127,7 @@ impl ArchitectureView {
             details,
             dots,
             legend_focus,
+            rev,
             renders: 0,
             _subscriptions: subscriptions,
         }
@@ -159,16 +189,29 @@ impl ArchitectureView {
 
     // ------------------------------------------------------------------ the pane head
 
-    fn head(v: &ArchView, store: &Arc<AppStore>, t: &Theme) -> AnyElement {
-        let tabs = tab_list("arch-tabs", TABS_NAME).children(Diagram::ALL.map(|d| {
-            let store = Arc::clone(store);
-            Tab::new(
-                SharedString::from(format!("arch-tab-{}", d.name())),
-                d.label(),
-            )
-            .active(v.diagram == d)
-            .on_click(move |_, _, _| store.set_arch_diagram(d))
-        }));
+    fn head(
+        &self,
+        v: &ArchView,
+        store: &Arc<AppStore>,
+        t: &Theme,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        // Neither the tabs nor the controls are ever cut: each wraps within the head when the
+        // head is narrower than it.
+        let tabs = tab_list("arch-tabs", TABS_NAME)
+            .debug_selector(|| "arch-tabs".to_owned())
+            .flex_wrap()
+            .max_w_full()
+            .children(Diagram::ALL.map(|d| {
+                let store = Arc::clone(store);
+                Tab::new(
+                    SharedString::from(format!("arch-tab-{}", d.name())),
+                    d.label(),
+                )
+                .active(v.diagram == d)
+                .on_click(move |_, _, _| store.set_arch_diagram(d))
+            }));
         let refresh = {
             let store = Arc::clone(store);
             IconButton::new("arch-refresh", IconName::Sync, REFRESH_TOOLTIP)
@@ -200,16 +243,146 @@ impl ArchitectureView {
                 .disabled(v.model.is_none())
                 .on_click(move |_, _, _| store.open_arch_export())
         };
-        pane_head(t)
-            .id("arch-head")
-            .debug_selector(|| "arch-head".to_owned())
+        // The controls stay together and whole: when they do not fit beside the tabs they wrap
+        // onto a second row, at its right end; the live region gives way first.
+        let controls = div()
+            .id("arch-head-controls")
+            .debug_selector(|| "arch-head-controls".to_owned())
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .items_center()
             .gap(space::PX8)
-            .child(tabs)
-            .child(div().flex_1().min_w_0().child(live_region(v, t)))
+            .max_w_full()
+            .ml_auto()
+            .child(self.since_control(v, store, t, window, cx))
             .child(refresh)
             .children(dot)
             .child(save)
-            .child(export)
+            .child(export);
+        pane_head(t)
+            .id("arch-head")
+            .debug_selector(|| "arch-head".to_owned())
+            .flex_wrap()
+            .h_auto()
+            .min_h(frame::PANE_HEAD)
+            .py(space::PX4)
+            .gap_x(space::PX8)
+            .gap_y(space::PX4)
+            .child(tabs)
+            .child(div().flex_1().min_w_0().child(live_region(v, t)))
+            .child(controls)
+            .into_any_element()
+    }
+
+    /// The Since button (ui-spec.md section 8): its label says the choice and how much changed,
+    /// a small progress bar beside it while the baseline is read, and its menu.
+    fn since_control(
+        &self,
+        v: &ArchView,
+        store: &Arc<AppStore>,
+        t: &Theme,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let label = since_label(v);
+        let open = v.menu == Some(ArchMenu::Since);
+        let toggle = Arc::clone(store);
+        let button = Button::new("arch-since", label.clone())
+            .small()
+            .ghost()
+            .icon(IconName::History)
+            .on_click(move |_, _, _| {
+                if open {
+                    toggle.close_arch_menu();
+                } else {
+                    toggle.open_arch_menu(ArchMenu::Since);
+                }
+            });
+        let loading = (v.baseline == BaselineState::Loading).then(|| {
+            div()
+                .debug_selector(|| "arch-since-progress".to_owned())
+                .flex_none()
+                .child(Progress::new("arch-since-progress", None, SINCE_PROGRESS))
+        });
+        let list = open.then(|| {
+            deferred(
+                div()
+                    .absolute()
+                    .top(control::BUTTON_HEIGHT + space::PX4)
+                    .right_0()
+                    .child(self.since_list(v, store, t, window, cx)),
+            )
+            .with_priority(1)
+        });
+        div()
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(space::PX6)
+            .child(button)
+            .children(loading)
+            .child(
+                div()
+                    .absolute()
+                    .size_0()
+                    .debug_selector(move || format!("arch-since-label:{label}")),
+            )
+            .children(list)
+            .into_any_element()
+    }
+
+    /// The Since menu: the entries of `since_menu`, the field for a typed revision and Nothing.
+    fn since_list(
+        &self,
+        v: &ArchView,
+        store: &Arc<AppStore>,
+        t: &Theme,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let close = Arc::clone(store);
+        let items = since_menu(v)
+            .into_iter()
+            .enumerate()
+            .map(|(i, item)| match item {
+                SinceMenuItem::Choice(c) => {
+                    let id = SharedString::from(format!("arch-since-{}", since_key(&c.since)));
+                    let mut entry = MenuItem::new(id, c.label.clone()).checked(c.chosen);
+                    if let Some(detail) = c.detail {
+                        entry = entry.hint(detail);
+                    }
+                    if c.available {
+                        let store = Arc::clone(store);
+                        let since = c.since.clone();
+                        entry = entry.on_click(move |_, _, _| {
+                            store.set_arch_since(since.clone());
+                            store.close_arch_menu();
+                        });
+                    } else {
+                        entry = entry.hint(NOT_AVAILABLE);
+                    }
+                    entry.into_any_element()
+                }
+                SinceMenuItem::Separator => {
+                    menu_separator(SharedString::from(format!("arch-since-sep-{i}")), t)
+                        .into_any_element()
+                }
+                SinceMenuItem::Heading(h) => menu_title(h, t).into_any_element(),
+                SinceMenuItem::Field { label, .. } => filter_box(IconName::Sell, t)
+                    .debug_selector(|| "arch-since-rev".to_owned())
+                    .mx(space::PX4)
+                    .my(space::PX2)
+                    .child(bare_input(&self.rev, label, t, window, cx))
+                    .into_any_element(),
+            });
+        menu("arch-since-menu", SINCE_HEADING, t)
+            .debug_selector(|| "arch-since-menu".to_owned())
+            .w(SINCE_MENU_WIDTH)
+            .on_mouse_down_out(move |_, _, _| close.close_arch_menu())
+            .child(menu_title(SINCE_HEADING, t))
+            .children(items)
             .into_any_element()
     }
 
@@ -479,7 +652,6 @@ impl ArchitectureView {
         &self,
         s: &AppState,
         v: &ArchView,
-        model: &ArchModel,
         store: &Arc<AppStore>,
         t: &Theme,
     ) -> Option<AnyElement> {
@@ -497,7 +669,7 @@ impl ArchitectureView {
                 .on_click(move |_, _, _| store.toggle_arch_legend())
         };
         let groups = if v.legend_open {
-            legend(model, layout, motion_on(s, v)).groups
+            arch_legend(v, layout, motion_on(s, v)).groups
         } else {
             Vec::new()
         };
@@ -528,34 +700,168 @@ impl ArchitectureView {
         store: &Arc<AppStore>,
         t: &Theme,
     ) -> AnyElement {
+        let entries: Vec<AnyElement> = match g.kind {
+            LegendGroupKind::Kinds | LegendGroupKind::Layers => g
+                .entries
+                .iter()
+                .filter_map(|e| {
+                    let tone = e.tone?;
+                    // An actor's chip is round; in Components the same colour is a layer.
+                    let round = g.kind == LegendGroupKind::Kinds && tone == Tone::Actor;
+                    Some(self.legend_kind(e, tone, round, v, store, t))
+                })
+                .collect(),
+            LegendGroupKind::Status => g
+                .entries
+                .iter()
+                .filter_map(|e| match e.key {
+                    Some(LegendKey::Status(status)) => {
+                        Some(self.legend_status(e, status, store, t))
+                    }
+                    _ => None,
+                })
+                .chain(g.removed_shown.map(|shown| {
+                    let store = Arc::clone(store);
+                    ChipButton::new("arch-show-removed", SHOW_REMOVED)
+                        .on(shown)
+                        .on_click(move |_, _, _| store.set_arch_show_removed(!shown))
+                        .into_any_element()
+                }))
+                .collect(),
+            LegendGroupKind::Age => legend_ages(g, t),
+            LegendGroupKind::Lines => g
+                .entries
+                .iter()
+                .enumerate()
+                .map(|(i, e)| match e.sample {
+                    Some(sample) => legend_line(g.title, i, e, sample, t),
+                    None => static_text(
+                        SharedString::from(format!("arch-legend-{}-{i}", g.title)),
+                        e.label.clone(),
+                    )
+                    .into_any_element(),
+                })
+                .collect(),
+        };
+        let heading = g.heading.clone();
+        let debug = format!("arch-legend-group-{}", g.title);
         div()
+            .id(SharedString::from(format!("arch-legend-group-{}", g.title)))
+            .debug_selector(move || debug)
+            .role(Role::Group)
+            .aria_label(heading.clone())
             .flex()
             .flex_wrap()
             .items_center()
             .gap(space::PX4)
             .child(
                 div()
+                    .debug_selector({
+                        let heading = heading.clone();
+                        move || format!("arch-legend-heading:{heading}")
+                    })
                     .text_size(font::CAPTION)
                     .font_weight(font::SEMIBOLD)
                     .text_color(t.muted)
                     .mr(space::PX2)
-                    .child(g.title.to_uppercase()),
+                    .child(heading.to_uppercase()),
             )
-            .children(g.entries.iter().enumerate().map(|(i, e)| {
-                match (e.tone, e.sample) {
-                    (Some(tone), _) => {
-                        // An actor's chip is round; in Components the same colour is a layer.
-                        let round = g.kind == LegendGroupKind::Kinds && tone == Tone::Actor;
-                        self.legend_kind(e, tone, round, v, store, t)
-                    }
-                    (None, Some(sample)) => legend_line(g.title, i, e, sample, t),
-                    (None, None) => static_text(
-                        SharedString::from(format!("arch-legend-{}-{i}", g.title)),
-                        e.label.clone(),
-                    )
-                    .into_any_element(),
-                }
+            .children(entries)
+            .children(g.note.map(|note| {
+                static_text(
+                    SharedString::from(format!("arch-legend-{}-note", g.title)),
+                    note,
+                )
+                .text_size(font::CAPTION)
+                .text_color(t.muted)
             }))
+            .into_any_element()
+    }
+
+    /// The focus handle of the legend entry `key`.
+    fn legend_focus_of(&self, key: LegendKey) -> Option<FocusHandle> {
+        self.legend_focus
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, h)| h.clone())
+    }
+
+    /// A status's entry (section 5.5): its badge and its count; hover and focus light the
+    /// parts of that status, a click makes it the status filter (and a second click clears it).
+    fn legend_status(
+        &self,
+        e: &LegendEntry,
+        status: Status,
+        store: &Arc<AppStore>,
+        t: &Theme,
+    ) -> AnyElement {
+        let key = LegendKey::Status(status);
+        let word = status_word(status).to_lowercase();
+        let count = e.count.unwrap_or(0);
+        let debug = format!("arch-legend-status-{word}");
+        let marks = [
+            format!("arch-legend-status-{word}-{count}"),
+            format!(
+                "arch-legend-status-{word}-{}",
+                if e.pressed { "pressed" } else { "off" }
+            ),
+        ];
+        let (hover, click) = (Arc::clone(store), Arc::clone(store));
+        let pressed = e.pressed;
+        div()
+            .id(SharedString::from(format!("arch-legend-status-{word}")))
+            .debug_selector(move || debug)
+            .role(Role::Button)
+            .aria_label(e.name.clone())
+            .aria_toggled(if pressed {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .when_some(self.legend_focus_of(key), |d, f| d.track_focus(&f))
+            .flex()
+            .items_center()
+            .gap(space::PX4)
+            .h(SMALL_CHIP + space::PX6)
+            .px(space::PX4)
+            .rounded(radius::ROW)
+            .cursor_pointer()
+            .when(pressed, |d| d.bg(t.accent_soft))
+            .hover(|s| s.bg(t.surface))
+            .focus_visible(|s| s.shadow(gitaverse_ui_theme::widgets::focus_ring_shadows(t)))
+            .children(badge(Some(status), 1.0, true, t))
+            .child(
+                div()
+                    .font_family(gitaverse_ui_theme::fonts::MONO)
+                    .text_size(font::CAPTION)
+                    .text_color(t.muted)
+                    .child(count.to_string()),
+            )
+            .children(
+                marks
+                    .into_iter()
+                    .map(|m| div().absolute().size_0().debug_selector(move || m)),
+            )
+            .on_hover(move |hovered: &bool, _, _| {
+                if *hovered {
+                    hover.set_arch_legend_hover(Some(key));
+                } else {
+                    let ours = hover
+                        .state()
+                        .active_architecture()
+                        .is_some_and(|v| v.legend_hover == Some(key));
+                    if ours {
+                        hover.set_arch_legend_hover(None);
+                    }
+                }
+            })
+            .on_click(move |_, _, _| {
+                click.set_arch_status_filter(if pressed {
+                    StatusFilter::All
+                } else {
+                    StatusFilter::of(status)
+                });
+            })
             .into_any_element()
     }
 
@@ -573,11 +879,7 @@ impl ArchitectureView {
         let pressed = v.legend_hover == Some(key);
         let hover = Arc::clone(store);
         let debug = format!("arch-legend-{}", tone.name());
-        let focus = self
-            .legend_focus
-            .iter()
-            .find(|(t2, _)| *t2 == tone)
-            .map(|(_, h)| h.clone());
+        let focus = self.legend_focus_of(LegendKey::Tone(tone));
         div()
             .id(SharedString::from(format!("arch-legend-{}", tone.name())))
             .debug_selector(move || debug)
@@ -772,8 +1074,87 @@ fn legend_line(
     .into_any_element()
 }
 
+/// The "Fairly new" group's entries (section 5.5): a glow swatch per step, the glow in `add` at
+/// the step's strength; in the high-contrast theme, which blurs nothing, one entry: the dot and
+/// the last step's words. Static text a screen reader reaches.
+fn legend_ages(g: &LegendGroup, t: &Theme) -> Vec<AnyElement> {
+    let entry = |e: &LegendEntry, step: AgeStep, sample: AnyElement| {
+        let debug = format!("arch-legend-age-{}", step.word());
+        labelled(
+            SharedString::from(format!("arch-legend-age-{}", step.word())),
+            e.name.clone(),
+        )
+        .debug_selector(move || debug)
+        .flex()
+        .items_center()
+        .gap(space::PX6)
+        .px(space::PX4)
+        .text_size(font::LABEL)
+        .child(sample)
+        .child(e.label.clone())
+        .into_any_element()
+    };
+    if no_blur(t) {
+        return g
+            .entries
+            .iter()
+            .filter_map(|e| e.step.map(|s| (e, s)))
+            .next_back()
+            .map(|(e, step)| {
+                let dot = div()
+                    .debug_selector(|| "arch-legend-age-dot".to_owned())
+                    .flex_none()
+                    .size(AGE_DOT)
+                    .rounded_full()
+                    .bg(t.add)
+                    .into_any_element();
+                entry(e, step, dot)
+            })
+            .into_iter()
+            .collect();
+    }
+    g.entries
+        .iter()
+        .filter_map(|e| {
+            let step = e.step?;
+            let swatch = div()
+                .debug_selector(move || format!("arch-legend-glow-{:.2}", step.glow()))
+                .flex_none()
+                .size(GLOW_SWATCH)
+                .rounded(radius::XS)
+                .border_1()
+                .border_color(t.line2)
+                .bg(t.raised)
+                .shadow(vec![BoxShadow {
+                    color: alpha(t.add, step.glow()),
+                    offset: point(px(0.0), px(0.0)),
+                    blur_radius: GLOW_SWATCH_BLUR,
+                    spread_radius: px(1.0),
+                    inset: false,
+                }])
+                .into_any_element();
+            Some(entry(e, step, swatch))
+        })
+        .collect()
+}
+
+/// The id a Since choice's menu entry carries: `saved`, `last-commit`, `commits-10`, `days-7`,
+/// `tag-v1.2.0`, `rev-<text>`, `nothing`.
+fn since_key(since: &Since) -> String {
+    match since {
+        Since::Auto => "auto".to_owned(),
+        Since::Nothing => "nothing".to_owned(),
+        Since::Saved => "saved".to_owned(),
+        Since::LastCommit => "last-commit".to_owned(),
+        Since::CommitsAgo(n) => format!("commits-{n}"),
+        Since::DaysAgo(n) => format!("days-{n}"),
+        Since::Tag(t) => format!("tag-{t}"),
+        Since::Rev(r) => format!("rev-{r}"),
+    }
+}
+
 impl Render for ArchitectureView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.renders += 1;
         let s = self.store.read(cx).state();
         let t = *theme(cx);
@@ -838,7 +1219,7 @@ impl Render for ArchitectureView {
                     .text_color(t.warn)
             });
         let legend = canvas
-            .then(|| self.legend_strip(&s, v, &model, &store, &t))
+            .then(|| self.legend_strip(&s, v, &store, &t))
             .flatten();
         let privacy = static_text("arch-privacy", PRIVACY_TEXT)
             .debug_selector(|| "arch-privacy".to_owned())
@@ -860,7 +1241,7 @@ impl Render for ArchitectureView {
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .child(Self::head(v, &store, &t))
+                    .child(self.head(v, &store, &t, window, cx))
                     .children(Self::lines(v, &model, &store, &t))
                     .when(canvas, |d| d.child(Self::bar(&s, v, &model, &store, &t))),
             )

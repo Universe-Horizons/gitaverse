@@ -4,7 +4,6 @@
 //! these are the plain labels of buttons and section headings, kept in one place so that a
 //! later move into the view model is one edit.
 
-use gitaverse_ui_model::architecture::Status;
 use gpui::Rgba;
 
 /// The reading card's button (section 2.2).
@@ -70,17 +69,12 @@ pub(crate) const NO_MATCH: &str = "Nothing matches the filter.";
 pub(crate) const OUTLINE: &str = "Outline";
 /// The details panel's name.
 pub(crate) const DETAILS: &str = "Details";
-
-/// The word of a status badge (section 15.3): never a letter; `None` for an unchanged part,
-/// which has no badge.
-pub(crate) const fn status_word(status: Status) -> Option<&'static str> {
-    match status {
-        Status::New => Some("NEW"),
-        Status::Changed => Some("CHANGED"),
-        Status::Removed => Some("REMOVED"),
-        Status::Unchanged => None,
-    }
-}
+/// The legend's check chip that hides and shows the removed parts (section 5.5).
+pub(crate) const SHOW_REMOVED: &str = "Show removed";
+/// A Since entry whose commit the history does not have (section 8).
+pub(crate) const NOT_AVAILABLE: &str = "not available";
+/// The outline's status chips (section 6).
+pub(crate) const STATUS_CHIPS: &str = "Status";
 
 /// A colour as the tests read it from a debug selector (`#56b4e9`, alpha left out): the
 /// selectors of a card's chip and of a painted dot carry it, so that a test checks the colour

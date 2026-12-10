@@ -1870,3 +1870,743 @@ fn the_outline_and_details_have_heads_level_with_the_pane_head(cx: &mut TestAppC
         "the content scrolls under the head"
     );
 }
+
+// ------------------------------------------------------------------ change over time (wave 4)
+
+/// Change over time in the view (F-199; ui-spec.md sections 5 to 8 and 15.3 to 15.7): status
+/// badges and borders, removed parts kept in place, the glow and the age of fairly new parts,
+/// the Since button and menu, a change of Since as a transition with its pulses, the legend's
+/// Status and Fairly new groups, the outline's status chips, `]` and `[`, the Changes card and
+/// Details' change lines. On the demo (its baseline 30 days back and its ages) and on the fake
+/// bridge.
+mod change_over_time {
+    use super::*;
+
+    use gitaverse_ui_model::architecture::{
+        AgeStep, ArchBaseline, ArchBaselines, BaselineState, FrameRef, PULSE_MS, Since, Status,
+        StatusFilter, arch_frame, demo_ages, demo_baseline, demo_baselines, pulse_glow,
+        since_label,
+    };
+
+    impl Win<'_> {
+        /// Lets every transition, pulse and fade end, and draws the still picture.
+        fn calm(&mut self) {
+            self.advance(u64::from(PULSE_MS) + 100);
+            self.next_frame();
+            assert!(self.v().transition.is_none(), "the transition ended");
+        }
+
+        fn node(&self, title: &str) -> ArchNode {
+            self.layout()
+                .nodes
+                .iter()
+                .find(|n| n.title == title)
+                .cloned()
+                .unwrap_or_else(|| panic!("no part {title}"))
+        }
+
+        fn since(&mut self, since: Since) {
+            self.store.set_arch_since(since);
+            self.settle();
+        }
+    }
+
+    use gitaverse_ui_model::architecture::ArchNode;
+
+    /// The demo on `diagram`, every first-appearance transition over.
+    fn calm_demo(cx: &mut TestAppContext, diagram: Diagram) -> Win<'_> {
+        let mut w = demo_on(cx, diagram);
+        w.calm();
+        w
+    }
+
+    fn tag(color: gpui::Rgba) -> String {
+        color_tag(color)
+    }
+
+    fn theme_now(w: &mut Win<'_>) -> Theme {
+        w.window.update(|_, cx| *gitaverse_ui_theme::theme(cx))
+    }
+
+    #[gpui::test]
+    fn new_changed_and_removed_parts_wear_their_badge_and_border(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let t = theme_now(&mut w);
+        assert!(matches!(w.v().baseline, BaselineState::Ready { .. }));
+        let worker = w.part("worker");
+        let redis = w.part("Redis");
+        let mailgun = w.part("Mailgun");
+        let api = w.part("api");
+        for (key, word, upper, color) in [
+            (&worker, "new", "NEW", t.add),
+            (&redis, "changed", "CHANGED", t.warn),
+        ] {
+            assert!(w.has(&format!("arch-card-{key}-status-{word}")), "{key}");
+            assert!(
+                w.has(&format!("arch-card-{key}-badge-{upper}-1.00")),
+                "{key}"
+            );
+            assert!(
+                w.has(&format!("arch-card-{key}-border-{}-1.00", tag(color))),
+                "{key}: the border in its status colour"
+            );
+        }
+        // A removed part: greyed and hatched in its lane, its text at full strength.
+        let m = format!("arch-card-{mailgun}");
+        assert!(w.has(&format!("{m}-status-removed")));
+        assert!(w.has(&format!("{m}-badge-REMOVED-1.00")));
+        assert!(w.has(&format!("{m}-border-{}-0.75", tag(t.del))));
+        assert!(w.has(&format!("{m}-hatch")));
+        assert!(w.has(&format!("{m}-struck")));
+        assert!(w.has(&format!("{m}-text-{}-1.00", tag(t.muted))));
+        assert!(w.has(&format!("{m}-chip-{}", tag(t.faint))));
+        assert!(
+            (w.opacity(&mailgun) - 1.0).abs() < 1e-3,
+            "never transparent"
+        );
+        let zoom = w.drawn_zoom();
+        w.assert_cards_at(zoom);
+        // A part without a status is as it was.
+        assert!(w.has(&format!(
+            "arch-card-{api}-border-{}-{:.2}",
+            tag(t.line2),
+            t.line2.a
+        )));
+        assert!(w.has(&format!("arch-card-{api}-text-{}-1.00", tag(t.text))));
+        assert!(!w.has(&format!("arch-card-{api}-hatch")));
+        // The legend's Status group with its counts.
+        let layout = w.layout();
+        for (status, word) in [
+            (Status::New, "new"),
+            (Status::Changed, "changed"),
+            (Status::Removed, "removed"),
+        ] {
+            let mut n = layout
+                .nodes
+                .iter()
+                .filter(|x| x.status == Some(status))
+                .count();
+            if status == Status::Removed {
+                n += layout.hidden_removed;
+            }
+            assert!(n > 0, "{word}");
+            assert!(
+                w.has(&format!("arch-legend-status-{word}-{n}")),
+                "{word} {n}"
+            );
+        }
+        assert!(w.has("arch-legend-heading:Status since 30 days ago"));
+        // "Show removed" off: the removed part leaves, the others close the gap.
+        w.click("chip-arch-show-removed");
+        assert!(!w.v().show_removed);
+        w.calm();
+        assert!(!w.has(&m));
+        assert!(w.layout().node_by_key(&mailgun).is_none());
+        assert!(w.has("arch-legend-status-removed-1"), "still counted");
+        w.click("chip-arch-show-removed");
+        w.calm();
+        assert!(w.has(&m));
+        // Without a baseline: no badge, no Status group.
+        w.since(Since::Nothing);
+        w.calm();
+        assert!(!w.has(&format!("arch-card-{worker}-badge-NEW-1.00")));
+        assert!(!w.has("arch-legend-group-Status"));
+        assert!(!w.has(&m), "nothing is removed without a baseline");
+    }
+
+    #[gpui::test]
+    fn fairly_new_parts_glow_by_their_step_and_say_their_age(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let t = theme_now(&mut w);
+        let mut steps = BTreeSet::new();
+        for diagram in [Diagram::Containers, Diagram::Components] {
+            w.store.set_arch_diagram(diagram);
+            w.settle();
+            w.calm();
+            for n in &w.layout().nodes {
+                let k = &n.key;
+                if let Some(a) = &n.age {
+                    let step = a.step.expect("a step");
+                    steps.insert(step.word());
+                    assert!(
+                        w.has(&format!("arch-card-{k}-glow-{:.2}", step.glow())),
+                        "{}: the glow of its step",
+                        n.title
+                    );
+                    assert!(w.has(&format!("arch-card-{k}-step-{}", step.word())));
+                    assert!(w.has(&format!("arch-card-{k}-age:{}", a.chip)));
+                    assert!(w.has(&format!("arch-card-{k}-age-dot-{:.2}", step.dot())));
+                    assert!(w.has(&format!("arch-card-{k}-age-text-{}", tag(t.muted))));
+                } else {
+                    assert!(!w.has(&format!("arch-card-{k}-age-line")), "{}", n.title);
+                    assert!(!w.has(&format!("arch-card-{k}-age-kind")), "{}", n.title);
+                }
+            }
+        }
+        assert_eq!(steps.len(), AgeStep::ALL.len(), "a part of each step");
+        w.store.set_arch_diagram(Diagram::Containers);
+        w.settle();
+        w.calm();
+        let mq = w.node("RabbitMQ");
+        assert!(w.has(&format!("arch-card-{}-age:not committed", mq.key)));
+        let mailgun = w.node("Mailgun");
+        assert!(mailgun.age.is_none(), "a removed part has no age");
+        assert!(!w.has(&format!("arch-card-{}-age-line", mailgun.key)));
+        // The legend's Fairly new group: four glow swatches.
+        for step in AgeStep::ALL {
+            assert!(w.has(&format!("arch-legend-age-{}", step.word())));
+            assert!(w.has(&format!("arch-legend-glow-{:.2}", step.glow())));
+        }
+        // High contrast: no glow and nothing in its place; the dot at full strength, the text
+        // in `text`.
+        let s3 = w.node("Amazon S3");
+        assert_eq!(s3.status, None, "an unchanged young part");
+        let step = s3.age.as_ref().and_then(|a| a.step).expect("an age");
+        w.window
+            .update(|_, cx| gitaverse_ui_theme::set_theme(cx, ThemeKind::HighContrast));
+        w.settle();
+        let hc = Theme::for_kind(ThemeKind::HighContrast);
+        let k = &s3.key;
+        assert!(!w.has(&format!("arch-card-{k}-glow-{:.2}", step.glow())));
+        assert!(w.has(&format!(
+            "arch-card-{k}-border-{}-{:.2}",
+            tag(hc.line2),
+            hc.line2.a
+        )));
+        assert!(w.has(&format!("arch-card-{k}-age-dot-1.00")));
+        assert!(w.has(&format!("arch-card-{k}-age-text-{}", tag(hc.text))));
+        assert!(w.has("arch-legend-age-dot"));
+        assert!(!w.has(&format!("arch-legend-glow-{:.2}", AgeStep::Fresh.glow())));
+    }
+
+    #[gpui::test]
+    fn the_since_button_shows_its_choice_and_its_menu_chooses(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let label = since_label(&w.v());
+        assert_eq!(label, "Since: 30 days ago · 4 changes");
+        assert!(w.has(&format!("arch-since-label:{label}")));
+        w.click("button-arch-since");
+        assert_eq!(
+            w.v().menu,
+            Some(gitaverse_ui_model::architecture::ArchMenu::Since)
+        );
+        for entry in [
+            "last-commit",
+            "commits-10",
+            "commits-50",
+            "days-7",
+            "days-30",
+            "days-90",
+            "tag-v1.2.0",
+            "tag-v1.1.0",
+            "nothing",
+        ] {
+            assert!(w.has(&format!("menu-item-arch-since-{entry}")), "{entry}");
+        }
+        assert!(w.has("arch-since-rev"));
+        // 90 days back is not in the demo's history: choosing it does nothing.
+        w.click("menu-item-arch-since-days-90");
+        assert_eq!(w.v().since, Since::DaysAgo(30));
+        w.click("menu-item-arch-since-days-7");
+        assert_eq!(w.v().since, Since::DaysAgo(7));
+        assert_eq!(w.v().menu, None);
+        assert!(w.has(&format!("arch-since-label:{}", since_label(&w.v()))));
+        // A typed revision, applied with Enter.
+        w.click("button-arch-since");
+        w.click("arch-since-rev");
+        w.window.simulate_input("v1.1.0");
+        w.keys("enter");
+        assert_eq!(w.v().since, Since::Rev("v1.1.0".to_owned()));
+        // Nothing hides the changes, and the live region says so.
+        w.click("button-arch-since");
+        w.click("menu-item-arch-since-nothing");
+        assert_eq!(w.v().since, Since::Nothing);
+        assert!(w.has("arch-since-label:Since: nothing"));
+        assert!(w.has("arch-live:Changes hidden."));
+    }
+
+    /// The demo's history on the fake bridge (as the store's tests script it): every commit's
+    /// model is the demo's baseline, HEAD's is the shown model.
+    fn history(b: &mut gitaverse_ui_model::test_support::FakeState, baselines: &ArchBaselines) {
+        let a = &mut b.architecture;
+        a.baselines.insert(SHOP.to_owned(), Ok(baselines.clone()));
+        let base = |model: ArchModel, oid: &str, time_ms: i64| ArchBaseline {
+            model: Arc::new(model),
+            oid: oid.to_owned(),
+            time_ms,
+        };
+        let head = baselines.head.clone().unwrap();
+        a.at.insert(
+            (SHOP.to_owned(), "HEAD".to_owned()),
+            Ok(base(demo_model(), &head.oid, head.time_ms)),
+        );
+        let commits = baselines
+            .commits_ago
+            .values()
+            .chain(baselines.days_ago.values())
+            .chain(baselines.tags.iter().map(|t| &t.commit));
+        for c in commits {
+            a.at.insert(
+                (SHOP.to_owned(), c.oid.clone()),
+                Ok(base(demo_baseline(), &c.oid, c.time_ms)),
+            );
+        }
+        a.ages.insert(SHOP.to_owned(), Ok(demo_ages(DEMO_NOW)));
+    }
+
+    #[gpui::test]
+    fn the_since_button_says_when_the_baseline_is_read_and_when_it_cannot_be(
+        cx: &mut TestAppContext,
+    ) {
+        let bridge = FakeBridge::new();
+        history(&mut bridge.lock(), &demo_baselines(DEMO_NOW));
+        let mut w = shop_with(cx, bridge);
+        w.store.set_arch_diagram(Diagram::Containers);
+        w.settle();
+        assert!(matches!(w.v().baseline, BaselineState::Ready { .. }));
+        w.bridge().lock().architecture.hold_at = true;
+        w.since(Since::DaysAgo(7));
+        assert_eq!(w.v().baseline, BaselineState::Loading);
+        assert!(w.has("arch-since-label:Since: 7 days ago…"));
+        assert!(w.has("arch-since-progress"));
+        assert!(w.has("arch-canvas"), "the diagrams stay usable");
+        let held = w.bridge().lock().architecture.at_held.len();
+        w.bridge().release_architecture_at(held - 1);
+        w.settle();
+        assert!(matches!(w.v().baseline, BaselineState::Ready { .. }));
+        assert!(!w.has("arch-since-progress"));
+        assert!(w.has("arch-since-label:Since: 7 days ago · 4 changes"));
+        w.bridge().lock().architecture.hold_at = false;
+        // Ninety days back the history does not reach.
+        w.since(Since::DaysAgo(90));
+        assert!(matches!(w.v().baseline, BaselineState::Unavailable(_)));
+        assert!(w.has("arch-since-label:Since: 90 days ago (not available)"));
+    }
+
+    #[gpui::test]
+    fn a_change_of_since_moves_the_cards_and_pulses_what_became_new(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        w.since(Since::Nothing);
+        w.calm();
+        let worker = w.part("worker");
+        let rest = AgeStep::Week.glow();
+        assert!(w.has(&format!("arch-card-{worker}-glow-{rest:.2}")));
+        w.since(Since::DaysAgo(30));
+        let tr = w.v().transition.expect("a transition");
+        assert!(
+            tr.pulses.contains(&worker),
+            "a part that has just become new"
+        );
+        let zoom = w.drawn_zoom();
+        let canvas = w.bounds("arch-canvas");
+        let (ox, oy) = w.drawn_offset();
+        let at = |w: &mut Win<'_>, key: &str| {
+            let b = w.bounds(&format!("arch-card-{key}"));
+            (
+                f32::from(b.origin.x - canvas.origin.x) - ox,
+                f32::from(b.origin.y - canvas.origin.y) - oy,
+            )
+        };
+        let check_frame = |w: &mut Win<'_>| {
+            let now = w.store.now_ms();
+            let frame = arch_frame(&tr, now);
+            for nf in &frame.nodes {
+                let key = match nf.node {
+                    FrameRef::To(j) => tr.to.nodes[j].key.clone(),
+                    FrameRef::From(i) => tr.from.nodes[i].key.clone(),
+                };
+                let got = at(w, &key);
+                #[expect(clippy::cast_possible_truncation, reason = "canvas coordinates")]
+                let want = ((nf.rect.x * zoom) as f32, (nf.rect.y * zoom) as f32);
+                assert!(
+                    (got.0 - want.0).abs() < 0.6 && (got.1 - want.1).abs() < 0.6,
+                    "{key} at {got:?}, the frame's {want:?}"
+                );
+            }
+        };
+        w.next_frame();
+        check_frame(&mut w);
+        // Rising: above its step's strength, painted with the strength of this moment.
+        w.advance(200);
+        w.next_frame();
+        check_frame(&mut w);
+        let glow = pulse_glow(&tr, &worker, rest, w.store.now_ms());
+        assert!(glow > rest, "{glow}");
+        assert!(w.has(&format!("arch-card-{worker}-glow-{glow:.2}")));
+        // The badge fades in over 200 ms: it is whole now.
+        assert!(w.has(&format!("arch-card-{worker}-badge-NEW-1.00")));
+        // The move is over at 440 ms: the cards are at the new places.
+        w.advance(240);
+        w.next_frame();
+        assert!(w.v().transition.is_some(), "the pulse outlives the move");
+        w.assert_cards_at(zoom);
+        w.advance(u64::from(PULSE_MS) - 440);
+        assert!(w.v().transition.is_none());
+        w.next_frame();
+        assert!(w.has(&format!("arch-card-{worker}-glow-{rest:.2}")));
+    }
+
+    #[gpui::test]
+    fn the_badges_cross_fade_over_200_ms(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        w.since(Since::Nothing);
+        w.calm();
+        let redis = w.part("Redis");
+        w.since(Since::DaysAgo(30));
+        assert!(w.v().transition.is_some());
+        w.advance(100);
+        w.next_frame();
+        assert!(w.has(&format!("arch-card-{redis}-badge-CHANGED-0.50")));
+        w.advance(100);
+        w.next_frame();
+        assert!(w.has(&format!("arch-card-{redis}-badge-CHANGED-1.00")));
+    }
+
+    #[gpui::test]
+    fn a_removed_part_leaves_and_the_part_below_it_moves_up(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let mailgun = w.part("Mailgun");
+        // Against the last commit nothing is removed: Mailgun leaves its lane.
+        w.since(Since::LastCommit);
+        let tr = w.v().transition.expect("a transition");
+        assert!(tr.from.node_by_key(&mailgun).is_some());
+        assert!(tr.to.node_by_key(&mailgun).is_none());
+        let moved: Vec<String> = tr
+            .to
+            .nodes
+            .iter()
+            .filter(|n| {
+                tr.from
+                    .node_by_key(&n.key)
+                    .is_some_and(|i| tr.from.nodes[i].rect.y > n.rect.y + 1.0)
+            })
+            .map(|n| n.key.clone())
+            .collect();
+        assert!(!moved.is_empty(), "a part below it moves up");
+        let key = moved[0].clone();
+        let (y0, y1) = {
+            let i = tr.from.node_by_key(&key).unwrap();
+            let j = tr.to.node_by_key(&key).unwrap();
+            (tr.from.nodes[i].rect.y, tr.to.nodes[j].rect.y)
+        };
+        let zoom = w.drawn_zoom();
+        let canvas = w.bounds("arch-canvas");
+        let (_, oy) = w.drawn_offset();
+        w.advance(220);
+        w.next_frame();
+        let y = f64::from(
+            f32::from(w.bounds(&format!("arch-card-{key}")).origin.y - canvas.origin.y) - oy,
+        ) / zoom;
+        assert!(
+            y < y0 - 0.5 && y > y1 + 0.5,
+            "{key} on its way up: {y} from {y0} to {y1}"
+        );
+        assert!(
+            w.has(&format!("arch-card-{mailgun}")),
+            "the leaving part is still drawn while it fades"
+        );
+        w.calm();
+        assert!(!w.has(&format!("arch-card-{mailgun}")));
+        w.assert_cards_at(zoom);
+    }
+
+    #[gpui::test]
+    fn without_motion_a_change_of_since_draws_its_end_at_once(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let worker = w.part("worker");
+        let mailgun = w.part("Mailgun");
+        let rest = AgeStep::Week.glow();
+        // The Motion chip off.
+        w.click("chip-arch-motion");
+        assert!(!w.v().motion);
+        w.since(Since::Nothing);
+        assert!(w.v().transition.is_none());
+        assert!(!w.has(&format!("arch-card-{mailgun}")));
+        let zoom = w.drawn_zoom();
+        w.assert_cards_at(zoom);
+        w.since(Since::DaysAgo(30));
+        assert!(w.v().transition.is_none(), "nothing pulses");
+        assert!(w.has(&format!("arch-card-{worker}-glow-{rest:.2}")));
+        assert!(w.has(&format!("arch-card-{worker}-badge-NEW-1.00")));
+        assert!(w.dots().0.is_empty(), "no dot");
+        // Reduced motion, asked by the system.
+        w.click("chip-arch-motion");
+        assert!(w.v().motion);
+        w.window.update(|_, cx| cx.set_reduce_motion(true));
+        w.store.set_reduce_motion(true);
+        w.settle();
+        w.since(Since::Nothing);
+        assert!(w.v().transition.is_none());
+        w.since(Since::DaysAgo(30));
+        assert!(w.v().transition.is_none());
+        w.next_frame();
+        assert!(w.has(&format!("arch-card-{worker}-glow-{rest:.2}")));
+        assert!(w.has(&format!("arch-card-{mailgun}-status-removed")));
+        let zoom = w.drawn_zoom();
+        w.assert_cards_at(zoom);
+        assert!(w.dots().0.is_empty(), "no dot");
+    }
+
+    #[gpui::test]
+    fn the_status_entries_and_chips_light_and_filter_their_parts(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let layout = w.layout();
+        w.hover("arch-legend-status-new");
+        assert_eq!(w.v().legend_hover, Some(LegendKey::Status(Status::New)));
+        w.calm();
+        for n in &layout.nodes {
+            let word = if n.status == Some(Status::New) {
+                "lit"
+            } else {
+                "stepped"
+            };
+            assert!(w.has(&format!("arch-card-{}-{word}", n.key)), "{}", n.title);
+        }
+        w.click("arch-legend-status-new");
+        assert_eq!(w.v().status_filter, StatusFilter::New);
+        assert!(w.has("arch-legend-status-new-pressed"));
+        assert!(w.has("arch-outline-status-new-pressed"));
+        w.click("arch-legend-status-new");
+        assert_eq!(w.v().status_filter, StatusFilter::All);
+        w.leave();
+        // The outline's chips.
+        assert!(w.has("arch-outline-status-all-pressed"));
+        w.click("arch-outline-status-changed");
+        assert_eq!(w.v().status_filter, StatusFilter::Changed);
+        w.click("arch-outline-status-changed");
+        assert_eq!(w.v().status_filter, StatusFilter::All);
+        w.click("arch-outline-status-removed");
+        assert_eq!(w.v().status_filter, StatusFilter::Removed);
+        // Escape clears the selection first, then the filter.
+        w.focus_canvas();
+        w.keys("escape");
+        assert_eq!(w.v().status_filter, StatusFilter::All);
+        // Rows: badge and age, a removed part's row muted and struck through.
+        let worker = w.id_of("worker");
+        let mailgun = w.id_of("Mailgun");
+        assert!(w.has(&format!("arch-outline-{worker}-badge-NEW")));
+        let age = w.node("worker").age.unwrap();
+        assert!(w.has(&format!("arch-outline-{worker}-age:{}", age.chip)));
+        assert!(w.has(&format!("arch-outline-{mailgun}-name-struck")));
+        // Without a baseline the chips are gone.
+        w.since(Since::Nothing);
+        assert!(!w.has("arch-outline-status"));
+    }
+
+    #[gpui::test]
+    fn the_brackets_move_the_keyboard_through_the_changed_parts(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let layout = w.layout();
+        let order: Vec<&ArchNode> = layout
+            .lanes
+            .iter()
+            .flat_map(|l| l.nodes.iter())
+            .map(|i| &layout.nodes[*i])
+            .filter(|n| n.status.is_some())
+            .collect();
+        assert!(order.len() >= 3);
+        w.focus_canvas();
+        w.keys("]");
+        assert_eq!(w.v().cursor, order[0].id);
+        w.keys("]");
+        assert_eq!(w.v().cursor, order[1].id);
+        w.keys("[");
+        assert_eq!(w.v().cursor, order[0].id);
+        w.keys("[");
+        assert_eq!(w.v().cursor, order.last().unwrap().id, "it wraps");
+    }
+
+    #[gpui::test]
+    fn the_changes_card_and_details_list_what_changed(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let redis = w.id_of("Redis");
+        let worker = w.id_of("worker");
+        let mailgun = w.id_of("Mailgun");
+        let mq = w.id_of("RabbitMQ");
+        // Details without a selection: the changes list, each row selecting its part.
+        for (id, word) in [
+            (&worker, "NEW"),
+            (&mq, "NEW"),
+            (&redis, "CHANGED"),
+            (&mailgun, "REMOVED"),
+        ] {
+            assert!(w.has(&format!("arch-details-change-{id}-{word}")), "{id}");
+        }
+        assert!(w.has("arch-details-hint"));
+        w.click(&format!("arch-details-change-{redis}"));
+        assert_eq!(w.v().selection, Some(redis.clone()));
+        // Details of a changed part: its change lines.
+        assert!(w.has("arch-details-badge-CHANGED"));
+        assert!(w.has("arch-details-change:Image: redis:7.2 → redis:7.4"));
+        // Of a new, fairly new part: the age line and its change line.
+        w.store.select_arch_element(Some(worker.clone()));
+        w.settle();
+        let d = gitaverse_ui_model::architecture::arch_details(&w.v(), &worker, w.store.now_ms())
+            .unwrap();
+        let line = d.age.clone().expect("an age line");
+        assert!(line.starts_with("Fairly new: added 3 days ago"), "{line}");
+        assert!(w.has(&format!("arch-details-age:{line}")));
+        let changes = d.changes.expect("a Changes section");
+        assert!(changes.lines[0].starts_with("New: not present in "));
+        assert!(w.has(&format!("arch-details-change:{}", changes.lines[0])));
+        // Of a removed part: its evidence is read from the baseline commit.
+        w.store.select_arch_element(Some(mailgun.clone()));
+        w.settle();
+        assert!(w.has("arch-details-badge-REMOVED"));
+        assert!(w.has("arch-evidence-0-note:Read from the baseline commit."));
+        // The Overview's first card.
+        w.store.select_arch_element(None);
+        w.click("tab-arch-tab-overview");
+        assert!(w.has("arch-overview-changes"));
+        assert!(w.has("arch-overview-changes-counts:2 new · 1 changed · 1 removed"));
+        for id in [&worker, &mq, &redis, &mailgun] {
+            assert!(w.has(&format!("arch-overview-change-{id}")), "{id}");
+        }
+        let changes = w.bounds("arch-overview-changes");
+        assert!(
+            w.bounds("arch-overview-coverage").origin.y > changes.origin.y,
+            "the Changes card comes first"
+        );
+        w.click(&format!("arch-overview-change-{mailgun}"));
+        assert_eq!(w.v().selection, Some(mailgun));
+        let s3 = w.id_of_model("Amazon S3");
+        assert!(
+            w.has(&format!("arch-overview-row-{s3}-age:2–3 w")),
+            "the Overview's rows carry their age"
+        );
+    }
+
+    impl Win<'_> {
+        /// The id of the shown model's external system named `name`.
+        fn id_of_model(&self, name: &str) -> ElementId {
+            self.v()
+                .model
+                .unwrap()
+                .externals
+                .iter()
+                .find(|e| &*e.name == name)
+                .map_or_else(|| panic!("no external {name}"), |e| e.id.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn links_wear_their_status_and_their_marks_keep_clear(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let layout = w.layout();
+        let mut marks = Vec::new();
+        for e in &layout.edges {
+            let Some(s) = e.status.filter(|s| *s != Status::Unchanged) else {
+                continue;
+            };
+            let word = gitaverse_ui_model::architecture::status_word(s).to_lowercase();
+            let sel = format!("arch-link-mark-{}-{word}", e.key);
+            assert!(w.has(&sel), "{sel}");
+            marks.push(w.bounds(&sel));
+        }
+        assert!(marks.len() >= 2, "the demo has new and removed links");
+        for (i, a) in marks.iter().enumerate() {
+            for b in marks.iter().skip(i + 1) {
+                assert!(!a.intersects(b), "marks {a:?} and {b:?} overlap");
+            }
+        }
+        // A shown label carries the status itself, in the mark's place.
+        let worker = w.part("worker");
+        w.hover(&format!("arch-card-{worker}"));
+        let i = layout.node_by_key(&worker).unwrap();
+        let lit = layout
+            .edges
+            .iter()
+            .find(|e| (e.from == i || e.to == i) && e.status == Some(Status::New))
+            .expect("a new link of the worker");
+        assert!(w.has(&format!("arch-label-{}", lit.key)));
+        assert!(!w.has(&format!("arch-link-mark-{}-new", lit.key)));
+        // A new link's dots are painted in `add`.
+        let t = theme_now(&mut w);
+        let view = w.view.clone();
+        let colors: Vec<String> = w.window.update(|_, cx| {
+            view.read(cx)
+                .dots()
+                .read(cx)
+                .painted()
+                .iter()
+                .map(|d| d.color.clone())
+                .collect()
+        });
+        assert!(colors.contains(&tag(t.add)), "{colors:?}");
+    }
+
+    #[gpui::test]
+    fn hovering_with_a_baseline_lays_nothing_out(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        assert!(w.v().diff.is_some());
+        let layouts = w.store.arch_layouts_built();
+        let paths = w.count(ArchitectureView::paths_built);
+        let lists = w.count(|v, cx| v.outline().read(cx).lists_built());
+        let keys: Vec<String> = w.layout().nodes.iter().map(|n| n.key.clone()).collect();
+        for i in 0..20 {
+            let key = &keys[i % keys.len()];
+            w.hover(&format!("arch-card-{key}"));
+            w.leave();
+        }
+        w.hover("arch-legend-status-changed");
+        w.leave();
+        assert_eq!(w.store.arch_layouts_built(), layouts, "no layout");
+        assert_eq!(w.count(ArchitectureView::paths_built), paths, "no paths");
+        assert_eq!(
+            w.count(|v, cx| v.outline().read(cx).lists_built()),
+            lists,
+            "no outline rows listed again"
+        );
+    }
+
+    #[gpui::test]
+    fn the_pane_head_wraps_and_never_cuts_since(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        for width in [1440.0, 1000.0, 820.0] {
+            w.resize(width, 900.0);
+            let head = w.bounds("arch-head");
+            let controls = w.bounds("arch-head-controls");
+            let since = w.bounds("button-arch-since");
+            let tabs = w.bounds("arch-tabs");
+            assert!(
+                inside(controls, head),
+                "{width}: the controls {controls:?} in {head:?}"
+            );
+            assert!(inside(since, head), "{width}: Since whole");
+            assert!(inside(tabs, head), "{width}: the tabs whole");
+            assert!(
+                !tabs.intersects(&controls),
+                "{width}: the controls do not cover the tabs"
+            );
+            if controls.origin.y > tabs.origin.y + tabs.size.height {
+                assert!(head.size.height > gitaverse_ui_theme::metrics::frame::PANE_HEAD);
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn outline_rows_span_the_panel_and_keep_their_badge_whole(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let tree = w.bounds("arch-outline-tree");
+        let worker = w.id_of("worker");
+        let row = w.bounds(&format!("arch-outline-{worker}"));
+        assert!(
+            row.size.width > tree.size.width - px(24.0),
+            "the row {row:?} spans the tree {tree:?}"
+        );
+        let badge = w.bounds(&format!("arch-outline-{worker}-badge-NEW"));
+        assert!(inside(badge, row), "the badge stays whole");
+        let age = w.node("worker").age.unwrap();
+        let age = w.bounds(&format!("arch-outline-{worker}-age:{}", age.chip));
+        assert!(inside(age, row), "the age stays whole");
+    }
+
+    #[gpui::test]
+    fn the_live_region_speaks_the_change_of_since(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        w.since(Since::Nothing);
+        assert!(w.has("arch-live:Changes hidden."));
+        w.since(Since::DaysAgo(30));
+        assert!(w.has("arch-live:Since 30 days ago: 2 new, 1 changed, 1 removed."));
+    }
+}

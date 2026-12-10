@@ -2,8 +2,11 @@
 //! sections with their counts and the virtualised rows of every part, one tab stop with the
 //! tree's keys (Up, Down, Left, Right, Home, End, Enter).
 //!
-//! The rows are `gitaverse_ui_model::architecture::outline`, built once per model, filter and
-//! collapsed sections; only the rows on screen get elements. Selecting a row selects the part
+//! The rows are `gitaverse_ui_model::architecture::arch_outline`, built once per model,
+//! comparison, history, filter and collapsed sections; only the rows on screen get elements.
+//! With a baseline the status chips (All, New, Changed, Removed with their counts) sit under the
+//! filter, and each row shows its status badge and its age; a removed part's row is muted with
+//! its name struck through. Each row spans the panel: its second text gives way first. Selecting a row selects the part
 //! everywhere (the diagram scrolls to it when it draws it); a row's tooltip names the diagram
 //! that draws a part the current one does not. Pointing at a row, or moving the keyboard's row
 //! while the outline has the focus, lights the part's neighbourhood in the diagram.
@@ -14,8 +17,9 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchModel, ArchView, ElementKind, FILTER_PLACEHOLDER, ICON_KEY, OutlineItem, OutlineRow,
-    OutlineSection, confidence_chip, drawn_in_text, outline,
+    ArchAges, ArchModel, ArchView, ElementKind, FILTER_PLACEHOLDER, ICON_KEY, ModelDiff,
+    OutlineItem, OutlineRow, OutlineSection, Status, StatusChip, StatusFilter, arch_outline,
+    confidence_chip, drawn_in_text, status_chips,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
@@ -32,17 +36,34 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{VirtualListScrollHandle, v_virtual_list};
 
-use crate::labels::{FILTER_NAME, NO_MATCH, OUTLINE};
-use crate::paint::{badge, chip, chip_shape, icon_of};
-use crate::sizes::{OUTLINE_INDENT, OUTLINE_ROW, OUTLINE_SECTION, SMALL_CHIP, SMALL_CHIP_ICON};
+use crate::labels::{FILTER_NAME, NO_MATCH, OUTLINE, STATUS_CHIPS};
+use crate::paint::{age_mark, badge, chip, chip_shape, icon_of, status_color, status_glyph};
+use crate::sizes::{
+    OUTLINE_INDENT, OUTLINE_ROW, OUTLINE_SECTION, SMALL_CHIP, SMALL_CHIP_ICON, STATUS_SQUARE,
+};
 
-/// The rows of one model, filter and set of collapsed sections, with their heights.
+/// The rows of one model, comparison, history, filter and set of collapsed sections, with their
+/// heights.
 struct Listed {
     model: Arc<ArchModel>,
+    merged: Option<Arc<ArchModel>>,
+    diff: Option<Arc<ModelDiff>>,
+    ages: Option<Arc<ArchAges>>,
+    head: Option<Arc<ArchModel>>,
+    label: Option<String>,
     filter: String,
     collapsed: BTreeSet<String>,
     rows: Vec<OutlineRow>,
     sizes: Rc<Vec<Size<Pixels>>>,
+}
+
+/// `a` and `b` are the same `Arc` (or both absent).
+fn same<T>(a: Option<&Arc<T>>, b: Option<&Arc<T>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// The key of a row: its item's key, or `section:<name>`.
@@ -150,17 +171,23 @@ impl ArchOutline {
         Arc::clone(self.store.read(cx).store())
     }
 
-    /// The rows of `v`, listed again only when the model, the filter or the collapsed sections
-    /// changed.
-    fn rows_of(&mut self, model: &Arc<ArchModel>, v: &ArchView) -> Rc<Listed> {
+    /// The rows of `v` at `now_ms`, listed again only when the model, the comparison, the
+    /// history, the filter or the collapsed sections changed (an age's words change by the day,
+    /// not with each render).
+    fn rows_of(&mut self, model: &Arc<ArchModel>, v: &ArchView, now_ms: i64) -> Rc<Listed> {
         if let Some(r) = &self.rows
             && Arc::ptr_eq(&r.model, model)
+            && same(r.merged.as_ref(), v.merged.as_ref())
+            && same(r.diff.as_ref(), v.diff.as_ref())
+            && same(r.ages.as_ref(), v.ages.as_ref())
+            && same(r.head.as_ref(), v.head_model.as_ref())
+            && r.label == v.diff_label
             && r.filter == v.filter
             && r.collapsed == v.collapsed
         {
             return Rc::clone(r);
         }
-        let rows = outline(model, None, &v.filter, &v.collapsed);
+        let rows = arch_outline(v, now_ms);
         let sizes = rows
             .iter()
             .map(|r| {
@@ -173,6 +200,11 @@ impl ArchOutline {
             .collect();
         let r = Rc::new(Listed {
             model: Arc::clone(model),
+            merged: v.merged.clone(),
+            diff: v.diff.clone(),
+            ages: v.ages.clone(),
+            head: v.head_model.clone(),
+            label: v.diff_label.clone(),
             filter: v.filter.clone(),
             collapsed: v.collapsed.clone(),
             rows,
@@ -348,6 +380,7 @@ fn section_row(
         .flex()
         .items_center()
         .gap(space::PX6)
+        .w_full()
         .h(OUTLINE_SECTION)
         .px(space::PX8)
         .rounded(radius::ROW)
@@ -418,6 +451,16 @@ fn item_row(
         let _ = window;
         cx.notify();
     });
+    let removed = item.status == Some(Status::Removed);
+    let name_debug = format!(
+        "arch-outline-{}-name{}",
+        item.key,
+        if removed { "-struck" } else { "" }
+    );
+    let age_debug = item
+        .age
+        .as_ref()
+        .map(|a| format!("arch-outline-{}-age:{}", item.key, a.chip));
     div()
         .id(SharedString::from(format!("arch-outline-{}", item.key)))
         .debug_selector(move || debug)
@@ -431,6 +474,8 @@ fn item_row(
         .flex()
         .items_center()
         .gap(space::PX6)
+        .w_full()
+        .min_w_0()
         .h(OUTLINE_ROW)
         .pl(OUTLINE_INDENT)
         .pr(space::PX8)
@@ -445,22 +490,23 @@ fn item_row(
                 .as_ref()
                 .is_some_and(|id| id.kind() == ElementKind::Actor);
             let debug = format!("arch-outline-{}-chip-{}", item.key, chip_shape(round));
-            chip(
-                t.arch_color(item.tone),
-                item.icon,
-                SMALL_CHIP,
-                SMALL_CHIP_ICON,
-                round,
-                t,
-            )
-            .debug_selector(move || debug)
+            // A removed part has lost its colour (section 15.3).
+            let fill = if removed {
+                t.faint
+            } else {
+                t.arch_color(item.tone)
+            };
+            chip(fill, item.icon, SMALL_CHIP, SMALL_CHIP_ICON, round, t)
+                .debug_selector(move || debug)
         })
         .child(
             div()
+                .debug_selector(move || name_debug)
                 .flex_none()
                 .max_w_3_4()
                 .truncate()
                 .text_size(font::UI)
+                .when(removed, |d| d.text_color(t.muted).line_through())
                 .child(item.name.clone()),
         )
         .child(
@@ -483,7 +529,18 @@ fn item_row(
                 .text_color(t.warn)
                 .child(c)
         }))
-        .children(badge(item.status, 1.0, true, t))
+        .children(item.status.and_then(|s| {
+            let key = item.key.clone();
+            let word = gitaverse_ui_model::architecture::status_word(s);
+            badge(Some(s), 1.0, true, t)
+                .map(|b| b.debug_selector(move || format!("arch-outline-{key}-badge-{word}")))
+        }))
+        .children(
+            item.age
+                .as_ref()
+                .zip(age_debug)
+                .map(|(a, debug)| age_mark(a, 1.0, t).debug_selector(move || debug)),
+        )
         .when_some(hover_id, move |d, id| {
             d.on_hover(move |hovered: &bool, _, _| {
                 if *hovered {
@@ -509,6 +566,97 @@ fn item_row(
         .into_any_element()
 }
 
+/// The status chips under the filter (section 6), shown only with a baseline: All, then New,
+/// Changed and Removed, each with its status icon, a small square in its status colour and its
+/// count. The chosen one is the status filter; choosing it again shows every part.
+fn status_row(v: &ArchView, store: &Arc<AppStore>, t: &Theme) -> Option<AnyElement> {
+    let chips = status_chips(v);
+    if chips.is_empty() {
+        return None;
+    }
+    Some(
+        div()
+            .id("arch-outline-status")
+            .debug_selector(|| "arch-outline-status".to_owned())
+            .role(Role::Group)
+            .aria_label(STATUS_CHIPS)
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .gap(space::PX4)
+            .mx(space::PX8)
+            .mb(space::PX6)
+            .children(chips.iter().map(|c| status_chip(c, store, t)))
+            .into_any_element(),
+    )
+}
+
+/// One status chip: a toggle (`.chip-btn` look) whose accessible name is the view model's
+/// ("New, 4 parts, show only these").
+fn status_chip(c: &StatusChip, store: &Arc<AppStore>, t: &Theme) -> AnyElement {
+    let status = c.filter.status();
+    let word = status
+        .map_or("all", |s| gitaverse_ui_model::architecture::status_word(s))
+        .to_lowercase();
+    let debug = format!("arch-outline-status-{word}");
+    let pressed_debug = format!(
+        "arch-outline-status-{word}-{}",
+        if c.pressed { "pressed" } else { "off" }
+    );
+    let store = Arc::clone(store);
+    let (filter, pressed) = (c.filter, c.pressed);
+    div()
+        .id(SharedString::from(format!("arch-outline-status-{word}")))
+        .debug_selector(move || debug)
+        .role(Role::Button)
+        .aria_label(c.name.clone())
+        .aria_toggled(if c.pressed {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .tab_index(0)
+        .focus_ring(t)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(space::PX4)
+        .h(gitaverse_ui_theme::metrics::control::SEARCH_HEIGHT)
+        .px(space::PX8)
+        .rounded(radius::CONTROL)
+        .border_1()
+        .border_color(t.line)
+        .when(c.pressed, |d| d.bg(t.accent_soft))
+        .text_size(font::LABEL)
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .hover(|s| s.bg(t.surface))
+        .children(status.map(|s| Icon::new(status_glyph(s)).size(icon::SMALL).color(t.text)))
+        .children(status.and_then(|s| status_color(t, Some(s))).map(|color| {
+            div()
+                .flex_none()
+                .size(STATUS_SQUARE)
+                .rounded(radius::XS)
+                .bg(color)
+        }))
+        .child(c.label.clone())
+        .child(
+            div()
+                .absolute()
+                .size_0()
+                .debug_selector(move || pressed_debug),
+        )
+        .on_click(move |_, _, _| {
+            store.set_arch_status_filter(if pressed && filter != StatusFilter::All {
+                StatusFilter::All
+            } else {
+                filter
+            });
+        })
+        .into_any_element()
+}
+
 impl Render for ArchOutline {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.renders += 1;
@@ -527,7 +675,8 @@ impl Render for ArchOutline {
             self.filter
                 .update(cx, |input, cx| input.set_value(wanted, window, cx));
         }
-        let rows = self.rows_of(&model, v);
+        let now = self.app_store(cx).now_ms();
+        let rows = self.rows_of(&model, v, now);
         if self
             .active
             .as_ref()
@@ -600,6 +749,7 @@ impl Render for ArchOutline {
                     .child(eyebrow_heading("arch-outline-heading", OUTLINE, &t)),
             )
             .child(filter)
+            .children(status_row(v, &self.app_store(cx), &t))
             .child(tree)
             .into_any_element()
     }

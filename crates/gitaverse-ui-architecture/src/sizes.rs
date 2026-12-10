@@ -64,6 +64,12 @@ pub(crate) const BADGE_ICON: Pixels = px(10.0);
 pub(crate) const HATCH_WIDTH: f32 = 1.3;
 /// The spacing of the hatch's stripes.
 pub(crate) const HATCH_INTERVAL: f32 = 7.0;
+/// The blur of a fairly new part's glow: a drop shadow with no offset (section 15.4: 14 px).
+pub(crate) const GLOW_BLUR: Pixels = px(14.0);
+/// The age dot before a card's age (section 15.4: 6 px in `add`).
+pub(crate) const AGE_DOT: Pixels = px(6.0);
+/// The gap between the age dot and the age's text (the mock's 7 px from the text's start).
+pub(crate) const AGE_GAP: Pixels = px(4.0);
 
 // ------------------------------------------------------------------ links (5.2)
 
@@ -83,6 +89,14 @@ pub(crate) const MIN_LINK_WIDTH: f32 = 0.75;
 pub(crate) const LABEL_BOX: Pixels = px(240.0);
 /// A link label's pill height.
 pub(crate) const LABEL_HEIGHT: Pixels = px(18.0);
+/// The small round status mark of a new, changed or removed link (section 5.2; the mock's
+/// circle of radius 5.5).
+pub(crate) const LINK_MARK: f32 = 11.0;
+/// The icon in a link's status mark (the mock's 9 px glyph).
+pub(crate) const LINK_MARK_ICON: f32 = 9.0;
+/// The least room between two link marks' centres, so that marks of links that share a run
+/// never cover each other: a mark's width and a hair.
+pub(crate) const LINK_MARK_ROOM: f32 = 13.0;
 
 // ------------------------------------------------------------------ canvas mechanics
 
@@ -125,3 +139,13 @@ pub(crate) const MENU_WIDTH: Pixels = px(260.0);
 pub(crate) const BAR_HEIGHT: Pixels = px(36.0);
 /// The status dot of the Save button (section 3: a `FiberManualRecord` dot in `warn`).
 pub(crate) const SAVE_DOT: Pixels = px(8.0);
+/// The small progress bar beside the Since button while the baseline is read (section 8).
+pub(crate) const SINCE_PROGRESS: Pixels = px(48.0);
+/// The Since menu's width.
+pub(crate) const SINCE_MENU_WIDTH: Pixels = px(280.0);
+/// The square in its status colour on an outline status chip (section 6).
+pub(crate) const STATUS_SQUARE: Pixels = px(8.0);
+/// A glow swatch of the legend's "Fairly new" group (the mock's `.glowsw`: 14 px).
+pub(crate) const GLOW_SWATCH: Pixels = px(14.0);
+/// The blur of a glow swatch (the mock's `box-shadow: 0 0 7px`).
+pub(crate) const GLOW_SWATCH_BLUR: Pixels = px(7.0);

@@ -1,13 +1,15 @@
 //! The Overview tab (ui-spec.md section 4): the summary of the services as a scrolling column
 //! of cards. Every row starts with the part's icon chip in its kind's colour and is a button
 //! that selects the part; a second activation of the selected row opens the diagram that
-//! draws it. The rows, the counts and the texts are `gitaverse_ui_model::architecture::overview`.
+//! draws it. With a baseline the first card is "Changes since …" (its three groups, each row
+//! selecting its part), and every row shows its status badge and its age. The rows, the counts
+//! and the texts are `gitaverse_ui_model::architecture::arch_overview`.
 
 use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchModel, ArchView, ElementKind, OverviewRow, Tone, confidence_chip, overview,
+    ArchView, ElementKind, OverviewRow, Tone, arch_overview, confidence_chip, status_sentence,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{FocusRing as _, card, eyebrow_heading, heading, labelled};
@@ -17,13 +19,15 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _,
 };
 
+use crate::changes::change_rows;
 use crate::labels::{COVERAGE, NOTES};
-use crate::paint::{badge, chip, chip_shape};
+use crate::paint::{age_mark, badge, chip, chip_shape};
 use crate::sizes::{OVERVIEW_CARD, SMALL_CHIP, SMALL_CHIP_ICON};
 
 fn row(
     card_name: &str,
     r: &OverviewRow,
+    since: Option<&str>,
     selected: bool,
     store: &Arc<AppStore>,
     t: &Theme,
@@ -31,10 +35,26 @@ fn row(
     let id = r.id.clone();
     let store = Arc::clone(store);
     let debug = format!("arch-overview-row-{}", r.id);
-    let name = match confidence_chip(r.confidence) {
-        Some(c) => format!("{}, {}, {c}", r.name, r.detail),
-        None => format!("{}, {}", r.name, r.detail),
-    };
+    // Its accessible name says what the row shows: name, detail, the status and the age
+    // sentences of the view model, the confidence word (section 15.9).
+    let name = [
+        Some(r.name.clone()),
+        Some(r.detail.clone()).filter(|d| !d.is_empty()),
+        r.status
+            .zip(since)
+            .map(|(s, l)| status_sentence(s, l))
+            .filter(|s| !s.is_empty()),
+        r.age.as_ref().map(|a| a.sentence.clone()),
+        confidence_chip(r.confidence).map(str::to_owned),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    let age_debug = r
+        .age
+        .as_ref()
+        .map(|a| format!("arch-overview-row-{}-age:{}", r.id, a.chip));
     div()
         .id(SharedString::from(format!(
             "arch-overview-{card_name}-{}",
@@ -94,6 +114,12 @@ fn row(
                 .child(c)
         }))
         .children(badge(r.status, 1.0, true, t))
+        .children(
+            r.age
+                .as_ref()
+                .zip(age_debug)
+                .map(|(a, debug)| age_mark(a, 1.0, t).debug_selector(move || debug)),
+        )
         .on_click(move |_, _, _| {
             let again = store
                 .state()
@@ -108,14 +134,56 @@ fn row(
         .into_any_element()
 }
 
-/// The Overview of `model` as `view` shows it.
+/// The Overview of `view` at `now_ms`.
 pub(super) fn overview_tab(
-    model: &ArchModel,
     view: &ArchView,
+    now_ms: i64,
     store: &Arc<AppStore>,
     t: &Theme,
 ) -> AnyElement {
-    let o = overview(model, None);
+    let Some(o) = arch_overview(view, now_ms) else {
+        return div().id("arch-overview").into_any_element();
+    };
+    let since = view.diff.as_ref().and(view.diff_label.as_deref());
+    // The first card with a baseline: what changed since it (section 4).
+    let changes = o.changes.as_ref().map(|c| {
+        let counts = c.counts.clone();
+        card(t)
+            .id("arch-overview-changes")
+            .debug_selector(|| "arch-overview-changes".to_owned())
+            .w_full()
+            .gap(space::PX4)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(space::PX10)
+                    .child(eyebrow_heading("arch-overview-head-changes", &c.heading, t))
+                    .child(
+                        labelled("arch-overview-changes-counts", counts.clone())
+                            .debug_selector(move || {
+                                format!("arch-overview-changes-counts:{counts}")
+                            })
+                            .text_size(font::SMALL)
+                            .text_color(t.muted)
+                            .child(c.counts.clone()),
+                    ),
+            )
+            .children(c.empty.clone().map(|e| {
+                labelled("arch-overview-changes-empty", e.clone())
+                    .text_size(font::SMALL)
+                    .text_color(t.muted)
+                    .child(e)
+            }))
+            .children(change_rows(
+                c,
+                "arch-overview-change",
+                view.selection.as_ref(),
+                store,
+                t,
+            ))
+    });
     let headline = div()
         .flex()
         .flex_wrap()
@@ -152,11 +220,10 @@ pub(super) fn overview_tab(
                 c.title,
                 t,
             ))
-            .children(
-                c.rows
-                    .iter()
-                    .map(|r| row(&name, r, view.selection.as_ref() == Some(&r.id), store, t)),
-            )
+            .children(c.rows.iter().map(|r| {
+                let selected = view.selection.as_ref() == Some(&r.id);
+                row(&name, r, since, selected, store, t)
+            }))
     });
     let notes = card(t)
         .flex_1()
@@ -213,6 +280,7 @@ pub(super) fn overview_tab(
                         .child(o.title.clone()),
                 )
                 .child(headline)
+                .children(changes)
                 .child(
                     div()
                         .flex()

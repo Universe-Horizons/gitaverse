@@ -1,7 +1,9 @@
 //! A part's card on the canvas (ui-spec.md sections 5.1, 15.3 and 15.6): the `raised` fill
 //! tinted with its kind, the band and the icon chip in its kind's colour, the name, the kind
 //! line, the path and the confidence chip; a solid border for exact, a dashed one for inferred;
-//! the status badge on the top edge; the selected style; what the zoom shows.
+//! the status badge on the top edge and the border in the status colour; a removed part
+//! greyed and hatched; the glow and the age of a fairly new part; the selected style; what the
+//! zoom shows.
 //!
 //! The card is one element whose id is derived from the part's key and from nothing else, in
 //! every state: hover, a fade, a transition or a glide only change its place, its sizes and its
@@ -12,6 +14,7 @@ use std::sync::Arc;
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
     ArchNode, CARD_LINE, CARD_NAME_ROW, Confidence, Lod, Shape, Status, Strength, confidence_chip,
+    status_word,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{TOOLTIP_DELAY, focus_ring_shadows, tooltip};
@@ -23,7 +26,9 @@ use gpui::{
 };
 
 use crate::labels::color_tag;
-use crate::paint::{alpha, badge, card_tint, chip, mix, status_color};
+use crate::paint::{
+    age_mark, alpha, card_tint, chip, faded_badge, glow_shadow, mix, no_blur, status_color,
+};
 use crate::sizes::{
     BADGE_HEIGHT, BADGE_INSET, BAND, BORDER, CHIP, HATCH_INTERVAL, HATCH_WIDTH, REMOVED_ALPHA,
     SELECTED_BORDER, STATUS_BORDER, scaled, zoomed,
@@ -55,6 +60,11 @@ pub(super) struct CardSpec<'a> {
     pub(super) ring: bool,
     /// How much of it the zoom shows.
     pub(super) lod: Lod,
+    /// The strength of its glow: its age step's, or a pulse's at this moment (0.0 for none).
+    pub(super) glow: f32,
+    /// The badges it wears and their strengths: its status at 1.0, or while a change of Since
+    /// cross-fades them, the old one and the new one.
+    pub(super) badges: Vec<(Status, f32)>,
 }
 
 /// The element id of a part's card: `arch-card-<key>`.
@@ -113,14 +123,15 @@ pub(super) fn card(
         fill = mix(fill, wash, t.accent_soft.a);
     }
     let status = status_color(t, n.status);
-    let (border_color, border_width) = if spec.selected {
-        (alpha(t.accent, 1.0), SELECTED_BORDER)
+    let (border_rgba, border_width) = if spec.selected {
+        (t.accent, SELECTED_BORDER)
     } else if let Some(c) = status {
         let a = if removed { REMOVED_ALPHA } else { 1.0 };
-        (alpha(c, a), STATUS_BORDER)
+        (gpui::Rgba { a: c.a * a, ..c }, STATUS_BORDER)
     } else {
-        (alpha(t.line2, 1.0), BORDER)
+        (t.line2, BORDER)
     };
+    let border_color = alpha(border_rgba, 1.0);
     let corner = match n.shape {
         Shape::External => radius::DIALOG,
         _ => radius::FIELD,
@@ -135,6 +146,11 @@ pub(super) fn card(
     let tip = n.tooltip();
     let plain_border = status.is_none() && !spec.selected;
     let muted_color = t.muted;
+    // A removed part is greyed, never made transparent: its text is `muted` at full strength
+    // (section 15.3), so it keeps 4.5:1 on its card.
+    let name_color = if removed { t.muted } else { t.text };
+    // The high-contrast theme blurs nothing: no glow, and nothing in its place.
+    let glow = (!no_blur(t) && spec.glow > 0.0).then_some(spec.glow);
 
     let chip_el = chip(
         kind_color,
@@ -163,7 +179,7 @@ pub(super) fn card(
         .text_size(zoomed(name_size, z))
         .line_height(name_row)
         .font_weight(font::SEMIBOLD)
-        .text_color(if removed { t.muted } else { t.text })
+        .text_color(name_color)
         .when(removed, Styled::line_through)
         .child(n.title.clone());
     let head = div()
@@ -215,23 +231,40 @@ pub(super) fn card(
                     .child(c),
             )
         });
-    let lines = n
-        .card_lines()
+    let card_lines = n.card_lines();
+    let last = card_lines.len().checked_sub(1);
+    // The age stands at the right of the card's last line (section 15.4): its last mono line,
+    // or the kind line when it has none.
+    let age_el = |at: &str| {
+        n.age.as_ref().map(|a| {
+            let key = key.clone();
+            let at = at.to_owned();
+            age_mark(a, z, t).debug_selector(move || format!("arch-card-{key}-age-{at}"))
+        })
+    };
+    let kind_line = kind_line.when(last.is_none(), |d| d.children(age_el("kind")));
+    let lines = card_lines
         .into_iter()
         .enumerate()
         .map(|(i, text)| {
             let key = key.clone();
             div()
-                .debug_selector(move || format!("arch-card-{key}-line-{i}"))
+                .debug_selector({
+                    let key = key.clone();
+                    move || format!("arch-card-{key}-line-{i}")
+                })
+                .flex()
                 .flex_none()
+                .items_center()
+                .gap(zoomed(space::PX6, z))
                 .h(line)
                 .min_w_0()
-                .truncate()
                 .font_family(fonts::MONO)
                 .text_size(zoomed(font::CAPTION, z))
                 .line_height(line)
                 .text_color(t.muted)
-                .child(text.to_owned())
+                .child(div().flex_1().min_w_0().truncate().child(text.to_owned()))
+                .when(last == Some(i), |d| d.children(age_el("line")))
         })
         .collect::<Vec<_>>();
     let body = div()
@@ -290,19 +323,68 @@ pub(super) fn card(
                 HATCH_INTERVAL * crate::sizes::f32_of(z),
             ))
     });
-    let badge_el = badge(n.status, z, spec.lod != Lod::Marks, t).map(|b| {
-        div()
-            .absolute()
-            .top(-zoomed(BADGE_HEIGHT, z) / 2.0)
-            .right(zoomed(BADGE_INSET, z))
-            .child(b)
+    let word = spec.lod != Lod::Marks;
+    let badge_els = spec.badges.iter().filter_map(|&(status, strength)| {
+        let key = key.clone();
+        faded_badge(status, z, word, strength, t).map(|b| {
+            div()
+                .debug_selector(move || {
+                    format!(
+                        "arch-card-{key}-badge-{}-{strength:.2}",
+                        status_word(status)
+                    )
+                })
+                .absolute()
+                .top(-zoomed(BADGE_HEIGHT, z) / 2.0)
+                .right(zoomed(BADGE_INSET, z))
+                .child(b)
+        })
     });
+    let mut shadows = Vec::new();
+    if let Some(g) = glow {
+        shadows.push(glow_shadow(t, g, z));
+    }
+    if spec.ring {
+        shadows.extend(focus_ring_shadows(t));
+    }
     let markers = [
         format!("arch-card-{key}-tone-{}", n.tone.name()),
         format!("arch-card-{key}-{}", strength_word(spec.strength)),
         format!("arch-card-{key}-opacity-{:.2}", spec.opacity),
         format!("arch-card-{key}-chip-{}", color_tag(kind_color)),
         format!("arch-card-{key}-lod-{}", lod_word(spec.lod)),
+        format!(
+            "arch-card-{key}-border-{}-{:.2}",
+            color_tag(border_rgba),
+            border_rgba.a
+        ),
+        format!(
+            "arch-card-{key}-text-{}-{:.2}",
+            color_tag(name_color),
+            name_color.a
+        ),
+    ];
+    let extra = [
+        n.status
+            .map(|s| format!("arch-card-{key}-status-{}", status_word(s).to_lowercase())),
+        removed.then(|| format!("arch-card-{key}-hatch")),
+        removed.then(|| format!("arch-card-{key}-struck")),
+        glow.map(|g| format!("arch-card-{key}-glow-{g:.2}")),
+        n.age
+            .as_ref()
+            .and_then(|a| a.step)
+            .map(|s| format!("arch-card-{key}-step-{}", s.word())),
+        n.age
+            .as_ref()
+            .map(|a| format!("arch-card-{key}-age:{}", a.chip)),
+        n.age.as_ref().and_then(|a| a.step).map(|s| {
+            let dot = if no_blur(t) { 1.0 } else { s.dot() };
+            format!("arch-card-{key}-age-dot-{dot:.2}")
+        }),
+        n.age.as_ref().map(|_| {
+            let c = if no_blur(t) { t.text } else { t.muted };
+            format!("arch-card-{key}-age-text-{}", color_tag(c))
+        }),
     ];
     div()
         .id(id)
@@ -329,17 +411,19 @@ pub(super) fn card(
         .when(plain_border, |d| {
             d.hover(move |s| s.border_color(muted_color))
         })
+        // The glow and the focus ring are both box shadows: one list, or one replaces the other.
+        .when(!shadows.is_empty(), |d| d.shadow(shadows))
         .when(spec.ring, |d| {
-            d.shadow(focus_ring_shadows(t))
-                .child(marker(format!("arch-card-{}-ring", n.key)))
+            d.child(marker(format!("arch-card-{}-ring", n.key)))
         })
         .cursor_pointer()
         .child(band)
         .child(cover)
         .children(hatch)
         .child(body)
-        .children(badge_el)
+        .children(badge_els)
         .children(markers.into_iter().map(marker))
+        .children(extra.into_iter().flatten().map(marker))
         .when(spec.selected, |d| {
             d.child(marker(format!("arch-card-{}-selected", n.key)))
         })

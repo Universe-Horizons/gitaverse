@@ -1,8 +1,11 @@
 //! [`ArchDetails`]: the right panel of Architecture (ui-spec.md section 7): the selected
 //! part's header, attributes, the evidence that proves it (each row expands to the cited lines,
-//! read through the store), its relations and notes. Without a selection, the hint.
+//! read through the store), its relations and notes; with a baseline its age line ("Fairly new:
+//! added 3 days ago, in 9f1c2ab."), its "Changes since …" section, and for a removed part the
+//! note that its evidence is read from the baseline commit. Without a selection, the list of
+//! changes since the baseline (each row selects its part), then the hint.
 //!
-//! Every text is `gitaverse_ui_model::architecture::details`; this view lays it out and calls
+//! Every text is `gitaverse_ui_model::architecture::arch_details`; this view lays it out and calls
 //! the store: an evidence row loads its excerpt, Copy copies "path:line", a relation row
 //! selects the other part, its label the relation itself, and Open file asks the system to open
 //! the file.
@@ -14,7 +17,7 @@ use std::sync::Arc;
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
     ArchModel, DETAILS_HINT, DetailEvidence, DetailRelation, Details, ElementId, ElementKind,
-    Excerpt, ExcerptState, ICON_NOTE, details, element_name,
+    Excerpt, ExcerptState, ICON_NOTE, Status, arch_details, changes_list, element_name,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
@@ -27,6 +30,7 @@ use gpui::{
     Window, div, prelude::FluentBuilder as _,
 };
 
+use crate::changes::change_rows;
 use crate::labels::{
     ATTRIBUTES, COPY_PATH_LINE, DETAILS, EVIDENCE, NAMES_ONLY, NOTES, OPEN_FILE, READING_EXCERPT,
     RELATIONS,
@@ -81,10 +85,15 @@ impl ArchDetails {
         cx.notify();
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "an evidence row: the row, its excerpt and note, the folder, the store and the theme"
+    )]
     fn evidence_row(
         &self,
         e: &DetailEvidence,
         excerpt: Option<&ExcerptState>,
+        note: Option<&'static str>,
         root: Option<&str>,
         store: &Arc<AppStore>,
         t: &Theme,
@@ -136,6 +145,16 @@ impl ArchDetails {
             .text_size(font::SMALL)
             .text_color(t.muted)
             .child(e.matched.clone());
+        // A removed part's evidence is read from the baseline commit, and its row says so.
+        let note_el = note.map(|n| {
+            div()
+                .debug_selector(move || format!("arch-evidence-{index}-note:{n}"))
+                .min_w_0()
+                .pl(icon::SMALL + space::PX6)
+                .text_size(font::CAPTION)
+                .text_color(t.muted)
+                .child(n)
+        });
         let row = div()
             .id(SharedString::from(format!("arch-evidence-{index}")))
             .debug_selector(move || debug)
@@ -155,6 +174,7 @@ impl ArchDetails {
             .hover(|s| s.bg(t.surface))
             .child(first)
             .child(matched)
+            .children(note_el)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.toggle_evidence(index, cx);
             }));
@@ -404,7 +424,11 @@ impl ArchDetails {
                 .items_center()
                 .gap(space::PX8)
                 .child(chip(
-                    t.arch_color(h.tone),
+                    if h.status == Some(Status::Removed) {
+                        t.faint
+                    } else {
+                        t.arch_color(h.tone)
+                    },
                     h.icon,
                     CHIP,
                     icon::SMALL,
@@ -423,7 +447,13 @@ impl ArchDetails {
                         .font_weight(font::SEMIBOLD)
                         .child(h.name.clone()),
                 )
-                .children(badge(h.status, 1.0, true, t))
+                .children(badge(h.status, 1.0, true, t).map(|b| {
+                    let word = h
+                        .status
+                        .map(gitaverse_ui_model::architecture::status_word)
+                        .unwrap_or_default();
+                    b.debug_selector(move || format!("arch-details-badge-{word}"))
+                }))
                 .into_any_element(),
         );
         out.push(
@@ -442,6 +472,17 @@ impl ArchDetails {
                     .into_any_element(),
             );
         }
+        if let Some(age) = &d.age {
+            let text = age.clone();
+            out.push(
+                static_text("arch-details-age", age.clone())
+                    .debug_selector(move || format!("arch-details-age:{text}"))
+                    .mt(space::PX4)
+                    .text_size(font::SMALL)
+                    .text_color(t.text)
+                    .into_any_element(),
+            );
+        }
         if let Some(c) = h.confidence_text {
             out.push(
                 static_text("arch-details-confidence", c)
@@ -450,6 +491,20 @@ impl ArchDetails {
                     .text_color(t.warn)
                     .into_any_element(),
             );
+        }
+        if let Some(ch) = &d.changes {
+            out.push(section("arch-details-changes", &ch.heading, None, t));
+            out.extend(ch.lines.iter().enumerate().map(|(i, line)| {
+                let text = line.clone();
+                labelled(
+                    SharedString::from(format!("arch-details-change-{i}")),
+                    line.clone(),
+                )
+                .debug_selector(move || format!("arch-details-change:{text}"))
+                .text_size(font::SMALL)
+                .child(line.clone())
+                .into_any_element()
+            }));
         }
         if !d.attributes.is_empty() {
             out.push(section("arch-details-attributes", ATTRIBUTES, None, t));
@@ -507,7 +562,15 @@ impl ArchDetails {
             t,
         ));
         for e in &d.evidence {
-            out.push(self.evidence_row(e, excerpts.get(&e.index), root, store, t, cx));
+            out.push(self.evidence_row(
+                e,
+                excerpts.get(&e.index),
+                d.evidence_note,
+                root,
+                store,
+                t,
+                cx,
+            ));
         }
         if !d.relations.is_empty() {
             out.push(section(
@@ -542,6 +605,40 @@ impl ArchDetails {
     }
 }
 
+/// Details without a selection: with a baseline, what changed since it (each row selecting its
+/// part, or the sentence that nothing did), then the hint.
+fn unselected(
+    v: Option<&gitaverse_ui_model::architecture::ArchView>,
+    now: i64,
+    store: &Arc<AppStore>,
+    t: &Theme,
+) -> Vec<AnyElement> {
+    let mut out = Vec::new();
+    if let Some(list) = v.and_then(|v| changes_list(v, now)) {
+        out.push(section("arch-details-changes-list", &list.heading, None, t));
+        out.extend(change_rows(&list, "arch-details-change", None, store, t));
+        if let Some(e) = list.empty {
+            let text = e.clone();
+            out.push(
+                static_text("arch-details-nothing-changed", e)
+                    .debug_selector(move || format!("arch-details-nothing:{text}"))
+                    .text_size(font::SMALL)
+                    .text_color(t.muted)
+                    .into_any_element(),
+            );
+        }
+    }
+    out.push(
+        static_text("arch-details-hint", DETAILS_HINT)
+            .debug_selector(|| "arch-details-hint".to_owned())
+            .mt(space::PX8)
+            .text_size(font::SMALL)
+            .text_color(t.muted)
+            .into_any_element(),
+    );
+    out
+}
+
 impl Render for ArchDetails {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.renders += 1;
@@ -555,22 +652,16 @@ impl Render for ArchDetails {
             self.open.clear();
             self.open_for.clone_from(&selection);
         }
+        let now = store.now_ms();
         let shown = v.and_then(|v| {
-            let model = v.model.clone()?;
+            let model = v.merged.clone().or_else(|| v.model.clone())?;
             let id = v.selection.as_ref()?;
-            details(&model, None, id).map(|d| (d, model, v))
+            arch_details(v, id, now).map(|d| (d, model, v))
         });
-        let content: Vec<AnyElement> = match shown {
-            Some((d, model, v)) => {
-                self.body(&d, &model, &v.excerpts, root.as_deref(), &store, &t, cx)
-            }
-            None => vec![
-                static_text("arch-details-hint", DETAILS_HINT)
-                    .debug_selector(|| "arch-details-hint".to_owned())
-                    .text_size(font::SMALL)
-                    .text_color(t.muted)
-                    .into_any_element(),
-            ],
+        let content: Vec<AnyElement> = if let Some((d, model, v)) = shown {
+            self.body(&d, &model, &v.excerpts, root.as_deref(), &store, &t, cx)
+        } else {
+            unselected(v, now, &store, &t)
         };
         // The head stays in place while the content scrolls under it.
         let head = pane_head(&t)

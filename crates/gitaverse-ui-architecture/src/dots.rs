@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    FLOW_FPS, flow_level, flow_marks, flow_running, highlight, is_canvas,
+    FLOW_FPS, Status, flow_level, flow_marks, flow_running, highlight, is_canvas,
 };
 use gitaverse_ui_theme::{StoreHandle, theme};
 use gpui::{
@@ -160,7 +160,12 @@ impl Render for ArchDots {
         let dots: Vec<_> = marks
             .iter()
             .map(|m| {
-                let color = m.tone.map_or(muted, |tone| t.arch_color(tone));
+                // A new link's dots say so in `add` (ui-spec.md section 15.8).
+                let color = if m.status == Some(Status::New) {
+                    t.add
+                } else {
+                    m.tone.map_or(muted, |tone| t.arch_color(tone))
+                };
                 (m.at, m.radius, m.opacity, color)
             })
             .collect();
