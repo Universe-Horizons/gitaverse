@@ -31,7 +31,11 @@ const HISTORY_PAGE: usize = 1000;
 
 impl RepoService {
     /// The core's session of the worktree at `repo_path` (opened when none is).
-    async fn session_for(&self, repo_path: &str, opts: &ApiCallOptions) -> BridgeResult<String> {
+    pub(super) async fn session_for(
+        &self,
+        repo_path: &str,
+        opts: &ApiCallOptions,
+    ) -> BridgeResult<String> {
         if !Path::new(repo_path).is_absolute() {
             return Err(BridgeError {
                 code: ErrorCode::InvalidArgument.as_str().to_owned(),

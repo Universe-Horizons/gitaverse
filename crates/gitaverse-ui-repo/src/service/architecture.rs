@@ -9,19 +9,23 @@
 use std::sync::Arc;
 
 use gitaverse_api_architecture::methods::{
-    ArchitectureDiscover, ArchitectureExcerpt, ArchitectureExportPreview, ArchitectureExportWrite,
-    ArchitectureSavedWrite,
+    ArchitectureAges, ArchitectureBaselines, ArchitectureDiscover, ArchitectureDiscoverAt,
+    ArchitectureExcerpt, ArchitectureExcerptAt, ArchitectureExportPreview, ArchitectureExportWrite,
+    ArchitectureSavedWrite, ArchitectureSummary,
 };
 use gitaverse_api_architecture::{
-    ArchitectureDiscoverParams, ArchitectureExcerptParams, ArchitectureExportParams,
-    ArchitectureSavedWriteParams,
+    ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
+    ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportParams,
+    ArchitectureRepoParams, ArchitectureSavedWriteParams, ArchitectureSummaryParams,
+    MAX_SUMMARY_ROOTS,
 };
 use gitaverse_application::architecture as core;
 use gitaverse_kernel::CallOptions;
 use gitaverse_ui_model::BridgeResult;
 use gitaverse_ui_model::architecture::{
-    ArchDiscovery, ArchDocument, ArchExportPlan, ArchExportRequest, ArchModel, ArchPhase, Excerpt,
-    ExportChange, ExportChoice, ExportFile, SavedFile,
+    ArchAges, ArchBaseline, ArchBaselines, ArchCommit, ArchDiscovery, ArchDocument, ArchDrift,
+    ArchExportPlan, ArchExportRequest, ArchFirstSeen, ArchModel, ArchPhase, ArchRootSummary,
+    ArchSource, ArchTag, Excerpt, ExportChange, ExportChoice, ExportFile, SavedFile,
 };
 
 use super::{RepoService, bridge_error};
@@ -116,6 +120,100 @@ pub(super) fn excerpt_of(e: core::Excerpt) -> Excerpt {
         cited_start: e.cited_start,
         cited_lines: e.cited_lines,
         masked: e.masked,
+    }
+}
+
+/// The view's time in milliseconds of the core's Unix seconds.
+pub(super) fn ms_of(seconds: i64) -> i64 {
+    seconds.saturating_mul(1000)
+}
+
+/// The view's commit of the core's.
+pub(super) fn commit_of(r: core::RevInfo) -> ArchCommit {
+    ArchCommit {
+        oid: r.oid,
+        time_ms: ms_of(r.time),
+        summary: r.summary,
+    }
+}
+
+/// The view's baselines of the core's plain records.
+pub(super) fn baselines_of(b: ArchitectureBaselineRevisions) -> ArchBaselines {
+    let commit = |oid: String, time: i64, summary: String| ArchCommit {
+        oid,
+        time_ms: ms_of(time),
+        summary,
+    };
+    ArchBaselines {
+        head: b.head.map(commit_of),
+        commits_ago: b
+            .commits_ago
+            .into_iter()
+            .map(|c| (c.commits, commit(c.oid, c.time, c.summary)))
+            .collect(),
+        days_ago: b
+            .days_ago
+            .into_iter()
+            .map(|d| (d.days, commit(d.oid, d.time, d.summary)))
+            .collect(),
+        tags: b
+            .tags
+            .into_iter()
+            .map(|t| ArchTag {
+                name: t.name,
+                commit: commit(t.oid, t.time, t.summary),
+            })
+            .collect(),
+    }
+}
+
+/// The view's first sighting of the core's.
+pub(super) fn first_seen_of(f: core::FirstSeen) -> ArchFirstSeen {
+    ArchFirstSeen {
+        by_oid: f.by.oid,
+        by_ms: ms_of(f.by.time),
+        after_oid: f.after.as_ref().map(|a| a.oid.clone()),
+        after_ms: f.after.map(|a| ms_of(a.time)),
+        exact: f.exact,
+    }
+}
+
+/// The view's ages of the core's.
+pub(super) fn ages_of(a: core::Ages) -> ArchAges {
+    ArchAges {
+        head: a.head,
+        parts: a
+            .parts
+            .into_iter()
+            .map(|(id, f)| (id, first_seen_of(f)))
+            .collect(),
+        cut: a.cut,
+    }
+}
+
+/// The view's summary source of the core's.
+pub(super) fn source_of(s: core::SummarySource) -> ArchSource {
+    match s {
+        core::SummarySource::Saved => ArchSource::Saved,
+        core::SummarySource::Quick => ArchSource::Quick,
+        core::SummarySource::Nothing => ArchSource::Nothing,
+    }
+}
+
+/// The view's summary of the core's: the names are the ones the core chose to show.
+pub(super) fn summary_of(s: core::RootSummary) -> ArchRootSummary {
+    ArchRootSummary {
+        root: s.root,
+        source: source_of(s.source),
+        services: s.services,
+        data_stores: s.data_stores,
+        externals: s.externals,
+        caches_only: s.caches_only,
+        counts: s.counts,
+        drift: s.drift.map(|d| ArchDrift {
+            added: d.added,
+            removed: d.removed,
+        }),
     }
 }
 
@@ -256,6 +354,140 @@ impl RepoService {
             .call::<ArchitectureExcerpt>(
                 ArchitectureExcerptParams {
                     root: root.to_owned(),
+                    path: path.to_owned(),
+                    start,
+                    lines,
+                },
+                &s.opts,
+            )
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        Ok(excerpt_of(excerpt))
+    }
+
+    /// The architecture of the repository at `repo_path` at the commit `rev`, with the commit it
+    /// resolved to and its date in milliseconds.
+    ///
+    /// # Errors
+    ///
+    /// The core's error (`UnknownRevision`, `Cancelled`, not a repository).
+    pub async fn architecture_at(
+        &self,
+        repo_path: &str,
+        rev: &str,
+        o: &CallOptions,
+    ) -> BridgeResult<ArchBaseline> {
+        let s = self.scoped(None, o);
+        let repo_id = self.session_for(repo_path, &s.opts).await?;
+        let found = self
+            .client
+            .call::<ArchitectureDiscoverAt>(
+                ArchitectureDiscoverAtParams {
+                    repo_id,
+                    rev: rev.to_owned(),
+                },
+                &s.opts,
+            )
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        Ok(ArchBaseline {
+            model: Arc::new(found.model),
+            oid: found.oid,
+            time_ms: ms_of(found.time),
+        })
+    }
+
+    /// The commits the Since menu of the repository at `repo_path` offers.
+    ///
+    /// # Errors
+    ///
+    /// The core's error.
+    pub async fn architecture_baselines(
+        &self,
+        repo_path: &str,
+        o: &CallOptions,
+    ) -> BridgeResult<ArchBaselines> {
+        let s = self.scoped(None, o);
+        let repo_id = self.session_for(repo_path, &s.opts).await?;
+        let found = self
+            .client
+            .call::<ArchitectureBaselines>(ArchitectureRepoParams { repo_id }, &s.opts)
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        Ok(baselines_of(found))
+    }
+
+    /// When the young parts of HEAD's model of the repository at `repo_path` first appear.
+    ///
+    /// # Errors
+    ///
+    /// The core's error.
+    pub async fn architecture_ages(
+        &self,
+        repo_path: &str,
+        o: &CallOptions,
+    ) -> BridgeResult<ArchAges> {
+        let s = self.scoped(None, o);
+        let repo_id = self.session_for(repo_path, &s.opts).await?;
+        let found = self
+            .client
+            .call::<ArchitectureAges>(ArchitectureRepoParams { repo_id }, &s.opts)
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        Ok(ages_of(found))
+    }
+
+    /// The one-line summaries of `roots`, asked in chunks of at most 64, in their order.
+    ///
+    /// # Errors
+    ///
+    /// The core's error.
+    pub async fn architecture_summaries(
+        &self,
+        roots: &[String],
+        o: &CallOptions,
+    ) -> BridgeResult<Vec<ArchRootSummary>> {
+        let s = self.scoped(None, o);
+        let mut out = Vec::with_capacity(roots.len());
+        for chunk in roots.chunks(MAX_SUMMARY_ROOTS) {
+            let found = self
+                .client
+                .call::<ArchitectureSummary>(
+                    ArchitectureSummaryParams {
+                        roots: chunk.to_vec(),
+                    },
+                    &s.opts,
+                )
+                .await
+                .map_err(|e| bridge_error(&e))?;
+            out.extend(found.summaries.into_iter().map(summary_of));
+        }
+        Ok(out)
+    }
+
+    /// The `lines` cited lines from line `start` of `path` at the commit `rev` of the repository
+    /// at `repo_path`, with context.
+    ///
+    /// # Errors
+    ///
+    /// The core's error (`NotFound` for a file the commit lacks, `UnknownRevision`).
+    pub async fn architecture_excerpt_at(
+        &self,
+        repo_path: &str,
+        rev: &str,
+        path: &str,
+        start: u32,
+        lines: u32,
+        o: &CallOptions,
+    ) -> BridgeResult<Excerpt> {
+        let s = self.scoped(None, o);
+        let repo_id = self.session_for(repo_path, &s.opts).await?;
+        let excerpt = self
+            .client
+            .call::<ArchitectureExcerptAt>(
+                ArchitectureExcerptAtParams {
+                    repo_id,
+                    rev: rev.to_owned(),
                     path: path.to_owned(),
                     start,
                     lines,

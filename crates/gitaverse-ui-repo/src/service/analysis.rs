@@ -20,6 +20,7 @@ use gitaverse_api_analysis::{
     AnalysisMarksGetParams, AnalysisMarksSetParams, AnalysisPlanParams, AnalysisPrepareParams,
     AnalysisRunParams, ApiKeyParam,
 };
+use gitaverse_api_architecture::methods::ArchitectureCacheClear;
 use gitaverse_api_productivity::methods::{SettingsGet, SettingsSet};
 use gitaverse_api_productivity::{SettingsGetParams, SettingsSetParams};
 use gitaverse_application::analysis as core;
@@ -880,11 +881,25 @@ impl RepoService {
     /// The core's error.
     pub async fn analysis_clear_cache(&self, o: &CallOptions) -> BridgeResult<()> {
         let s = self.scoped(None, o);
-        self.client
+        let cleared = self
+            .client
             .call::<AnalysisCacheClear>(NoParams {}, &s.opts)
             .await
             .map(|_| ())
-            .map_err(|e| bridge_error(&e))
+            .map_err(|e| bridge_error(&e));
+        // The architecture caches (the model at a commit) go with it; a failure here is logged and
+        // does not fail the clearing of the analysis cache.
+        if let Err(e) = self
+            .client
+            .call::<ArchitectureCacheClear>(NoParams {}, &s.opts)
+            .await
+        {
+            tracing::warn!(
+                code = e.code.as_str(),
+                "ui.repo.architectureCacheNotCleared"
+            );
+        }
+        cleared
     }
 
     async fn setting(

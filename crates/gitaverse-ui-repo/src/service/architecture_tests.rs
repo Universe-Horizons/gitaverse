@@ -6,8 +6,8 @@ use gitaverse_ui_model::architecture::{
 };
 
 use super::architecture::{
-    change_of, choice_of, choice_to_core, discovery_of, excerpt_of, export_file_of, phase_of,
-    plan_of, saved_file_of,
+    ages_of, baselines_of, change_of, choice_of, choice_to_core, commit_of, discovery_of,
+    excerpt_of, export_file_of, ms_of, phase_of, plan_of, saved_file_of, summary_of,
 };
 
 #[test]
@@ -117,4 +117,126 @@ fn a_discovery_without_a_saved_document_has_none() {
     assert_eq!(*d.model, model);
     assert_eq!(d.saved, SavedFile::Missing);
     assert!(d.saved_document.is_none());
+}
+
+fn rev(oid: &str, time: i64) -> core::RevInfo {
+    core::RevInfo {
+        oid: oid.to_owned(),
+        time,
+        summary: format!("subject of {oid}"),
+    }
+}
+
+#[test]
+fn seconds_become_milliseconds() {
+    assert_eq!(ms_of(1_700_000_000), 1_700_000_000_000);
+    assert_eq!(ms_of(i64::MAX), i64::MAX);
+    let c = commit_of(rev("abc", 12));
+    assert_eq!((c.oid.as_str(), c.time_ms), ("abc", 12_000));
+    assert_eq!(c.summary, "subject of abc");
+}
+
+#[test]
+fn the_baselines_keep_their_counts_days_and_tag_names_with_times_in_milliseconds() {
+    use gitaverse_api_architecture::{
+        ArchitectureBaselineRevisions, ArchitectureCommitsAgo, ArchitectureDaysAgo, ArchitectureTag,
+    };
+    let b = baselines_of(ArchitectureBaselineRevisions {
+        head: Some(rev("h", 100)),
+        commits_ago: vec![ArchitectureCommitsAgo {
+            commits: 10,
+            oid: "c10".into(),
+            time: 90,
+            summary: "s".into(),
+        }],
+        days_ago: vec![ArchitectureDaysAgo {
+            days: 30,
+            oid: "d30".into(),
+            time: 80,
+            summary: "s".into(),
+        }],
+        tags: vec![ArchitectureTag {
+            name: "v2".into(),
+            oid: "t2".into(),
+            time: 70,
+            summary: "s".into(),
+        }],
+    });
+    assert_eq!(b.head.map(|h| h.time_ms), Some(100_000));
+    assert_eq!(b.commits_ago.get(&10).map(|c| c.time_ms), Some(90_000));
+    assert_eq!(b.days_ago.get(&30).map(|c| c.oid.as_str()), Some("d30"));
+    assert_eq!(b.tags.len(), 1);
+    assert_eq!(b.tags[0].name, "v2");
+    assert_eq!(b.tags[0].commit.time_ms, 70_000);
+}
+
+#[test]
+fn an_age_carries_both_commits_in_milliseconds_and_whether_it_is_exact() {
+    let mut parts = std::collections::BTreeMap::new();
+    parts.insert(
+        gitaverse_application::architecture::model::ElementId::container(
+            "services/worker",
+            "worker",
+        ),
+        core::FirstSeen {
+            by: rev("by", 50),
+            after: Some(rev("after", 40)),
+            exact: true,
+        },
+    );
+    parts.insert(
+        gitaverse_application::architecture::model::ElementId::container("", "root"),
+        core::FirstSeen {
+            by: rev("root", 5),
+            after: None,
+            exact: false,
+        },
+    );
+    let ages = ages_of(core::Ages {
+        head: "h".into(),
+        window_days: 90,
+        parts,
+        probes: 3,
+        cut: true,
+    });
+    assert!(ages.cut);
+    assert_eq!(ages.head, "h");
+    let w = ages.parts.values().find(|f| f.by_oid == "by").unwrap();
+    assert_eq!((w.by_ms, w.after_ms, w.exact), (50_000, Some(40_000), true));
+    assert_eq!(w.after_oid.as_deref(), Some("after"));
+    let r = ages.parts.values().find(|f| f.by_oid == "root").unwrap();
+    assert_eq!(
+        (r.after_oid.clone(), r.after_ms, r.exact),
+        (None, None, false)
+    );
+}
+
+#[test]
+fn a_summary_passes_its_names_caches_only_and_drift_on_as_they_are() {
+    use gitaverse_ui_model::architecture::{ArchDrift, ArchSource};
+    let s = summary_of(core::RootSummary {
+        root: "/r".into(),
+        source: core::SummarySource::Saved,
+        services: vec!["api".into(), "worker".into()],
+        data_stores: vec!["Redis".into()],
+        caches_only: true,
+        externals: vec!["Stripe".into()],
+        counts: gitaverse_application::architecture::model::ArchSummary::default(),
+        drift: Some(core::Drift {
+            added: 2,
+            removed: 1,
+        }),
+    });
+    assert_eq!(s.source, ArchSource::Saved);
+    assert_eq!(s.services, ["api", "worker"]);
+    assert_eq!(s.data_stores, ["Redis"]);
+    assert_eq!(s.externals, ["Stripe"]);
+    assert!(s.caches_only);
+    assert_eq!(
+        s.drift,
+        Some(ArchDrift {
+            added: 2,
+            removed: 1
+        })
+    );
 }

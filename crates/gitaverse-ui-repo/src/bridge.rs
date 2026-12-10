@@ -39,7 +39,8 @@ use gitaverse_ui_model::analysis::{
 };
 
 use gitaverse_ui_model::architecture::{
-    ArchDiscovery, ArchDocument, ArchExportPlan, ArchExportRequest, ArchModel, Excerpt,
+    ArchAges, ArchBaseline, ArchBaselines, ArchDiscovery, ArchDocument, ArchExportPlan,
+    ArchExportRequest, ArchModel, ArchRootSummary, Excerpt,
 };
 
 use crate::service::{
@@ -969,6 +970,54 @@ impl GitBridge for RepoBridge {
     ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
         self.with_service(move |s| async move {
             s.architecture_excerpt(&root, &path, start, lines, &opts)
+                .await
+        })
+    }
+
+    fn architecture_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaseline>> {
+        self.with_service(move |s| async move { s.architecture_at(&repo_path, &rev, &opts).await })
+    }
+
+    fn architecture_baselines(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaselines>> {
+        self.with_service(move |s| async move { s.architecture_baselines(&repo_path, &opts).await })
+    }
+
+    fn architecture_ages(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchAges>> {
+        self.with_service(move |s| async move { s.architecture_ages(&repo_path, &opts).await })
+    }
+
+    fn architecture_summaries(
+        &self,
+        roots: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<ArchRootSummary>>> {
+        self.with_service(move |s| async move { s.architecture_summaries(&roots, &opts).await })
+    }
+
+    fn architecture_excerpt_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        path: String,
+        start: u32,
+        lines: u32,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
+        self.with_service(move |s| async move {
+            s.architecture_excerpt_at(&repo_path, &rev, &path, start, lines, &opts)
                 .await
         })
     }
