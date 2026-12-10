@@ -1,0 +1,47 @@
+[package]
+name = "gitaverse-app-architecture"
+description = "Gitaverse L3: the architecture of a repository or folder (ADR-0009): reads its files through the ports, runs discovery on the blocking pool, reads and writes the saved model `.gitaverse/architecture.json`, plans and writes the Mermaid export, and reads the cited lines of an evidence."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-app-session.workspace = true
+gitaverse-app-settings.workspace = true
+# The repository resolver, the blocking pool and the settings of the layers.
+gitaverse-app-analysis.workspace = true
+gitaverse-change-map.workspace = true
+# The pure crates of the architecture: the model (re-exported as `model`), discovery and the
+# export. No type of the export crate is part of this crate's public surface.
+gitaverse-arch-model.workspace = true
+gitaverse-arch-detect.workspace = true
+gitaverse-arch-export.workspace = true
+async-lock.workspace = true
+futures-lite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# A dev-dependency cycle (application-testing depends on the module crates): tests that use it
+# live in tests/, never in src/ (rust-coding-standards.md section 13).
+gitaverse-application-testing = { workspace = true, features = ["commands"] }
+gitaverse-testing.workspace = true
+# Real files and real git in the integration tests (`tests/*_int.rs`): the fixture repositories,
+# the engine and the OS adapters.
+gitaverse-git-fixtures.workspace = true
+gitaverse-git-engine.workspace = true
+gitaverse-adapter-os.workspace = true
+proptest.workspace = true
+smol.workspace = true
+tempfile.workspace = true
