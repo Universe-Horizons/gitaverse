@@ -284,7 +284,7 @@ Each platform builds its own formats: deb, AppImage and pacman on Linux, NSIS an
 
 ## History: the Electron prototype
 
-Until 2026-10-27 the desktop app was an Electron window with a React renderer in `apps/desktop`, running the TypeScript core in Electron's main process (`npm run desktop:dev` for the renderer in a browser, `npm run desktop:start` for the window). It was the first implementation of the "Gitaverse v2" design and the reference the Rust app was ported against: the Rust app reached feature parity with it on the demo and on real repositories, and every row of the eight crates' `PARITY.md` files, which map its test files, is Ported. The prototype was then deleted together with the TypeScript core; its source is in the git history (for example `git show beb3ecb:apps/desktop/src/App.tsx`).
+Until 2026-10-27 the desktop app was an Electron window with a React renderer in `apps/desktop`, running the TypeScript core in Electron's main process (`npm run desktop:dev` for the renderer in a browser, `npm run desktop:start` for the window). It was the first implementation of the "Gitaverse v2" design and the reference the Rust app was ported against: the Rust app reached feature parity with it on the demo and on real repositories, and every row of the eight crates' `PARITY.md` files, which map its test files, is Ported. The prototype was then deleted together with the TypeScript core; its source is in the git history (for example `git show b9c399a:apps/desktop/src/App.tsx`).
 
 ### How the Rust app differs from the Electron prototype
 
