@@ -1892,9 +1892,9 @@ mod change_over_time {
     use super::*;
 
     use gitaverse_ui_model::architecture::{
-        AgeStep, ArchBaseline, ArchBaselines, BaselineState, FrameRef, PULSE_MS, Since, Status,
-        StatusFilter, arch_frame, demo_ages, demo_baseline, demo_baselines, pulse_glow,
-        since_label,
+        AgeStep, ArchBaseline, ArchBaselines, BaselineState, FrameRef, LABEL_FONT, PULSE_MS, Since,
+        Status, StatusFilter, arch_frame, demo_ages, demo_baseline, demo_baselines, draws_label,
+        highlight, label_point, link_marks, pulse_glow, since_label,
     };
 
     impl Win<'_> {
@@ -2516,6 +2516,23 @@ mod change_over_time {
             marks.push(w.bounds(&sel));
         }
         assert!(marks.len() >= 2, "the demo has new and removed links");
+        // Each mark stands where the view model put it, on its own link.
+        let v = w.v();
+        let hl = highlight(&v, &layout);
+        let placed = link_marks(&v, &layout, &hl);
+        assert_eq!(placed.len(), marks.len());
+        for m in &placed {
+            let e = &layout.edges[m.edge];
+            let word = gitaverse_ui_model::architecture::status_word(m.status).to_lowercase();
+            let b = w.bounds(&format!("arch-link-mark-{}-{word}", e.key));
+            let want = w.on_screen(m.at);
+            assert!(
+                near(b.center().x, want.0) && near(b.center().y, want.1),
+                "the mark of {} at {:?}, want {want:?}",
+                e.key,
+                b.center()
+            );
+        }
         for (i, a) in marks.iter().enumerate() {
             for b in marks.iter().skip(i + 1) {
                 assert!(!a.intersects(b), "marks {a:?} and {b:?} overlap");
@@ -2545,6 +2562,114 @@ mod change_over_time {
                 .collect()
         });
         assert!(colors.contains(&tag(t.add)), "{colors:?}");
+    }
+
+    impl Win<'_> {
+        /// Where the point `p` of the picture is drawn in the window.
+        fn on_screen(&mut self, p: gitaverse_ui_model::graph::Point) -> (f32, f32) {
+            let canvas = self.bounds("arch-canvas");
+            let (ox, oy) = self.drawn_offset();
+            let z = self.drawn_zoom();
+            #[expect(clippy::cast_possible_truncation, reason = "canvas coordinates")]
+            let at = (
+                f32::from(canvas.origin.x) + ox + (p.x * z) as f32,
+                f32::from(canvas.origin.y) + oy + (p.y * z) as f32,
+            );
+            at
+        }
+
+        /// The bounds of every label's pill drawn now, by link key.
+        fn label_bounds(&mut self) -> Vec<(String, Bounds<Pixels>)> {
+            let layout = self.layout();
+            layout
+                .edges
+                .iter()
+                .filter_map(|e| {
+                    let sel = format!("arch-label-{}", e.key);
+                    self.has(&sel).then(|| (e.key.clone(), self.bounds(&sel)))
+                })
+                .collect()
+        }
+    }
+
+    #[gpui::test]
+    fn a_label_is_centred_on_its_point_and_reads_at_9_px_or_more(cx: &mut TestAppContext) {
+        assert!(
+            (LABEL_FONT - f64::from(f32::from(gitaverse_ui_theme::metrics::font::CAPTION))).abs()
+                < 1e-6,
+            "the view model's label font is the theme's caption"
+        );
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let layout = w.layout();
+        let api = w.id_of("api");
+        w.store.set_arch_hover(Some(api));
+        w.settle();
+        assert!(w.drawn_zoom() < 0.85, "the demo opens fitted below 86 %");
+        for (zoom, font) in [(None, "9.00"), (Some(1.0), "10.50")] {
+            if let Some(z) = zoom {
+                w.store.set_arch_zoom(z);
+                w.settle();
+            }
+            let v = w.v();
+            let hl = highlight(&v, &layout);
+            let mut shown = 0;
+            for (k, e) in layout.edges.iter().enumerate() {
+                if !draws_label(&v, &layout, &hl, k) {
+                    assert!(!w.has(&format!("arch-label-{}", e.key)), "{}", e.key);
+                    continue;
+                }
+                shown += 1;
+                let b = w.bounds(&format!("arch-label-{}", e.key));
+                let want = w.on_screen(label_point(&v, &layout, &hl, k));
+                assert!(
+                    near(b.center().x, want.0) && near(b.center().y, want.1),
+                    "{font}: the label of {} at {:?}, want {want:?}",
+                    e.key,
+                    b.center()
+                );
+                assert!(
+                    w.has(&format!("arch-label-{}-font-{font}", e.key)),
+                    "{font}: the font of {}",
+                    e.key
+                );
+            }
+            assert_eq!(shown, 9, "the api's nine labels");
+            let labels = w.label_bounds();
+            for (i, (ka, a)) in labels.iter().enumerate() {
+                for (kb, b) in labels.iter().skip(i + 1) {
+                    assert!(
+                        !a.intersects(b),
+                        "{font}: {ka} {a:?} and {kb} {b:?} overlap"
+                    );
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn no_dot_is_painted_on_a_label(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let api = w.id_of("api");
+        w.store.set_arch_hover(Some(api));
+        w.settle();
+        let labels = w.label_bounds();
+        assert_eq!(labels.len(), 9);
+        let mut painted = 0;
+        for _ in 0..12 {
+            w.advance_both(150);
+            let (dots, _) = w.dots();
+            painted += dots.len();
+            for (x, y) in dots {
+                for (key, b) in &labels {
+                    let inside = x > f32::from(b.origin.x) + 0.5
+                        && x < f32::from(b.origin.x + b.size.width) - 0.5
+                        && y > f32::from(b.origin.y) + 0.5
+                        && y < f32::from(b.origin.y + b.size.height) - 0.5;
+                    assert!(!inside, "a dot at ({x}, {y}) on the label of {key} {b:?}");
+                }
+            }
+        }
+        assert!(painted > 0, "the api's links carry dots");
     }
 
     #[gpui::test]

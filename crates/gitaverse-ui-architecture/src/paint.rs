@@ -241,8 +241,6 @@ pub(crate) struct EdgePath {
     pub(crate) cmds: Vec<Cmd>,
     /// The arrowhead: its tip and the two corners of its base.
     pub(crate) arrow: [(f32, f32); 3],
-    /// Where its label goes.
-    pub(crate) mid: (f32, f32),
 }
 
 fn pt(p: ModelPoint) -> (f32, f32) {
@@ -269,7 +267,6 @@ impl EdgePath {
                 })
                 .collect(),
             arrow: [pt(route.arrow[0]), pt(route.arrow[1]), pt(route.arrow[2])],
-            mid: pt(route.mid),
         }
     }
 }

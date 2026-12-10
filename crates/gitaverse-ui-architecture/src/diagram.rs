@@ -34,10 +34,11 @@ use std::sync::Arc;
 use gitaverse_ui_model::analysis::Move;
 use gitaverse_ui_model::architecture::{
     AgeStep, ArchEdge, ArchLayout, ArchModel, ArchNode, ArchView, Diagram, EDGE_LIT_WIDTH,
-    EDGE_WIDTH, ElementId, FrameRef, LABELS_TOOLTIP, NODE_STEPPED, Rect, Shape, Status,
-    StatusFilter, Strength, Viewport, arch_frame, badge_fade, canvas_name, edge_strength,
-    glide_frame, highlight, highlight_frame, is_canvas, label_shown, level_of_detail, link_prefix,
-    motion_on, node_strength, placeholder_text, pulse_glow, status_word,
+    EDGE_WIDTH, ElementId, FrameRef, LABEL_H, LABELS_TOOLTIP, LinkMark, NODE_STEPPED, Rect, Shape,
+    Status, StatusFilter, Strength, Viewport, arch_frame, badge_fade, canvas_name, draws_label,
+    edge_strength, frame_label_point, frame_link_marks, glide_frame, highlight, highlight_frame,
+    is_canvas, label_point, label_scale, label_text, level_of_detail, link_marks, motion_on,
+    node_strength, placeholder_text, pulse_glow, status_word,
 };
 use gitaverse_ui_model::{ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, radius, space};
@@ -56,9 +57,9 @@ use crate::paint::{
     EdgePath, Mapping, Stroke, alpha, layer_fill, paint_edge, status_color, status_glyph,
 };
 use crate::sizes::{
-    CORNER_INSET, LABEL_BOX, LABEL_HEIGHT, LINK_ALPHA, LINK_LIT_ALPHA, LINK_MARK, LINK_MARK_ICON,
-    LINK_MARK_ROOM, PAN_THRESHOLD, REMOVED_ALPHA, REMOVED_LINK_WIDTH, STATUS_LINK_WIDTH,
-    WHEEL_LINE, WHEEL_ZOOM, ZOOM_TEXT, f32_of, zoomed,
+    CORNER_INSET, LABEL_BOX, LINK_ALPHA, LINK_LIT_ALPHA, LINK_MARK, LINK_MARK_ICON,
+    LINK_MARK_MIN_ZOOM, PAN_THRESHOLD, REMOVED_ALPHA, REMOVED_LINK_WIDTH, STATUS_LINK_WIDTH,
+    WHEEL_LINE, WHEEL_ZOOM, ZOOM_TEXT, f32_of, scaled, zoomed,
 };
 
 use self::card::{CardSpec, card};
@@ -1105,34 +1106,48 @@ impl ArchDiagram {
             cards.push(card(&spec, &t, &store, click));
         }
 
-        // The labels, above the cards, at each link's middle.
+        // The labels, above the cards, where the view model placed them on each link's route
+        // (the frame's route while a transition moves the links).
         let labelled = |d: &DrawEdge<'_>| {
-            d.index
-                .is_some_and(|k| label_shown(v, &hl, k) && !d.edge.label.is_empty())
-                && d.opacity > 0.0
+            d.index.is_some_and(|k| draws_label(v, layout, &hl, k)) && d.opacity > 0.0
         };
-        // The round status marks of new, changed and removed links, where their labels would
-        // stand (a shown label carries the status itself), kept clear of each other.
-        let marks = link_marks(&edges, &paths, &labelled, vp, zoom, &t);
+        let label_at = |d: &DrawEdge<'_>| match &frame {
+            Some((tr, f)) => f
+                .edges
+                .get(d.path)
+                .map(|ef| frame_label_point(v, tr, &hl, ef)),
+            None => d.index.map(|k| label_point(v, layout, &hl, k)),
+        };
+        // The round status marks of new, changed and removed links whose labels do not show (a
+        // shown label carries the status itself), where the view model placed them.
+        let mark_list = match &frame {
+            Some((tr, f)) => frame_link_marks(v, tr, f, &hl),
+            None => link_marks(v, layout, &hl),
+        };
+        let marks = link_mark_elements(&edges, &mark_list, vp, zoom, &t);
+        // Below 86 % a label is drawn larger than the zoom, so that its text stays at 9 px.
+        let ls = zoom * label_scale(zoom);
         let labels = edges
             .iter()
             .filter(|d| labelled(d))
-            .filter_map(|d| Some((d, paths.get(d.path)?.mid)))
-            .map(|(d, (mx, my))| {
-                let prefix = match d.edge.status {
-                    Some(s) if s != Status::Unchanged => link_prefix(s),
-                    _ if d.edge.approximate => "≈ ",
-                    _ => "",
-                };
-                let text = format!("{prefix}{}", d.edge.label);
-                let box_w = zoomed(LABEL_BOX, zoom);
-                let h = zoomed(LABEL_HEIGHT, zoom);
-                let x = px(vp.x + mx * f32_of(zoom)) - box_w / 2.0;
-                let y = px(vp.y + my * f32_of(zoom)) - h / 2.0;
+            .filter_map(|d| Some((d, label_at(d)?)))
+            .map(|(d, at)| {
+                let text = label_text(d.edge);
+                let box_w = zoomed(LABEL_BOX, ls);
+                let h = scaled(LABEL_H, ls);
+                let x = px(vp.x + f32_of(at.x * zoom)) - box_w / 2.0;
+                let y = px(vp.y + f32_of(at.y * zoom)) - h / 2.0;
                 let relation = d.edge.relation.clone();
                 let pick = Arc::clone(&store);
                 let debug = format!("arch-label-{}", d.edge.key);
+                let size = zoomed(font::CAPTION, ls);
+                let font_marker = format!("arch-label-{}-font-{:.2}", d.edge.key, f32::from(size));
+                let border = match d.edge.status {
+                    Some(Status::Removed) => alpha(t.del, REMOVED_ALPHA),
+                    s => status_color(&t, s).unwrap_or(t.line2).into(),
+                };
                 div()
+                    .debug_selector(move || font_marker)
                     .absolute()
                     .left(x)
                     .top(y)
@@ -1148,14 +1163,15 @@ impl ArchDiagram {
                             .role(Role::Button)
                             .aria_label(text.clone())
                             .flex()
+                            .flex_none()
                             .items_center()
                             .h(h)
-                            .px(zoomed(space::PX6, zoom))
-                            .rounded(zoomed(radius::PILL, zoom))
-                            .border(zoomed(px(1.0), zoom))
-                            .border_color(t.line2)
+                            .px(zoomed(space::PX6, ls))
+                            .rounded(zoomed(radius::PILL, ls))
+                            .border(zoomed(px(1.0), ls))
+                            .border_color(border)
                             .bg(t.panel)
-                            .text_size(zoomed(font::CAPTION, zoom))
+                            .text_size(size)
                             .text_color(t.text)
                             .whitespace_nowrap()
                             .cursor_pointer()
@@ -1351,47 +1367,35 @@ impl ArchDiagram {
     }
 }
 
-/// The round status marks of the links of `edges` that are new, changed or removed and show no
-/// label (ui-spec.md section 5.2): the status icon in `ink` on the status colour, at the
-/// link's strength, where its label would stand; a mark that would cover an earlier one moves
-/// along the canvas's vertical until it is clear ([`spread`]).
-fn link_marks(
+/// The round status marks `marks` (ui-spec.md section 5.2), each at the point the view model
+/// gave it on its link: the status icon in `ink` on the status colour, at the link's strength,
+/// [`LINK_MARK`] across times the zoom, never under [`LINK_MARK_MIN_ZOOM`]. A mark's link is the
+/// drawn link whose path it names.
+fn link_mark_elements(
     edges: &[DrawEdge<'_>],
-    paths: &[EdgePath],
-    labelled: &dyn Fn(&DrawEdge<'_>) -> bool,
+    marks: &[LinkMark],
     vp: Viewport,
     zoom: f64,
     t: &Theme,
 ) -> Vec<AnyElement> {
     let z = f32_of(zoom);
-    let wanted: Vec<(&DrawEdge<'_>, Status, (f32, f32))> = edges
+    let grow = f32_of(zoom.max(LINK_MARK_MIN_ZOOM));
+    let size = LINK_MARK * grow;
+    marks
         .iter()
-        .filter(|d| d.opacity > 0.0 && !labelled(d))
-        .filter_map(|d| {
-            let s = d.edge.status.filter(|s| *s != Status::Unchanged)?;
-            let (mx, my) = paths.get(d.path)?.mid;
-            Some((d, s, (vp.x + mx * z, vp.y + my * z)))
-        })
-        .collect();
-    let places = spread(
-        &wanted.iter().map(|w| w.2).collect::<Vec<_>>(),
-        LINK_MARK_ROOM * z,
-    );
-    let size = LINK_MARK * z;
-    wanted
-        .iter()
-        .zip(places)
-        .filter_map(|((d, s, _), (x, y))| {
-            let color = status_color(t, Some(*s))?;
-            let strength = if *s == Status::Removed {
+        .filter_map(|m| {
+            let drawn = edges.iter().find(|d| d.path == m.edge && d.opacity > 0.0)?;
+            let color = status_color(t, Some(m.status))?;
+            let strength = if m.status == Status::Removed {
                 REMOVED_ALPHA
             } else {
                 1.0
             };
+            let (x, y) = (vp.x + f32_of(m.at.x) * z, vp.y + f32_of(m.at.y) * z);
             let debug = format!(
                 "arch-link-mark-{}-{}",
-                d.edge.key,
-                status_word(*s).to_lowercase()
+                drawn.edge.key,
+                status_word(m.status).to_lowercase()
             );
             Some(
                 div()
@@ -1404,43 +1408,16 @@ fn link_marks(
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(alpha(color, strength * d.opacity))
+                    .bg(alpha(color, strength * drawn.opacity))
                     .child(
-                        Icon::new(status_glyph(*s))
-                            .size(px(LINK_MARK_ICON * z))
-                            .color(alpha(t.ink, d.opacity)),
+                        Icon::new(status_glyph(m.status))
+                            .size(px(LINK_MARK_ICON * grow))
+                            .color(alpha(t.ink, drawn.opacity)),
                     )
                     .into_any_element(),
             )
         })
         .collect()
-}
-
-/// `points` moved apart so that no two are closer than `room` on either axis: each point, in
-/// order, keeps its place when it is clear of those already placed, else takes the nearest
-/// clear place a whole `room` above or below (below first).
-fn spread(points: &[(f32, f32)], room: f32) -> Vec<(f32, f32)> {
-    let clear = |placed: &[(f32, f32)], (x, y): (f32, f32)| {
-        placed
-            .iter()
-            .all(|&(px, py)| (px - x).abs() >= room || (py - y).abs() >= room)
-    };
-    let mut placed: Vec<(f32, f32)> = Vec::with_capacity(points.len());
-    for &(x, y) in points {
-        let at = (0_u16..64)
-            .map(|k| {
-                let step = f32::from(k.div_ceil(2)) * room;
-                if k % 2 == 1 {
-                    (x, y + step)
-                } else {
-                    (x, y - step)
-                }
-            })
-            .find(|p| clear(&placed, *p))
-            .unwrap_or((x, y));
-        placed.push(at);
-    }
-    placed
 }
 
 /// A group of the view's Tab order (ui-spec.md section 15.9: the pane head, the canvas, the

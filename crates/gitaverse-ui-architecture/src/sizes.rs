@@ -108,18 +108,19 @@ pub(crate) const DASH: (f32, f32) = (4.0, 3.0);
 pub(crate) const DASH_MIN_ZOOM: f64 = 0.75;
 /// The thinnest a link is drawn at a small zoom, so that it never vanishes.
 pub(crate) const MIN_LINK_WIDTH: f32 = 0.75;
-/// The box a link's label is centred in (GPUI cannot translate an element by half its size).
+/// The box a link's label is centred in at 100 % (GPUI cannot translate an element by half its
+/// size): wider than the widest label, and grown with the label below 86 %. The pill's height,
+/// font and where it stands are the view model's (`LABEL_H`, `LABEL_FONT`, `label_point`).
 pub(crate) const LABEL_BOX: Pixels = px(240.0);
-/// A link label's pill height.
-pub(crate) const LABEL_HEIGHT: Pixels = px(18.0);
 /// The small round status mark of a new, changed or removed link (section 5.2; the mock's
-/// circle of radius 5.5).
+/// circle of radius 5.5). Where it stands is the view model's (`link_marks`, kept apart by
+/// `MARK_ROOM`).
 pub(crate) const LINK_MARK: f32 = 11.0;
 /// The icon in a link's status mark (the mock's 9 px glyph).
 pub(crate) const LINK_MARK_ICON: f32 = 9.0;
-/// The least room between two link marks' centres, so that marks of links that share a run
-/// never cover each other: a mark's width and a hair.
-pub(crate) const LINK_MARK_ROOM: f32 = 13.0;
+/// The least zoom a link's status mark is scaled by: 8 px across at the smallest zooms, so its
+/// sign stays readable.
+pub(crate) const LINK_MARK_MIN_ZOOM: f64 = 0.75;
 
 // ------------------------------------------------------------------ canvas mechanics
 

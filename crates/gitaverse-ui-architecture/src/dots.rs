@@ -8,7 +8,8 @@
 //! draws the dots and the thin shell, never the outline, the diagram's cards or Details. The
 //! view model rests the dots ten seconds after the last touch of the diagram; then this view
 //! drops its timer and an idle diagram redraws nothing. The overlay has no hitbox, so the
-//! pointer reaches the cards under it.
+//! pointer reaches the cards under it. The dots pass under the labels: none is painted inside a
+//! shown label's box (`shown_label_boxes`).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -17,7 +18,8 @@ use std::time::Duration;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    FLOW_FPS, Status, flow_level, flow_marks, flow_running, highlight, is_canvas,
+    FLOW_FPS, Status, flow_level, flow_marks, flow_running, highlight, is_canvas, outside_labels,
+    shown_label_boxes,
 };
 use gitaverse_ui_theme::{StoreHandle, theme};
 use gpui::{
@@ -147,7 +149,10 @@ impl Render for ArchDots {
                 let level = flow_level(&s, v, now);
                 let running = flow_running(&layout, &hl, level) && window.is_window_active();
                 let vp = self.diagram.read(cx).viewport(v.zoom, now);
-                (flow_marks(&layout, &hl, level, now), running, Some(vp))
+                // The dots pass under the labels: none is painted inside a shown label.
+                let boxes = shown_label_boxes(v, &layout, &hl, vp.zoom);
+                let marks = outside_labels(flow_marks(&layout, &hl, level, now), &boxes);
+                (marks, running, Some(vp))
             }
             None => (Vec::new(), false, None),
         };
