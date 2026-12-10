@@ -25,6 +25,8 @@ pub(crate) const CHECKS: &[Check] = &[
     ("no toast in a state that raises none", toasts),
     ("a stepped-back card is the card, dimmer", stepped_back),
     ("no border crosses a badge's word", badges_on_border),
+    ("no two labels of the api cover each other", labels_apart),
+    ("no two link marks cover each other", marks_apart),
 ];
 
 /// Every capture is the window's size times its scale factor, and not one flat colour; the file
@@ -367,6 +369,177 @@ fn badges_on_border(cfg: &Config, captures: &[Capture]) -> Result<String, String
             "{state}: {count} badges, ink at least {:.0} %",
             least * 100.0
         ));
+    }
+    if wrong.is_empty() {
+        Ok(seen.join("; "))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// What a state draws of each link: its key, its label's width at 100 % as the view model
+/// estimates it, and the window bounds of each element `selectors` names for it that is drawn.
+struct Links {
+    found: Vec<Link>,
+}
+
+/// One link as a state draws it: its key, its label's estimated width at 100 % and its drawn
+/// elements (selector and window bounds).
+type Link = (String, f64, Vec<(String, Bounds<Pixels>)>);
+
+impl Links {
+    /// Measures, in `state`, the elements `selectors` names for each link (by its key).
+    fn of(cfg: &Config, state: &'static str, selectors: fn(&str) -> Vec<String>) -> Self {
+        let links = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&links);
+        let found = measure::measure(cfg, state, move |s| {
+            let ls: Vec<(String, f64)> = s
+                .active_architecture()
+                .and_then(|v| v.layout.as_deref())
+                .map(|l| l.edges.iter().map(|e| (e.key.clone(), e.label_w)).collect())
+                .unwrap_or_default();
+            let sels = ls.iter().flat_map(|(k, _)| selectors(k)).collect();
+            *seen.borrow_mut() = ls;
+            sels
+        });
+        let bounds: HashMap<String, Bounds<Pixels>> = found
+            .into_iter()
+            .filter_map(|(sel, b)| Some((sel, b?)))
+            .collect();
+        let found = links
+            .borrow()
+            .iter()
+            .map(|(k, w)| {
+                let drawn = selectors(k)
+                    .into_iter()
+                    .filter_map(|sel| bounds.get(&sel).map(|b| (sel, *b)))
+                    .collect();
+                (k.clone(), *w, drawn)
+            })
+            .collect();
+        Self { found }
+    }
+
+    /// Every drawn element, with its link's key.
+    fn drawn(&self) -> Vec<(&str, Bounds<Pixels>)> {
+        self.found
+            .iter()
+            .flat_map(|(k, _, d)| d.iter().map(move |(_, b)| (k.as_str(), *b)))
+            .collect()
+    }
+}
+
+/// The pairs of `rects` that share some area (touching edges do not), named by their keys.
+fn overlaps(rects: &[(&str, Bounds<Pixels>)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, (ka, a)) in rects.iter().enumerate() {
+        for (kb, b) in rects.iter().skip(i + 1) {
+            if a.intersects(b) {
+                out.push(format!("{ka} {a:?} and {kb} {b:?}"));
+            }
+        }
+    }
+    out
+}
+
+/// The label's pill of a link.
+fn label_selector(key: &str) -> Vec<String> {
+    vec![format!("arch-label-{key}")]
+}
+
+/// The status mark of a link, whichever its status.
+fn mark_selectors(key: &str) -> Vec<String> {
+    ["new", "changed", "removed"]
+        .iter()
+        .map(|w| format!("arch-link-mark-{key}-{w}"))
+        .collect()
+}
+
+/// The labels of a highlighted part lie apart (ui-spec.md section 5.2): with the api under the
+/// pointer, as the view opens (Since at 30 days ago) and at 1728 x 1117 (with and without
+/// Since), no two label pills, with the real fonts, share any area. It also reports how far the
+/// view model's width estimate (`label_w`, which places the labels) falls short of the pills
+/// drawn at 100 % with Labels on: never by more than 4 points.
+fn labels_apart(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    // Each state and the api's labelled links in it (Since at Nothing has no removed Mailgun).
+    const STATES: [(&str, usize); 3] = [
+        ("since-hover-api-dark", 9),
+        ("since-hover-api-dark-1728", 9),
+        ("hover-api-dark-1728", 8),
+    ];
+    /// How far the estimate may fall short of a drawn pill at 100 %.
+    const SHORT_MAX: f64 = 4.0;
+    let mut wrong = Vec::new();
+    let mut seen = Vec::new();
+    for (state, want) in STATES {
+        if picture(captures, state)?.is_none() {
+            seen.push(format!("{state}: not in this run"));
+            continue;
+        }
+        let links = Links::of(cfg, state, label_selector);
+        let drawn = links.drawn();
+        if drawn.len() != want {
+            wrong.push(format!(
+                "{state}: {} labels drawn, not the api's {want}",
+                drawn.len()
+            ));
+        }
+        for o in overlaps(&drawn) {
+            wrong.push(format!("{state}: {o}"));
+        }
+        seen.push(format!("{state}: {} labels apart", drawn.len()));
+    }
+    let width = "since-labels-on-dark";
+    if picture(captures, width)?.is_some() {
+        let links = Links::of(cfg, width, label_selector);
+        let mut short: f64 = f64::NEG_INFINITY;
+        let mut long: f64 = f64::NEG_INFINITY;
+        let mut count = 0;
+        for (key, w, drawn) in &links.found {
+            for (_, b) in drawn {
+                let d = f64::from(f32::from(b.size.width)) - w;
+                count += 1;
+                short = short.max(d);
+                long = long.max(-d);
+                if d > SHORT_MAX {
+                    wrong.push(format!(
+                        "{width}: {key}'s pill is {:.1} wide, {d:.1} more than its estimate {w:.1}",
+                        f32::from(b.size.width)
+                    ));
+                }
+            }
+        }
+        seen.push(format!(
+            "{width}: {count} widths, the estimate at most {short:.1} short and {long:.1} long"
+        ));
+    }
+    if wrong.is_empty() {
+        Ok(seen.join("; "))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// With nothing highlighted, no two status marks of the links (ui-spec.md section 5.2) share any
+/// area, as the view opens and at 1728 x 1117.
+fn marks_apart(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    const STATES: [&str; 2] = ["since-containers-dark", "since-containers-dark-1728"];
+    let mut wrong = Vec::new();
+    let mut seen = Vec::new();
+    for state in STATES {
+        if picture(captures, state)?.is_none() {
+            seen.push(format!("{state}: not in this run"));
+            continue;
+        }
+        let links = Links::of(cfg, state, mark_selectors);
+        let drawn = links.drawn();
+        if drawn.len() < 2 {
+            wrong.push(format!("{state}: {} marks drawn", drawn.len()));
+        }
+        for o in overlaps(&drawn) {
+            wrong.push(format!("{state}: {o}"));
+        }
+        seen.push(format!("{state}: {} marks apart", drawn.len()));
     }
     if wrong.is_empty() {
         Ok(seen.join("; "))

@@ -412,6 +412,9 @@ fn large<D: Driver>(run: &Rc<Run>) {
     d.select(Some("worker"));
     d.shot("since-select-new-worker-dark-1728");
     d.select(None);
+    d.hover(Some("api"));
+    d.shot("since-hover-api-dark-1728");
+    d.hover(None);
     d.since(Since::Nothing);
     d.shot("containers-dark-1728");
     d.hover(Some("api"));

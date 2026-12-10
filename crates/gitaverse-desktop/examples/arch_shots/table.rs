@@ -743,6 +743,15 @@ pub(crate) const STATES: &[State] = &[
     ),
     mock(
         s(
+            "since-hover-api-dark-1728",
+            G::Large,
+            S::Large,
+            "Since at 30 days ago: the api hovered (store action), its nine labels",
+        ),
+        "mock-hover-api.png",
+    ),
+    mock(
+        s(
             "containers-dark-1728",
             G::Large,
             S::Large,
