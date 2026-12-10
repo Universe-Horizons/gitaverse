@@ -4,10 +4,14 @@
 //! file name; and unknown HTTP APIs by their host.
 //!
 //! A string literal whose whole content is a host name (`"gitlab.com"`, `"gitlab.com:443"`)
-//! counts as a URL with that host when the catalogue knows the host: code that keeps a host
-//! apart from its URLs builds them from it. A bare host the catalogue does not know gives
-//! nothing, since no guess is made from a bare word; nor does a literal with anything beside the
-//! host (a path, a space, an at sign, a placeholder).
+//! counts as a URL with that host when the catalogue knows the host and the literal stands where
+//! the code keeps or tests a host (module `place`): compared with a value, or the value of a
+//! name, a function or an argument that says it holds a host or an address
+//! (`default_hosts: vec!["gitlab.com".to_owned()]`, `h == "gitlab.com"`). Code that keeps a host
+//! apart from its URLs builds them from it. User-facing text names hosts too (a clone dialog's
+//! hint `("GitLab", "gitlab.com")`, a label, a placeholder), and is never a use. A bare host the
+//! catalogue does not know gives nothing, since no guess is made from a bare word; nor does a
+//! literal with anything beside the host (a path, a space, an at sign, a placeholder).
 //!
 //! A program is found two ways. `Command::new("git")` in Rust, or `spawn('kubectl', …)` in a
 //! JavaScript file that imports a process module, runs it (`runs git`). And a string literal
@@ -32,6 +36,8 @@ use crate::catalogue::{Catalogue, Record};
 use crate::lex::Lang;
 use crate::source::Source;
 use crate::text::{evidence, is_ident_byte};
+
+mod place;
 
 /// A use of the catalogue product `p`.
 pub(crate) fn use_fact(p: &Record, via: UseVia, evidence: Evidence) -> UseFact {
@@ -467,8 +473,8 @@ pub(crate) fn bare_host(literal: &str) -> Option<String> {
     (labels >= 2).then(|| host.to_ascii_lowercase())
 }
 
-/// URL hosts, bare catalogue hosts and connection-string schemes in the string literals of
-/// `src`.
+/// URL hosts, bare catalogue hosts where the code keeps or tests a host, and connection-string
+/// schemes in the string literals of `src`.
 pub(crate) fn string_uses(src: &Source<'_>, cat: &Catalogue, uses: &mut Vec<UseFact>) {
     let text = src.lexed.no_comments.as_str();
     for &(a, b) in &src.lexed.strings {
@@ -478,6 +484,7 @@ pub(crate) fn string_uses(src: &Source<'_>, cat: &Catalogue, uses: &mut Vec<UseF
         if !content.contains("://") {
             if let Some(host) = bare_host(content)
                 && let Some(p) = cat.host(&host)
+                && place::in_host_place(&src.lexed, a, b)
             {
                 let lead = content.len() - content.trim_start().len();
                 uses.push(host_use(p, src.path, src.lines.at(a + lead), &host));

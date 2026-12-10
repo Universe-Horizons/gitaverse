@@ -325,7 +325,7 @@ fn a_literal_that_is_a_catalogue_host_gives_its_product() {
 
 #[test]
 fn a_bare_host_under_a_catalogue_suffix_gives_its_product() {
-    let ts = "export const HOOKS = 'hooks.slack.com';\nexport const ROOT = \"slack.com.\";\n";
+    let ts = "export const HOOKS_HOST = 'hooks.slack.com';\nexport const ROOT_DOMAIN = \"slack.com.\";\n";
     let uses = source_uses("src/notify.ts", ts);
     assert_eq!(products(&uses), ["slack-api", "slack-api"]);
     assert_eq!(
@@ -339,10 +339,10 @@ fn a_bare_host_under_a_catalogue_suffix_gives_its_product() {
 
 #[test]
 fn a_bare_host_gives_the_same_fact_as_a_url_with_it() {
-    let bare = source_uses("src/a.rs", "const H: &str = \"gitlab.com\";\n");
+    let bare = source_uses("src/a.rs", "const HOST: &str = \"gitlab.com\";\n");
     let url = source_uses(
         "src/a.rs",
-        "const H: &str = \"https://gitlab.com/api/v4\";\n",
+        "const HOST: &str = \"https://gitlab.com/api/v4\";\n",
     );
     assert_eq!(bare, url);
 }
@@ -365,13 +365,13 @@ fn only_a_whole_known_host_is_a_use() {
         "api.acme.io",
         "gitlab",
     ] {
-        let rs = format!("const X: &str = \"{literal}\";\n");
+        let rs = format!("const HOST: &str = \"{literal}\";\n");
         assert!(
             source_uses("src/a.rs", &rs).is_empty(),
             "{literal} is no use"
         );
     }
-    let ts = "const h = `${host}.gitlab.com`;\nconst t = `{host}`;\n";
+    let ts = "const host = `${name}.gitlab.com`;\nconst url = `{host}`;\n";
     assert_eq!(source_uses("src/a.ts", ts), []);
 }
 
@@ -408,4 +408,146 @@ fn bare_host_reads_one_host_name_and_nothing_else() {
 fn a_bare_host_in_a_comment_or_in_test_code_names_nothing() {
     let rs = "// let h = \"gitlab.com\";\n/// `\"gitlab.com\"`\nfn f() {}\n\n#[cfg(test)]\nmod tests {\n    const H: &str = \"gitlab.com\";\n}\n";
     assert_eq!(source_uses("src/a.rs", rs), []);
+}
+
+/// The clone dialog's providers, as `crates/gitaverse-ui-overlays/src/modals/clone.rs` writes
+/// them: display text, bound to a constant whose name says nothing of hosts.
+const CLONE_DIALOG: &str = r#"/// The hosting accounts offered at the top.
+pub const CLONE_PROVIDERS: [(&str, &str); 3] = [
+    ("GitHub", "3 accounts"),
+    ("GitLab", "gitlab.com"),
+    ("Gitea", "git.home.lan"),
+];
+"#;
+
+/// The GitLab adapter, as `crates/gitaverse-adapter-hosting-gitlab/src/lib.rs` writes it: the
+/// factory's default hosts and the host it answers for.
+const GITLAB_ADAPTER: &str = r#"pub fn create_gitlab_provider(options: GitlabProviderOptions) -> GitlabProviderFactory {
+    GitlabProviderFactory {
+        retry: options.retry,
+        default_hosts: vec!["gitlab.com".to_owned()],
+    }
+}
+
+impl ProviderFactory for GitlabProviderFactory {
+    fn display_name(&self) -> &'static str {
+        "GitLab"
+    }
+
+    fn matches(&self, host: &str) -> bool {
+        let lower = host.to_lowercase();
+        lower.strip_suffix(":443").unwrap_or(&lower) == "gitlab.com"
+    }
+}
+"#;
+
+#[test]
+fn the_clone_dialogs_hint_is_no_use() {
+    assert_eq!(source_uses("src/modals/clone.rs", CLONE_DIALOG), []);
+}
+
+#[test]
+fn the_gitlab_adapters_hosts_are_uses() {
+    let uses = source_uses("src/lib.rs", GITLAB_ADAPTER);
+    assert_eq!(products(&uses), ["gitlab-api", "gitlab-api"]);
+    assert_eq!(
+        matched(&uses),
+        [("gitlab.com".to_owned(), 4), ("gitlab.com".to_owned(), 15)]
+    );
+}
+
+#[test]
+fn user_facing_text_naming_a_host_is_no_use() {
+    for rs in [
+        "const HINT: &str = \"gitlab.com\";\n",
+        "pub static LABEL: &str = \"gitlab.com\";\n",
+        "let placeholder: String = String::from(\"gitlab.com\");\n",
+        "Field { label: \"Host\", hint: \"gitlab.com\" }\n",
+        "ui.label(\"gitlab.com\");\n",
+        "let t = tooltip(Some(\"gitlab.com\"));\n",
+        "fn hint() -> &'static str { \"gitlab.com\" }\n",
+        "fn host_label(k: Kind) -> &'static str { match k { Kind::GitLab => \"gitlab.com\" } }\n",
+        "fn f() { return \"gitlab.com\"; }\n",
+        "const PROVIDERS: [&str; 2] = [\"GitHub\", \"gitlab.com\"];\n",
+    ] {
+        assert_eq!(source_uses("src/a.rs", rs), [], "{rs}");
+    }
+    for ts in [
+        "export const placeholder = 'gitlab.com';\n",
+        "const field = { label: 'GitLab', hint: \"gitlab.com\" };\n",
+        "const el = <input host={x} placeholder=\"gitlab.com\" />;\n",
+        "showMessage('gitlab.com');\n",
+    ] {
+        assert_eq!(source_uses("src/a.tsx", ts), [], "{ts}");
+    }
+}
+
+#[test]
+fn a_bare_host_where_the_code_keeps_or_tests_a_host_is_a_use() {
+    for rs in [
+        "pub(crate) const AZURE_HOST: &str = \"gitlab.com\";\n",
+        "const DOT_COM_HOSTS: [&str; 2] = [\"github.com\", \"gitlab.com\"];\n",
+        "static API_BASE: &str = r#\"gitlab.com\"#;\n",
+        "let base_url: Option<&str> = Some(\"gitlab.com\");\n",
+        "Self { hosts: vec![HOST.to_owned(), \"gitlab.com\".to_owned()] }\n",
+        "self.host = \"gitlab.com\".into();\n",
+        "if lower_host == \"gitlab.com\" {}\n",
+        "if \"gitlab.com\" != h {}\n",
+        "h.eq_ignore_ascii_case(\"gitlab.com\")\n",
+        "builder.with_host(\"gitlab.com\");\n",
+        "self.hosts.push(\"gitlab.com\".to_owned());\n",
+        "fn default_host() -> &'static str { \"gitlab.com\" }\n",
+        "fn hosts() -> Vec<String> { vec![\"gitlab.com\".to_owned()] }\n",
+    ] {
+        assert_eq!(
+            products(&source_uses("src/a.rs", rs)),
+            ["gitlab-api"],
+            "{rs}"
+        );
+    }
+    for ts in [
+        "export const GITLAB_HOST = 'gitlab.com';\n",
+        "const cfg = { apiHost: 'gitlab.com', label: 'GitLab' };\n",
+        "const cfg = { \"baseURL\": 'gitlab.com' };\n",
+        "if (h === 'gitlab.com') {}\n",
+        "const el = <Remote host=\"gitlab.com\" />;\n",
+        "function serverName() { return 'x'; }\nfunction defaultHost() {\n  return 'gitlab.com';\n}\n",
+    ] {
+        assert_eq!(
+            products(&source_uses("src/a.tsx", ts)),
+            ["gitlab-api"],
+            "{ts}"
+        );
+    }
+}
+
+#[test]
+fn a_name_says_host_by_its_words() {
+    use super::place::names_a_host;
+    for yes in [
+        "host",
+        "HOSTS",
+        "default_hosts",
+        "DOT_COM_HOSTS",
+        "apiBaseURL",
+        "baseUrl",
+        "ENDPOINT",
+        "serverName",
+        "allowed-origins",
+        "hostname",
+    ] {
+        assert!(names_a_host(yes), "{yes}");
+    }
+    for no in [
+        "hint",
+        "label",
+        "CLONE_PROVIDERS",
+        "ghost",
+        "hostile",
+        "database",
+        "capital",
+        "placeholder",
+    ] {
+        assert!(!names_a_host(no), "{no}");
+    }
 }
