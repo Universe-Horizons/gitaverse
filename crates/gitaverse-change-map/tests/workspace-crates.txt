@@ -36,6 +36,11 @@ gitaverse-app-terminal
 gitaverse-app-workspaces
 gitaverse-application
 gitaverse-application-testing
+gitaverse-arch-code
+gitaverse-arch-detect
+gitaverse-arch-export
+gitaverse-arch-manifests
+gitaverse-arch-model
 gitaverse-change-map
 gitaverse-cli
 gitaverse-code-evidence

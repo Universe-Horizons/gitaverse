@@ -38,6 +38,7 @@ const DEFAULT_RULES: &[(&str, &[&str])] = &[
             "crates/*-app-*/**",
             "crates/*-application/**",
             "crates/*-{kernel,domain,graph,patch,change-map,code-evidence}/**",
+            "crates/*-arch-*/**",
         ],
     ),
     (
@@ -210,6 +211,11 @@ mod tests {
         ("gitaverse-app-signing", "Core"),
         ("gitaverse-app-terminal", "Core"),
         ("gitaverse-app-workspaces", "Core"),
+        ("gitaverse-arch-code", "Core"),
+        ("gitaverse-arch-detect", "Core"),
+        ("gitaverse-arch-export", "Core"),
+        ("gitaverse-arch-manifests", "Core"),
+        ("gitaverse-arch-model", "Core"),
         ("gitaverse-app-analysis", "Core"),
         ("gitaverse-application", "Core"),
         ("gitaverse-application-testing", "Tooling"),
@@ -275,6 +281,25 @@ mod tests {
             listed, table,
             "update WORKSPACE_CRATES and workspace-crates.txt"
         );
+    }
+
+    /// The pattern of the pure architecture crates (`crates/*-arch-*/**`) is in the Core rule,
+    /// so the application, API and view crates of the feature keep the layers of their names.
+    #[test]
+    fn the_architecture_crates_of_every_layer_keep_their_layers() {
+        let map = LayerMap::default_rules();
+        for (name, layer) in [
+            ("gitaverse-arch-model", "Core"),
+            ("gitaverse-app-architecture", "Core"),
+            ("gitaverse-api-architecture", "API + ports"),
+            ("gitaverse-ui-architecture", "UI"),
+        ] {
+            assert_eq!(
+                map.layer_of(&format!("crates/{name}/src/lib.rs")),
+                layer,
+                "{name}"
+            );
+        }
     }
 
     #[test]
