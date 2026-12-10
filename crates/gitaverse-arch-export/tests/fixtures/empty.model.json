@@ -1,0 +1,42 @@
+{
+  "detectors": 1,
+  "system": {
+    "id": "sys:system",
+    "name": "empty",
+    "evidence": []
+  },
+  "actors": [],
+  "externals": [],
+  "containers": [],
+  "components": [],
+  "layers": [],
+  "entities": [],
+  "relations": [],
+  "environments": [],
+  "pipelines": [],
+  "flows": [],
+  "config": [],
+  "notes": [
+    {
+      "kind": "missing",
+      "text": "Looked for manifests, deployment files, schemas and workflows: none were found.",
+      "about": [],
+      "evidence": []
+    }
+  ],
+  "coverage": {
+    "detectors": [
+      "fixture"
+    ],
+    "filesListed": 0,
+    "filesRead": 0,
+    "bytesRead": 0,
+    "cuts": [],
+    "notFound": [
+      "manifests",
+      "deployment files",
+      "schemas",
+      "workflows"
+    ]
+  }
+}

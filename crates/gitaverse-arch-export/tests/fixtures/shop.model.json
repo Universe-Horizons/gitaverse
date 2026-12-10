@@ -1,0 +1,1884 @@
+{
+  "detectors": 1,
+  "system": {
+    "id": "sys:system",
+    "name": "shop",
+    "description": "An online shop",
+    "evidence": [
+      {
+        "path": "package.json",
+        "matched": "name shop",
+        "detector": "fixture",
+        "confidence": "exact",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        }
+      }
+    ]
+  },
+  "actors": [
+    {
+      "id": "act:developer",
+      "name": "Developer",
+      "kind": "developer",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "matched": "on.push",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "act:user",
+      "name": "User",
+      "kind": "person",
+      "evidence": [],
+      "confidence": "guess",
+      "note": "Looked for who uses the API: an HTTP route suggests a person."
+    }
+  ],
+  "externals": [
+    {
+      "id": "ext:s3",
+      "name": "Amazon S3",
+      "category": "objectStorage",
+      "product": "s3",
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "matched": "dependency @aws-sdk/client-s3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 14,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ext:sendgrid",
+      "name": "SendGrid",
+      "category": "email",
+      "product": "sendgrid",
+      "evidence": [
+        {
+          "path": "services/worker/package.json",
+          "matched": "dependency @sendgrid/mail",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 9,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ext:stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "product": "stripe",
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "matched": "dependency stripe",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 15,
+            "lines": 1
+          }
+        },
+        {
+          "path": "services/api/src/pay.ts",
+          "matched": "import stripe",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          }
+        },
+        {
+          "path": "services/api/src/refund.ts",
+          "matched": "import stripe",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        },
+        {
+          "path": ".env.example",
+          "matched": "env STRIPE_SECRET_KEY",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          }
+        },
+        {
+          "path": "services/api/src/webhook.ts",
+          "matched": "import stripe",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "containers": [
+    {
+      "id": "ctr:compose#db",
+      "name": "db",
+      "kind": "database",
+      "technology": [
+        "PostgreSQL"
+      ],
+      "image": "postgres:16",
+      "product": "postgresql",
+      "ports": [
+        5432
+      ],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "matched": "services.db",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:compose#redis",
+      "name": "redis",
+      "kind": "cache",
+      "technology": [
+        "Redis"
+      ],
+      "image": "redis:7",
+      "product": "redis",
+      "ports": [
+        6379
+      ],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "matched": "services.redis",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 9,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:services/api#api",
+      "name": "api",
+      "kind": "api",
+      "root": "services/api",
+      "technology": [
+        "Node.js",
+        "Express"
+      ],
+      "ports": [
+        3000
+      ],
+      "command": "node dist/server.js",
+      "config": [
+        "DATABASE_URL",
+        "REDIS_URL",
+        "STRIPE_SECRET_KEY"
+      ],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/orders",
+          "evidence": {
+            "path": "services/api/src/routes.ts",
+            "matched": "app.post /orders",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 14,
+              "lines": 1
+            }
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "matched": "name @shop/api",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        },
+        {
+          "path": "services/api/Dockerfile",
+          "matched": "FROM node:22-alpine",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 1,
+            "lines": 6
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:services/worker#worker",
+      "name": "worker",
+      "kind": "worker",
+      "root": "services/worker",
+      "technology": [
+        "Node.js",
+        "BullMQ"
+      ],
+      "ports": [],
+      "config": [
+        "REDIS_URL",
+        "SENDGRID_API_KEY"
+      ],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "services/worker/package.json",
+          "matched": "name @shop/worker",
+          "detector": "fixture",
+          "confidence": "heuristic",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "heuristic",
+      "note": "Looked for a start command: none, so the worker kind is inferred from its dependencies."
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp:packages/db",
+      "name": "@shop/db",
+      "kind": "package",
+      "root": "packages/db",
+      "containers": [
+        "ctr:services/api#api",
+        "ctr:services/worker#worker"
+      ],
+      "layer": "packages/",
+      "technology": [
+        "TypeScript"
+      ],
+      "evidence": [
+        {
+          "path": "packages/db/package.json",
+          "matched": "name @shop/db",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:packages/shared",
+      "name": "@shop/shared",
+      "kind": "package",
+      "root": "packages/shared",
+      "containers": [
+        "ctr:services/api#api",
+        "ctr:services/worker#worker"
+      ],
+      "layer": "packages/",
+      "technology": [
+        "TypeScript"
+      ],
+      "evidence": [
+        {
+          "path": "packages/shared/package.json",
+          "matched": "name @shop/shared",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:services/api",
+      "name": "@shop/api",
+      "kind": "package",
+      "root": "services/api",
+      "containers": [
+        "ctr:services/api#api"
+      ],
+      "layer": "services/",
+      "technology": [
+        "TypeScript",
+        "Express"
+      ],
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "matched": "name @shop/api",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:services/worker",
+      "name": "@shop/worker",
+      "kind": "package",
+      "root": "services/worker",
+      "containers": [
+        "ctr:services/worker#worker"
+      ],
+      "layer": "services/",
+      "technology": [
+        "TypeScript"
+      ],
+      "evidence": [
+        {
+          "path": "services/worker/package.json",
+          "matched": "name @shop/worker",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:tools/seed",
+      "name": "seed",
+      "kind": "package",
+      "root": "tools/seed",
+      "containers": [],
+      "technology": [
+        "TypeScript"
+      ],
+      "evidence": [
+        {
+          "path": "tools/seed/package.json",
+          "matched": "name seed",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "layers": [
+    "services/",
+    "packages/"
+  ],
+  "entities": [
+    {
+      "id": "ent:services/api/prisma#customer",
+      "name": "Customer",
+      "source": "prisma",
+      "store": "ctr:compose#db",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "matched": "field id",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            }
+          }
+        },
+        {
+          "name": "email",
+          "ty": "String",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "matched": "field email",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 6,
+              "lines": 1
+            }
+          }
+        },
+        {
+          "name": "name",
+          "ty": "String?",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "matched": "field name",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            }
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "matched": "model Customer",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 4,
+            "lines": 5
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ent:services/api/prisma#order",
+      "name": "Order",
+      "source": "prisma",
+      "store": "ctr:compose#db",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "matched": "field id",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            }
+          }
+        },
+        {
+          "name": "billingCity",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "billingLine1",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "billingZip",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "createdAt",
+          "ty": "DateTime",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "currency",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "customerId",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": {
+            "entity": "ent:services/api/prisma#customer",
+            "field": "id"
+          },
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "matched": "field customerId",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            }
+          }
+        },
+        {
+          "name": "notes",
+          "ty": "String?",
+          "primary": false,
+          "unique": false,
+          "nullable": true
+        },
+        {
+          "name": "status",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "total",
+          "ty": "Decimal",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "matched": "model Order",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 10,
+            "lines": 12
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ent:services/api/prisma#orderitem",
+      "name": "OrderItem",
+      "source": "prisma",
+      "store": "ctr:compose#db",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "orderId",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": {
+            "entity": "ent:services/api/prisma#order",
+            "field": "id"
+          }
+        },
+        {
+          "name": "productId",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": {
+            "entity": "ent:services/api/prisma#product",
+            "field": "id"
+          }
+        },
+        {
+          "name": "quantity",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "matched": "model OrderItem",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 24,
+            "lines": 6
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ent:services/api/prisma#payment",
+      "name": "Payment",
+      "source": "prisma",
+      "store": "ctr:compose#db",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "orderId",
+          "ty": "Int",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "references": {
+            "entity": "ent:services/api/prisma#order",
+            "field": "id"
+          }
+        },
+        {
+          "name": "amount",
+          "ty": "Decimal",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "matched": "model Payment",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 32,
+            "lines": 5
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ent:services/api/prisma#product",
+      "name": "Product",
+      "source": "prisma",
+      "store": "ctr:compose#db",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "price",
+          "ty": "Decimal",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        },
+        {
+          "name": "title",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "matched": "model Product",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 39,
+            "lines": 5
+          }
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "relations": [
+    {
+      "id": "rel:act:user->ctr:services/api#api#calls",
+      "from": "act:user",
+      "to": "ctr:services/api#api",
+      "kind": "calls",
+      "label": "places orders",
+      "evidence": [
+        {
+          "path": "services/api/src/routes.ts",
+          "matched": "app.post /orders",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 14,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "guess",
+      "protocol": "HTTPS"
+    },
+    {
+      "id": "rel:act:developer->pipe:.github/workflows/deploy.yml#triggers",
+      "from": "act:developer",
+      "to": "pipe:.github/workflows/deploy.yml",
+      "kind": "triggers",
+      "label": "push",
+      "evidence": [
+        {
+          "path": ".github/workflows/deploy.yml",
+          "matched": "on.push.branches",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:act:developer->pipe:.github/workflows/ci.yml#triggers",
+      "from": "act:developer",
+      "to": "pipe:.github/workflows/ci.yml",
+      "kind": "triggers",
+      "label": "push or pull request",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "matched": "on",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:services/api#api->ctr:compose#db#readsWrites",
+      "from": "ctr:services/api#api",
+      "to": "ctr:compose#db",
+      "kind": "readsWrites",
+      "label": "reads and writes",
+      "evidence": [
+        {
+          "path": "services/api/src/db.ts",
+          "matched": "env DATABASE_URL",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact",
+      "protocol": "SQL"
+    },
+    {
+      "id": "rel:ctr:services/api#api->ctr:compose#redis#publishes",
+      "from": "ctr:services/api#api",
+      "to": "ctr:compose#redis",
+      "kind": "publishes",
+      "label": "queues jobs",
+      "evidence": [
+        {
+          "path": "services/api/src/queue.ts",
+          "matched": "import bullmq",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "rel:ctr:services/api#api->ext:stripe#calls",
+      "from": "ctr:services/api#api",
+      "to": "ext:stripe",
+      "kind": "calls",
+      "label": "charges cards",
+      "evidence": [
+        {
+          "path": "services/api/src/pay.ts",
+          "matched": "import stripe",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:services/api#api->ext:s3#uses",
+      "from": "ctr:services/api#api",
+      "to": "ext:s3",
+      "kind": "uses",
+      "label": "stores receipts",
+      "evidence": [
+        {
+          "path": "services/api/src/receipts.ts",
+          "matched": "import @aws-sdk/client-s3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:services/worker#worker->ctr:compose#redis#consumes",
+      "from": "ctr:services/worker#worker",
+      "to": "ctr:compose#redis",
+      "kind": "consumes",
+      "label": "takes jobs",
+      "evidence": [
+        {
+          "path": "services/worker/src/main.ts",
+          "matched": "import bullmq",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "rel:ctr:services/worker#worker->ext:sendgrid#sends",
+      "from": "ctr:services/worker#worker",
+      "to": "ext:sendgrid",
+      "kind": "sends",
+      "label": "sends \"receipt\" email",
+      "evidence": [
+        {
+          "path": "services/worker/src/mail.ts",
+          "matched": "import @sendgrid/mail",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:services/api->cmp:packages/shared#dependsOn",
+      "from": "cmp:services/api",
+      "to": "cmp:packages/shared",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "matched": "dependency @shop/shared",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 20,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:services/api->cmp:packages/db#dependsOn",
+      "from": "cmp:services/api",
+      "to": "cmp:packages/db",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "matched": "dependency @shop/db",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 19,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:packages/shared->cmp:packages/db#dependsOn",
+      "from": "cmp:packages/shared",
+      "to": "cmp:packages/db",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "packages/shared/package.json",
+          "matched": "dependency @shop/db",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:services/worker->cmp:packages/db#dependsOn",
+      "from": "cmp:services/worker",
+      "to": "cmp:packages/db",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "services/worker/package.json",
+          "matched": "dependency @shop/db",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:services/worker->cmp:packages/shared#dependsOn#dev",
+      "from": "cmp:services/worker",
+      "to": "cmp:packages/shared",
+      "kind": "dependsOn",
+      "label": "dev",
+      "evidence": [
+        {
+          "path": "services/worker/package.json",
+          "matched": "devDependency @shop/shared",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 30,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ent:services/api/prisma#order->ent:services/api/prisma#customer#references",
+      "from": "ent:services/api/prisma#order",
+      "to": "ent:services/api/prisma#customer",
+      "kind": "references",
+      "label": "customer",
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "matched": "field customerId",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact",
+      "cardinality": "n..1"
+    },
+    {
+      "id": "rel:ent:services/api/prisma#orderitem->ent:services/api/prisma#order#references",
+      "from": "ent:services/api/prisma#orderitem",
+      "to": "ent:services/api/prisma#order",
+      "kind": "references",
+      "label": "order",
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "matched": "field orderId",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 26,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact",
+      "cardinality": "n..1"
+    },
+    {
+      "id": "rel:ent:services/api/prisma#orderitem->ent:services/api/prisma#product#references",
+      "from": "ent:services/api/prisma#orderitem",
+      "to": "ent:services/api/prisma#product",
+      "kind": "references",
+      "label": "product",
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "matched": "field productId",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 27,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact",
+      "cardinality": "n..1"
+    },
+    {
+      "id": "rel:ent:services/api/prisma#payment->ent:services/api/prisma#order#references",
+      "from": "ent:services/api/prisma#payment",
+      "to": "ent:services/api/prisma#order",
+      "kind": "references",
+      "label": "order",
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "matched": "field orderId",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 34,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact",
+      "cardinality": "1..1"
+    }
+  ],
+  "environments": [
+    {
+      "id": "env:local",
+      "name": "local",
+      "kind": "local",
+      "deployments": [
+        {
+          "element": "ctr:compose#db",
+          "platform": "compose",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "matched": "services.db",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 3,
+                "lines": 1
+              }
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:compose#redis",
+          "platform": "compose",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "matched": "services.redis",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 9,
+                "lines": 1
+              }
+            }
+          ],
+          "confidence": "exact"
+        }
+      ],
+      "config": [
+        "DATABASE_URL",
+        "REDIS_URL"
+      ],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "matched": "services",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "env:production",
+      "name": "production",
+      "kind": "production",
+      "deployments": [
+        {
+          "element": "ctr:services/api#api",
+          "platform": "fly.io",
+          "region": "ams",
+          "evidence": [
+            {
+              "path": "services/api/fly.toml",
+              "matched": "primary_region",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 3,
+                "lines": 1
+              }
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:services/worker#worker",
+          "platform": "fly.io",
+          "region": "ams",
+          "evidence": [
+            {
+              "path": "services/worker/fly.toml",
+              "matched": "primary_region",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 3,
+                "lines": 1
+              }
+            }
+          ],
+          "confidence": "heuristic"
+        }
+      ],
+      "config": [
+        "DATABASE_URL",
+        "SENDGRID_API_KEY",
+        "STRIPE_SECRET_KEY"
+      ],
+      "evidence": [
+        {
+          "path": ".github/workflows/deploy.yml",
+          "matched": "jobs.deploy.environment",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 30,
+            "lines": 1
+          }
+        },
+        {
+          "path": "docs/deploy guide.md",
+          "matched": "production",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 12,
+            "lines": 4
+          }
+        }
+      ],
+      "confidence": "exact",
+      "note": "Looked for approval rules: they are kept by the hosting service, not in the files."
+    }
+  ],
+  "pipelines": [
+    {
+      "id": "pipe:.github/workflows/ci.yml",
+      "name": "CI",
+      "system": "gitHubActions",
+      "path": ".github/workflows/ci.yml",
+      "triggers": [
+        {
+          "kind": "push",
+          "detail": "main",
+          "evidence": {
+            "path": ".github/workflows/ci.yml",
+            "matched": "on.push.branches",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 3,
+              "lines": 1
+            }
+          }
+        },
+        {
+          "kind": "pullRequest",
+          "evidence": {
+            "path": ".github/workflows/ci.yml",
+            "matched": "on.pull_request",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            }
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "id": "job:.github/workflows/ci.yml#lint",
+          "name": "lint",
+          "kind": "check",
+          "needs": [],
+          "artifacts": [],
+          "steps": [
+            "npm run lint"
+          ],
+          "evidence": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "matched": "jobs.lint",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 10,
+                "lines": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "job:.github/workflows/ci.yml#test",
+          "name": "test",
+          "kind": "check",
+          "needs": [
+            "job:.github/workflows/ci.yml#lint"
+          ],
+          "artifacts": [],
+          "steps": [
+            "npm test"
+          ],
+          "evidence": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "matched": "jobs.test",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 16,
+                "lines": 1
+              }
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "matched": "name CI",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "pipe:.github/workflows/deploy.yml",
+      "name": "Deploy",
+      "system": "gitHubActions",
+      "path": ".github/workflows/deploy.yml",
+      "triggers": [
+        {
+          "kind": "push",
+          "detail": "main",
+          "evidence": {
+            "path": ".github/workflows/deploy.yml",
+            "matched": "on.push.branches",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 3,
+              "lines": 1
+            }
+          }
+        },
+        {
+          "kind": "manual",
+          "evidence": {
+            "path": ".github/workflows/deploy.yml",
+            "matched": "on.workflow_dispatch",
+            "detector": "fixture",
+            "confidence": "exact",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            }
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "id": "job:.github/workflows/deploy.yml#build",
+          "name": "build",
+          "kind": "publish",
+          "needs": [],
+          "artifacts": [
+            "ghcr.io/shop/api"
+          ],
+          "steps": [
+            "docker build",
+            "docker push"
+          ],
+          "evidence": [
+            {
+              "path": ".github/workflows/deploy.yml",
+              "matched": "jobs.build",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 10,
+                "lines": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "job:.github/workflows/deploy.yml#deploy",
+          "name": "deploy",
+          "kind": "deploy",
+          "needs": [
+            "job:.github/workflows/deploy.yml#build"
+          ],
+          "environment": "env:production",
+          "gate": "environmentApproval",
+          "artifacts": [],
+          "steps": [
+            "flyctl deploy"
+          ],
+          "evidence": [
+            {
+              "path": ".github/workflows/deploy.yml",
+              "matched": "jobs.deploy",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 25,
+                "lines": 1
+              }
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": ".github/workflows/deploy.yml",
+          "matched": "name Deploy",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          }
+        }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "flow:checkout",
+      "title": "Checkout",
+      "kind": "payment",
+      "participants": [
+        "act:user",
+        "ctr:services/api#api",
+        "ext:stripe",
+        "ctr:compose#db"
+      ],
+      "steps": [
+        {
+          "from": "act:user",
+          "to": "ctr:services/api#api",
+          "message": "POST /orders",
+          "kind": "request",
+          "evidence": [
+            {
+              "path": "services/api/src/routes.ts",
+              "matched": "app.post /orders",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 14,
+                "lines": 1
+              }
+            }
+          ]
+        },
+        {
+          "from": "ctr:services/api#api",
+          "to": "ext:stripe",
+          "message": "create payment intent",
+          "kind": "request",
+          "evidence": [
+            {
+              "path": "services/api/src/pay.ts",
+              "matched": "stripe.paymentIntents.create",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 8,
+                "lines": 1
+              }
+            }
+          ]
+        },
+        {
+          "from": "ctr:services/api#api",
+          "to": "ctr:compose#db",
+          "message": "insert order; payment",
+          "kind": "store",
+          "evidence": [
+            {
+              "path": "services/api/src/orders.ts",
+              "matched": "prisma.order.create",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 21,
+                "lines": 1
+              }
+            }
+          ]
+        },
+        {
+          "from": "ctr:services/api#api",
+          "to": "act:user",
+          "message": "201 Created",
+          "kind": "response",
+          "evidence": [
+            {
+              "path": "services/api/src/routes.ts",
+              "matched": "res.status(201)",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 18,
+                "lines": 1
+              }
+            }
+          ]
+        }
+      ],
+      "branches": [
+        {
+          "afterStep": 1,
+          "kind": "failure",
+          "condition": "card declined",
+          "steps": [
+            {
+              "from": "ctr:services/api#api",
+              "to": "act:user",
+              "message": "402 Payment Required",
+              "kind": "response",
+              "evidence": [
+                {
+                  "path": "services/api/src/pay.ts",
+                  "matched": "res.status(402)",
+                  "detector": "fixture",
+                  "confidence": "exact",
+                  "lines": {
+                    "start": 12,
+                    "lines": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "evidence": [
+            {
+              "path": "services/api/src/pay.ts",
+              "matched": "catch CardError",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 11,
+                "lines": 1
+              }
+            }
+          ]
+        },
+        {
+          "afterStep": 1,
+          "kind": "retry",
+          "condition": "Stripe times out, up to 3 times",
+          "steps": [
+            {
+              "from": "ctr:services/api#api",
+              "to": "ext:stripe",
+              "message": "create payment intent",
+              "kind": "request",
+              "evidence": [
+                {
+                  "path": "services/api/src/pay.ts",
+                  "matched": "retry(3)",
+                  "detector": "fixture",
+                  "confidence": "exact",
+                  "lines": {
+                    "start": 15,
+                    "lines": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "evidence": [
+            {
+              "path": "services/api/src/pay.ts",
+              "matched": "retry(3)",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 15,
+                "lines": 1
+              }
+            }
+          ]
+        }
+      ],
+      "origin": "model",
+      "confidence": "heuristic"
+    },
+    {
+      "id": "flow:deploy/.github/workflows/deploy.yml",
+      "title": "Deploy",
+      "kind": "deploy",
+      "participants": [
+        "act:developer",
+        "pipe:.github/workflows/deploy.yml",
+        "job:.github/workflows/deploy.yml#build",
+        "job:.github/workflows/deploy.yml#deploy",
+        "env:production"
+      ],
+      "steps": [
+        {
+          "from": "act:developer",
+          "to": "pipe:.github/workflows/deploy.yml",
+          "message": "push to main",
+          "kind": "async",
+          "evidence": [
+            {
+              "path": ".github/workflows/deploy.yml",
+              "matched": "on.push.branches",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 3,
+                "lines": 1
+              }
+            }
+          ]
+        },
+        {
+          "from": "pipe:.github/workflows/deploy.yml",
+          "to": "job:.github/workflows/deploy.yml#build",
+          "message": "build",
+          "kind": "request",
+          "evidence": [
+            {
+              "path": ".github/workflows/deploy.yml",
+              "matched": "jobs.build",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 10,
+                "lines": 1
+              }
+            }
+          ]
+        },
+        {
+          "from": "job:.github/workflows/deploy.yml#build",
+          "to": "job:.github/workflows/deploy.yml#deploy",
+          "message": "needs build",
+          "kind": "request",
+          "evidence": [
+            {
+              "path": ".github/workflows/deploy.yml",
+              "matched": "jobs.deploy.needs",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 26,
+                "lines": 1
+              }
+            }
+          ]
+        },
+        {
+          "from": "job:.github/workflows/deploy.yml#deploy",
+          "to": "env:production",
+          "message": "flyctl deploy",
+          "kind": "request",
+          "evidence": [
+            {
+              "path": ".github/workflows/deploy.yml",
+              "matched": "jobs.deploy.environment",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 30,
+                "lines": 1
+              }
+            }
+          ]
+        }
+      ],
+      "branches": [
+        {
+          "afterStep": 2,
+          "kind": "alternative",
+          "condition": "approval required",
+          "steps": [],
+          "evidence": [
+            {
+              "path": ".github/workflows/deploy.yml",
+              "matched": "jobs.deploy.environment",
+              "detector": "fixture",
+              "confidence": "exact",
+              "lines": {
+                "start": 30,
+                "lines": 1
+              }
+            }
+          ]
+        }
+      ],
+      "origin": "detected",
+      "confidence": "exact"
+    }
+  ],
+  "config": [
+    {
+      "name": "DATABASE_URL",
+      "secret": false,
+      "usedBy": [
+        "ctr:services/api#api"
+      ],
+      "hints": [
+        "ctr:compose#db"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "matched": "env DATABASE_URL",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "REDIS_URL",
+      "secret": false,
+      "usedBy": [
+        "ctr:services/api#api",
+        "ctr:services/worker#worker"
+      ],
+      "hints": [
+        "ctr:compose#redis"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "matched": "env REDIS_URL",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "SENDGRID_API_KEY",
+      "secret": true,
+      "usedBy": [
+        "ctr:services/worker#worker"
+      ],
+      "hints": [
+        "ext:sendgrid"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "matched": "env SENDGRID_API_KEY",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "secret": true,
+      "usedBy": [
+        "ctr:services/api#api"
+      ],
+      "hints": [
+        "ext:stripe"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "matched": "env STRIPE_SECRET_KEY",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          }
+        }
+      ]
+    }
+  ],
+  "notes": [
+    {
+      "kind": "missing",
+      "text": "Looked for Kubernetes manifests: none were found.",
+      "about": [],
+      "evidence": []
+    },
+    {
+      "kind": "ambiguity",
+      "text": "Looked for the worker's queue: Redis is named by REDIS_URL only.",
+      "about": [
+        "ctr:services/worker#worker",
+        "ctr:compose#redis"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "matched": "env REDIS_URL",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ]
+    },
+    {
+      "kind": "conflict",
+      "text": "Looked for the API's port: the Dockerfile says 3000, fly.toml says 8080.",
+      "about": [
+        "ctr:services/api#api"
+      ],
+      "evidence": [
+        {
+          "path": "services/api/fly.toml",
+          "matched": "internal_port",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 9,
+            "lines": 1
+          }
+        }
+      ]
+    }
+  ],
+  "coverage": {
+    "detectors": [
+      "fixture"
+    ],
+    "filesListed": 0,
+    "filesRead": 0,
+    "bytesRead": 0,
+    "cuts": [],
+    "notFound": [
+      "kubernetes"
+    ]
+  }
+}

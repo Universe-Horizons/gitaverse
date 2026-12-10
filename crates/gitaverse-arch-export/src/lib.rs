@@ -9,6 +9,14 @@
 //! A pure crate: no I/O, no clock, no environment (rust-coding-standards.md §3). A Rust
 //! addition: it ports no TypeScript module.
 
+mod changes;
+mod chart;
+mod color;
+mod lint;
+mod plan;
+mod render;
+mod text;
+
 use std::collections::BTreeMap;
 
 use gitaverse_arch_model::{ArchModel, ExportPrefs, ExportSections, ModelDiff, Tone};
@@ -38,11 +46,12 @@ pub enum ExportTarget {
     },
 }
 
-/// The target of an export: the preference when there is one, else the README when it is short
-/// and has no markers elsewhere, else `docs/architecture.md`. `readme` is the README's text.
+/// The target of an export: the saved preference when there is one (`README.md` is
+/// [`ExportTarget::Readme`], any other path a document of its own); else the README when it
+/// exists, has fewer than 150 lines and either holds the region's markers already or holds no
+/// link markers; else `docs/architecture.md`. `readme` is the README's text.
 pub fn choose_target(readme: Option<&str>, prefs: &ExportPrefs) -> ExportTarget {
-    let _ = (readme, prefs);
-    ExportTarget::Readme
+    plan::choose_target(readme, prefs)
 }
 
 /// What an export does to a file.
@@ -88,26 +97,36 @@ pub struct Changes<'a> {
     pub merged: &'a ArchModel,
 }
 
-/// The generated Markdown for `model`: the legend, the chosen sections, and the "What changed"
-/// section first when `changes` is given. Links to evidence are relative to `doc_dir`, the
-/// document's repository-relative folder.
+/// The generated region of `model`, from [`START_MARKER`] to [`END_MARKER`] and a final line
+/// end: the heading "Architecture", the legend (a flowchart of the kinds the document's
+/// flowcharts use, "inferred" and, with `changes`, the three statuses), the section "What
+/// changed since …" when `changes` is given, then the sections `sections` turns on (system
+/// context, containers and deployment, components, data model, key flows, CI/CD), each a Mermaid
+/// block with its evidence table and its notes. Links to evidence are relative to `doc_dir`, the
+/// document's repository-relative folder (`""` for the root). The same model always gives the
+/// same bytes: no date, no commit id, the model's sorted order.
 pub fn render(
     model: &ArchModel,
     sections: &ExportSections,
     doc_dir: &str,
     changes: Option<&Changes<'_>>,
 ) -> String {
-    let _ = (model, sections, doc_dir, changes);
-    String::new()
+    render::render(model, *sections, doc_dir, changes)
 }
 
 /// The files an export of `model` to `target` writes, given the `existing` texts of the files
-/// it may touch (`None`: the file does not exist).
+/// it may touch (`None`, or no entry: the file does not exist). For a document of its own: the
+/// document (its region replaced, or a new file with a title and the region) and, when the
+/// README exists, the README with its marked link line added or replaced. For the README: the
+/// README with its region replaced, appended after a blank line, or created. Text outside the
+/// markers is copied byte for byte; the region takes the file's line ends. A file the export
+/// would not change is reported [`FileChange::Unchanged`].
 ///
 /// # Errors
 ///
-/// `ErrorCode::InvalidArgument` when a generated Mermaid block fails [`lint`] or a file holds
-/// unbalanced markers.
+/// `ErrorCode::InvalidArgument` when a generated Mermaid block fails [`lint`]
+/// (`architecture.export.lint`) or a file holds unbalanced markers
+/// (`architecture.export.markers`, naming the file).
 pub fn plan_export(
     model: &ArchModel,
     sections: &ExportSections,
@@ -115,8 +134,7 @@ pub fn plan_export(
     existing: &BTreeMap<String, Option<String>>,
     changes: Option<&Changes<'_>>,
 ) -> Result<Vec<FileWrite>> {
-    let _ = (model, sections, target, existing, changes);
-    Ok(Vec::new())
+    plan::plan_export(model, *sections, target, existing, changes)
 }
 
 /// The colours of a node in an exported diagram.
@@ -130,17 +148,20 @@ pub struct DocColor {
     pub ink: &'static str,
 }
 
-/// The colours of a node of `tone` in an exported diagram.
+/// The colours of a node of `tone` in an exported diagram: the fill is the kind's dark-theme
+/// colour, the border its light-theme colour and the text the app's dark ink (white on the
+/// pipeline's fill), so a node reads on GitHub's white and dark pages alike. One table, the
+/// palette of ui-spec.md §15.1.
 pub fn doc_color(tone: Tone) -> DocColor {
-    let _ = tone;
-    DocColor {
-        fill: "#D7DBE3",
-        stroke: "#566070",
-        ink: "#0D0F13",
-    }
+    color::doc_color(tone)
 }
 
-/// A rule a Mermaid block breaks.
+/// A rule a Mermaid block breaks. The rules: `keyword` (a known diagram keyword first),
+/// `balance` (subgraph/end, alt/else/end, opt/end, loop/end, entity braces), `node-id`
+/// (`[A-Za-z_][A-Za-z0-9_]*`), `label-quote` (no raw double quote inside a label),
+/// `undefined-class` (a class used and not defined in its block), `color` (a colour that is not
+/// `#` and six hex digits), `link-style-index` (a `linkStyle` index at or past the block's
+/// number of links) and `size` (more than 45,000 characters).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LintIssue {
     /// The block, from 1.
@@ -151,8 +172,8 @@ pub struct LintIssue {
     pub rule: &'static str,
 }
 
-/// The issues of every Mermaid block of `document`.
+/// The issues of every Mermaid block (a ```` ```mermaid ```` fence) of the Markdown text
+/// `document`, in order. Never panics, whatever the text.
 pub fn lint(document: &str) -> Vec<LintIssue> {
-    let _ = document;
-    Vec::new()
+    lint::lint(document)
 }

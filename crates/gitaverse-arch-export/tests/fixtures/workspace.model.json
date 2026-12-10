@@ -1,0 +1,3493 @@
+{
+  "detectors": 1,
+  "system": {
+    "id": "sys:system",
+    "name": "workspace",
+    "evidence": [
+      {
+        "path": "Cargo.toml",
+        "matched": "[workspace]",
+        "detector": "fixture",
+        "confidence": "exact",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        }
+      }
+    ]
+  },
+  "actors": [
+    {
+      "id": "act:developer",
+      "name": "Developer",
+      "kind": "developer",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "matched": "on.push",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "externals": [],
+  "containers": [
+    {
+      "id": "ctr:crates/app#app",
+      "name": "app",
+      "kind": "desktop",
+      "root": "crates/app",
+      "technology": [
+        "Rust",
+        "GPUI"
+      ],
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "[[bin]] app",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:crates/cli#cli",
+      "name": "cli",
+      "kind": "cli",
+      "root": "crates/cli",
+      "technology": [
+        "Rust",
+        "clap"
+      ],
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "crates/cli/Cargo.toml",
+          "matched": "[[bin]] cli",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp:crates/ui-1",
+      "name": "ui-1",
+      "kind": "package",
+      "root": "crates/ui-1",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "UI",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/ui-1/Cargo.toml",
+          "matched": "name ui-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/ui-2",
+      "name": "ui-2",
+      "kind": "package",
+      "root": "crates/ui-2",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "UI",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/ui-2/Cargo.toml",
+          "matched": "name ui-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/ui-3",
+      "name": "ui-3",
+      "kind": "package",
+      "root": "crates/ui-3",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "UI",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/ui-3/Cargo.toml",
+          "matched": "name ui-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/ui-4",
+      "name": "ui-4",
+      "kind": "package",
+      "root": "crates/ui-4",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "UI",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/ui-4/Cargo.toml",
+          "matched": "name ui-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/ui-5",
+      "name": "ui-5",
+      "kind": "package",
+      "root": "crates/ui-5",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "UI",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/ui-5/Cargo.toml",
+          "matched": "name ui-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/ui-6",
+      "name": "ui-6",
+      "kind": "package",
+      "root": "crates/ui-6",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "UI",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/ui-6/Cargo.toml",
+          "matched": "name ui-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/ui-7",
+      "name": "ui-7",
+      "kind": "package",
+      "root": "crates/ui-7",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "UI",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/ui-7/Cargo.toml",
+          "matched": "name ui-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/ui-8",
+      "name": "ui-8",
+      "kind": "package",
+      "root": "crates/ui-8",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "UI",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/ui-8/Cargo.toml",
+          "matched": "name ui-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/api-1",
+      "name": "api-1",
+      "kind": "package",
+      "root": "crates/api-1",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "API",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/api-1/Cargo.toml",
+          "matched": "name api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/api-2",
+      "name": "api-2",
+      "kind": "package",
+      "root": "crates/api-2",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "API",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/api-2/Cargo.toml",
+          "matched": "name api-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/api-3",
+      "name": "api-3",
+      "kind": "package",
+      "root": "crates/api-3",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "API",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/api-3/Cargo.toml",
+          "matched": "name api-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/api-4",
+      "name": "api-4",
+      "kind": "package",
+      "root": "crates/api-4",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "API",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/api-4/Cargo.toml",
+          "matched": "name api-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/api-5",
+      "name": "api-5",
+      "kind": "package",
+      "root": "crates/api-5",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "API",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/api-5/Cargo.toml",
+          "matched": "name api-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/api-6",
+      "name": "api-6",
+      "kind": "package",
+      "root": "crates/api-6",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "API",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/api-6/Cargo.toml",
+          "matched": "name api-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/api-7",
+      "name": "api-7",
+      "kind": "package",
+      "root": "crates/api-7",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "API",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/api-7/Cargo.toml",
+          "matched": "name api-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/api-8",
+      "name": "api-8",
+      "kind": "package",
+      "root": "crates/api-8",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "API",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/api-8/Cargo.toml",
+          "matched": "name api-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/application-1",
+      "name": "application-1",
+      "kind": "package",
+      "root": "crates/application-1",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "Application",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/application-1/Cargo.toml",
+          "matched": "name application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/application-2",
+      "name": "application-2",
+      "kind": "package",
+      "root": "crates/application-2",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "Application",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/application-2/Cargo.toml",
+          "matched": "name application-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/application-3",
+      "name": "application-3",
+      "kind": "package",
+      "root": "crates/application-3",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "Application",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/application-3/Cargo.toml",
+          "matched": "name application-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/application-4",
+      "name": "application-4",
+      "kind": "package",
+      "root": "crates/application-4",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "Application",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/application-4/Cargo.toml",
+          "matched": "name application-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/application-5",
+      "name": "application-5",
+      "kind": "package",
+      "root": "crates/application-5",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "Application",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/application-5/Cargo.toml",
+          "matched": "name application-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/application-6",
+      "name": "application-6",
+      "kind": "package",
+      "root": "crates/application-6",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "Application",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/application-6/Cargo.toml",
+          "matched": "name application-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/application-7",
+      "name": "application-7",
+      "kind": "package",
+      "root": "crates/application-7",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "Application",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/application-7/Cargo.toml",
+          "matched": "name application-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/application-8",
+      "name": "application-8",
+      "kind": "package",
+      "root": "crates/application-8",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "Application",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/application-8/Cargo.toml",
+          "matched": "name application-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/core-1",
+      "name": "core-1",
+      "kind": "package",
+      "root": "crates/core-1",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Core",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/core-1/Cargo.toml",
+          "matched": "name core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/core-2",
+      "name": "core-2",
+      "kind": "package",
+      "root": "crates/core-2",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Core",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/core-2/Cargo.toml",
+          "matched": "name core-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/core-3",
+      "name": "core-3",
+      "kind": "package",
+      "root": "crates/core-3",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Core",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/core-3/Cargo.toml",
+          "matched": "name core-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/core-4",
+      "name": "core-4",
+      "kind": "package",
+      "root": "crates/core-4",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Core",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/core-4/Cargo.toml",
+          "matched": "name core-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/core-5",
+      "name": "core-5",
+      "kind": "package",
+      "root": "crates/core-5",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Core",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/core-5/Cargo.toml",
+          "matched": "name core-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/core-6",
+      "name": "core-6",
+      "kind": "package",
+      "root": "crates/core-6",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Core",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/core-6/Cargo.toml",
+          "matched": "name core-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/core-7",
+      "name": "core-7",
+      "kind": "package",
+      "root": "crates/core-7",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Core",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/core-7/Cargo.toml",
+          "matched": "name core-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/core-8",
+      "name": "core-8",
+      "kind": "package",
+      "root": "crates/core-8",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Core",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/core-8/Cargo.toml",
+          "matched": "name core-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/adapters-1",
+      "name": "adapters-1",
+      "kind": "package",
+      "root": "crates/adapters-1",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Adapters",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/adapters-1/Cargo.toml",
+          "matched": "name adapters-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/adapters-2",
+      "name": "adapters-2",
+      "kind": "package",
+      "root": "crates/adapters-2",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Adapters",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/adapters-2/Cargo.toml",
+          "matched": "name adapters-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/adapters-3",
+      "name": "adapters-3",
+      "kind": "package",
+      "root": "crates/adapters-3",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Adapters",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/adapters-3/Cargo.toml",
+          "matched": "name adapters-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/adapters-4",
+      "name": "adapters-4",
+      "kind": "package",
+      "root": "crates/adapters-4",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Adapters",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/adapters-4/Cargo.toml",
+          "matched": "name adapters-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/adapters-5",
+      "name": "adapters-5",
+      "kind": "package",
+      "root": "crates/adapters-5",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Adapters",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/adapters-5/Cargo.toml",
+          "matched": "name adapters-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/adapters-6",
+      "name": "adapters-6",
+      "kind": "package",
+      "root": "crates/adapters-6",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Adapters",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/adapters-6/Cargo.toml",
+          "matched": "name adapters-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/adapters-7",
+      "name": "adapters-7",
+      "kind": "package",
+      "root": "crates/adapters-7",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Adapters",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/adapters-7/Cargo.toml",
+          "matched": "name adapters-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/adapters-8",
+      "name": "adapters-8",
+      "kind": "package",
+      "root": "crates/adapters-8",
+      "containers": [
+        "ctr:crates/app#app",
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "Adapters",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/adapters-8/Cargo.toml",
+          "matched": "name adapters-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/tool-1",
+      "name": "tool-1",
+      "kind": "package",
+      "root": "crates/tool-1",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/tool-1/Cargo.toml",
+          "matched": "name tool-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/tool-2",
+      "name": "tool-2",
+      "kind": "package",
+      "root": "crates/tool-2",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/tool-2/Cargo.toml",
+          "matched": "name tool-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/tool-3",
+      "name": "tool-3",
+      "kind": "package",
+      "root": "crates/tool-3",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/tool-3/Cargo.toml",
+          "matched": "name tool-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/tool-4",
+      "name": "tool-4",
+      "kind": "package",
+      "root": "crates/tool-4",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/tool-4/Cargo.toml",
+          "matched": "name tool-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/app",
+      "name": "app",
+      "kind": "package",
+      "root": "crates/app",
+      "containers": [
+        "ctr:crates/app#app"
+      ],
+      "layer": "UI",
+      "technology": [
+        "Rust",
+        "GPUI"
+      ],
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "name app",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/cli",
+      "name": "cli",
+      "kind": "package",
+      "root": "crates/cli",
+      "containers": [
+        "ctr:crates/cli#cli"
+      ],
+      "layer": "API",
+      "technology": [
+        "Rust",
+        "clap"
+      ],
+      "evidence": [
+        {
+          "path": "crates/cli/Cargo.toml",
+          "matched": "name cli",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "layers": [
+    "UI",
+    "API",
+    "Application",
+    "Core",
+    "Adapters"
+  ],
+  "entities": [],
+  "relations": [
+    {
+      "id": "rel:cmp:crates/ui-1->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/ui-1",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-1/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-1->cmp:crates/api-2#dependsOn",
+      "from": "cmp:crates/ui-1",
+      "to": "cmp:crates/api-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-1/Cargo.toml",
+          "matched": "dependency api-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-2->cmp:crates/api-2#dependsOn",
+      "from": "cmp:crates/ui-2",
+      "to": "cmp:crates/api-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-2/Cargo.toml",
+          "matched": "dependency api-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-2->cmp:crates/api-3#dependsOn",
+      "from": "cmp:crates/ui-2",
+      "to": "cmp:crates/api-3",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-2/Cargo.toml",
+          "matched": "dependency api-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-2->cmp:crates/ui-1#dependsOn",
+      "from": "cmp:crates/ui-2",
+      "to": "cmp:crates/ui-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-2/Cargo.toml",
+          "matched": "dependency ui-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-3->cmp:crates/api-3#dependsOn",
+      "from": "cmp:crates/ui-3",
+      "to": "cmp:crates/api-3",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-3/Cargo.toml",
+          "matched": "dependency api-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-3->cmp:crates/api-4#dependsOn",
+      "from": "cmp:crates/ui-3",
+      "to": "cmp:crates/api-4",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-3/Cargo.toml",
+          "matched": "dependency api-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-3->cmp:crates/ui-1#dependsOn",
+      "from": "cmp:crates/ui-3",
+      "to": "cmp:crates/ui-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-3/Cargo.toml",
+          "matched": "dependency ui-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-4->cmp:crates/api-4#dependsOn",
+      "from": "cmp:crates/ui-4",
+      "to": "cmp:crates/api-4",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-4/Cargo.toml",
+          "matched": "dependency api-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-4->cmp:crates/api-5#dependsOn",
+      "from": "cmp:crates/ui-4",
+      "to": "cmp:crates/api-5",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-4/Cargo.toml",
+          "matched": "dependency api-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-4->cmp:crates/ui-1#dependsOn",
+      "from": "cmp:crates/ui-4",
+      "to": "cmp:crates/ui-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-4/Cargo.toml",
+          "matched": "dependency ui-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-5->cmp:crates/api-5#dependsOn",
+      "from": "cmp:crates/ui-5",
+      "to": "cmp:crates/api-5",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-5/Cargo.toml",
+          "matched": "dependency api-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-5->cmp:crates/api-6#dependsOn",
+      "from": "cmp:crates/ui-5",
+      "to": "cmp:crates/api-6",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-5/Cargo.toml",
+          "matched": "dependency api-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-5->cmp:crates/ui-1#dependsOn",
+      "from": "cmp:crates/ui-5",
+      "to": "cmp:crates/ui-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-5/Cargo.toml",
+          "matched": "dependency ui-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-6->cmp:crates/api-6#dependsOn",
+      "from": "cmp:crates/ui-6",
+      "to": "cmp:crates/api-6",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-6/Cargo.toml",
+          "matched": "dependency api-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-6->cmp:crates/api-7#dependsOn",
+      "from": "cmp:crates/ui-6",
+      "to": "cmp:crates/api-7",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-6/Cargo.toml",
+          "matched": "dependency api-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-6->cmp:crates/ui-1#dependsOn",
+      "from": "cmp:crates/ui-6",
+      "to": "cmp:crates/ui-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-6/Cargo.toml",
+          "matched": "dependency ui-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-7->cmp:crates/api-7#dependsOn",
+      "from": "cmp:crates/ui-7",
+      "to": "cmp:crates/api-7",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-7/Cargo.toml",
+          "matched": "dependency api-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-7->cmp:crates/api-8#dependsOn",
+      "from": "cmp:crates/ui-7",
+      "to": "cmp:crates/api-8",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-7/Cargo.toml",
+          "matched": "dependency api-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-7->cmp:crates/ui-1#dependsOn",
+      "from": "cmp:crates/ui-7",
+      "to": "cmp:crates/ui-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-7/Cargo.toml",
+          "matched": "dependency ui-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-8->cmp:crates/api-8#dependsOn",
+      "from": "cmp:crates/ui-8",
+      "to": "cmp:crates/api-8",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-8/Cargo.toml",
+          "matched": "dependency api-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-8->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/ui-8",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-8/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-8->cmp:crates/ui-1#dependsOn",
+      "from": "cmp:crates/ui-8",
+      "to": "cmp:crates/ui-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-8/Cargo.toml",
+          "matched": "dependency ui-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-1->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/api-1",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-1/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-1->cmp:crates/application-2#dependsOn",
+      "from": "cmp:crates/api-1",
+      "to": "cmp:crates/application-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-1/Cargo.toml",
+          "matched": "dependency application-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-2->cmp:crates/application-2#dependsOn",
+      "from": "cmp:crates/api-2",
+      "to": "cmp:crates/application-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-2/Cargo.toml",
+          "matched": "dependency application-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-2->cmp:crates/application-3#dependsOn",
+      "from": "cmp:crates/api-2",
+      "to": "cmp:crates/application-3",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-2/Cargo.toml",
+          "matched": "dependency application-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-2->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/api-2",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-2/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-3->cmp:crates/application-3#dependsOn",
+      "from": "cmp:crates/api-3",
+      "to": "cmp:crates/application-3",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-3/Cargo.toml",
+          "matched": "dependency application-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-3->cmp:crates/application-4#dependsOn",
+      "from": "cmp:crates/api-3",
+      "to": "cmp:crates/application-4",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-3/Cargo.toml",
+          "matched": "dependency application-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-3->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/api-3",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-3/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-4->cmp:crates/application-4#dependsOn",
+      "from": "cmp:crates/api-4",
+      "to": "cmp:crates/application-4",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-4/Cargo.toml",
+          "matched": "dependency application-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-4->cmp:crates/application-5#dependsOn",
+      "from": "cmp:crates/api-4",
+      "to": "cmp:crates/application-5",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-4/Cargo.toml",
+          "matched": "dependency application-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-4->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/api-4",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-4/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-5->cmp:crates/application-5#dependsOn",
+      "from": "cmp:crates/api-5",
+      "to": "cmp:crates/application-5",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-5/Cargo.toml",
+          "matched": "dependency application-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-5->cmp:crates/application-6#dependsOn",
+      "from": "cmp:crates/api-5",
+      "to": "cmp:crates/application-6",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-5/Cargo.toml",
+          "matched": "dependency application-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-5->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/api-5",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-5/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-6->cmp:crates/application-6#dependsOn",
+      "from": "cmp:crates/api-6",
+      "to": "cmp:crates/application-6",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-6/Cargo.toml",
+          "matched": "dependency application-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-6->cmp:crates/application-7#dependsOn",
+      "from": "cmp:crates/api-6",
+      "to": "cmp:crates/application-7",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-6/Cargo.toml",
+          "matched": "dependency application-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-6->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/api-6",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-6/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-7->cmp:crates/application-7#dependsOn",
+      "from": "cmp:crates/api-7",
+      "to": "cmp:crates/application-7",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-7/Cargo.toml",
+          "matched": "dependency application-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-7->cmp:crates/application-8#dependsOn",
+      "from": "cmp:crates/api-7",
+      "to": "cmp:crates/application-8",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-7/Cargo.toml",
+          "matched": "dependency application-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-7->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/api-7",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-7/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-8->cmp:crates/application-8#dependsOn",
+      "from": "cmp:crates/api-8",
+      "to": "cmp:crates/application-8",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-8/Cargo.toml",
+          "matched": "dependency application-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-8->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/api-8",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-8/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/api-8->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/api-8",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/api-8/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-1->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/application-1",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-1/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-1->cmp:crates/core-2#dependsOn",
+      "from": "cmp:crates/application-1",
+      "to": "cmp:crates/core-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-1/Cargo.toml",
+          "matched": "dependency core-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-2->cmp:crates/core-2#dependsOn",
+      "from": "cmp:crates/application-2",
+      "to": "cmp:crates/core-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-2/Cargo.toml",
+          "matched": "dependency core-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-2->cmp:crates/core-3#dependsOn",
+      "from": "cmp:crates/application-2",
+      "to": "cmp:crates/core-3",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-2/Cargo.toml",
+          "matched": "dependency core-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-2->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/application-2",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-2/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-3->cmp:crates/core-3#dependsOn",
+      "from": "cmp:crates/application-3",
+      "to": "cmp:crates/core-3",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-3/Cargo.toml",
+          "matched": "dependency core-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-3->cmp:crates/core-4#dependsOn",
+      "from": "cmp:crates/application-3",
+      "to": "cmp:crates/core-4",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-3/Cargo.toml",
+          "matched": "dependency core-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-3->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/application-3",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-3/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-4->cmp:crates/core-4#dependsOn",
+      "from": "cmp:crates/application-4",
+      "to": "cmp:crates/core-4",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-4/Cargo.toml",
+          "matched": "dependency core-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-4->cmp:crates/core-5#dependsOn",
+      "from": "cmp:crates/application-4",
+      "to": "cmp:crates/core-5",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-4/Cargo.toml",
+          "matched": "dependency core-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-4->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/application-4",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-4/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-5->cmp:crates/core-5#dependsOn",
+      "from": "cmp:crates/application-5",
+      "to": "cmp:crates/core-5",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-5/Cargo.toml",
+          "matched": "dependency core-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-5->cmp:crates/core-6#dependsOn",
+      "from": "cmp:crates/application-5",
+      "to": "cmp:crates/core-6",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-5/Cargo.toml",
+          "matched": "dependency core-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-5->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/application-5",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-5/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-6->cmp:crates/core-6#dependsOn",
+      "from": "cmp:crates/application-6",
+      "to": "cmp:crates/core-6",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-6/Cargo.toml",
+          "matched": "dependency core-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-6->cmp:crates/core-7#dependsOn",
+      "from": "cmp:crates/application-6",
+      "to": "cmp:crates/core-7",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-6/Cargo.toml",
+          "matched": "dependency core-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-6->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/application-6",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-6/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-7->cmp:crates/core-7#dependsOn",
+      "from": "cmp:crates/application-7",
+      "to": "cmp:crates/core-7",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-7/Cargo.toml",
+          "matched": "dependency core-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-7->cmp:crates/core-8#dependsOn",
+      "from": "cmp:crates/application-7",
+      "to": "cmp:crates/core-8",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-7/Cargo.toml",
+          "matched": "dependency core-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-7->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/application-7",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-7/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-8->cmp:crates/core-8#dependsOn",
+      "from": "cmp:crates/application-8",
+      "to": "cmp:crates/core-8",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-8/Cargo.toml",
+          "matched": "dependency core-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-8->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/application-8",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-8/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/application-8->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/application-8",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/application-8/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-1->cmp:crates/adapters-1#dependsOn",
+      "from": "cmp:crates/core-1",
+      "to": "cmp:crates/adapters-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-1/Cargo.toml",
+          "matched": "dependency adapters-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-1->cmp:crates/adapters-2#dependsOn",
+      "from": "cmp:crates/core-1",
+      "to": "cmp:crates/adapters-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-1/Cargo.toml",
+          "matched": "dependency adapters-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-2->cmp:crates/adapters-2#dependsOn",
+      "from": "cmp:crates/core-2",
+      "to": "cmp:crates/adapters-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-2/Cargo.toml",
+          "matched": "dependency adapters-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-2->cmp:crates/adapters-3#dependsOn",
+      "from": "cmp:crates/core-2",
+      "to": "cmp:crates/adapters-3",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-2/Cargo.toml",
+          "matched": "dependency adapters-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-2->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/core-2",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-2/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-3->cmp:crates/adapters-3#dependsOn",
+      "from": "cmp:crates/core-3",
+      "to": "cmp:crates/adapters-3",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-3/Cargo.toml",
+          "matched": "dependency adapters-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-3->cmp:crates/adapters-4#dependsOn",
+      "from": "cmp:crates/core-3",
+      "to": "cmp:crates/adapters-4",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-3/Cargo.toml",
+          "matched": "dependency adapters-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-3->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/core-3",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-3/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-4->cmp:crates/adapters-4#dependsOn",
+      "from": "cmp:crates/core-4",
+      "to": "cmp:crates/adapters-4",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-4/Cargo.toml",
+          "matched": "dependency adapters-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-4->cmp:crates/adapters-5#dependsOn",
+      "from": "cmp:crates/core-4",
+      "to": "cmp:crates/adapters-5",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-4/Cargo.toml",
+          "matched": "dependency adapters-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-4->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/core-4",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-4/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-5->cmp:crates/adapters-5#dependsOn",
+      "from": "cmp:crates/core-5",
+      "to": "cmp:crates/adapters-5",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-5/Cargo.toml",
+          "matched": "dependency adapters-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-5->cmp:crates/adapters-6#dependsOn",
+      "from": "cmp:crates/core-5",
+      "to": "cmp:crates/adapters-6",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-5/Cargo.toml",
+          "matched": "dependency adapters-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-5->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/core-5",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-5/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-6->cmp:crates/adapters-6#dependsOn",
+      "from": "cmp:crates/core-6",
+      "to": "cmp:crates/adapters-6",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-6/Cargo.toml",
+          "matched": "dependency adapters-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-6->cmp:crates/adapters-7#dependsOn",
+      "from": "cmp:crates/core-6",
+      "to": "cmp:crates/adapters-7",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-6/Cargo.toml",
+          "matched": "dependency adapters-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-6->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/core-6",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-6/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-7->cmp:crates/adapters-7#dependsOn",
+      "from": "cmp:crates/core-7",
+      "to": "cmp:crates/adapters-7",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-7/Cargo.toml",
+          "matched": "dependency adapters-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-7->cmp:crates/adapters-8#dependsOn",
+      "from": "cmp:crates/core-7",
+      "to": "cmp:crates/adapters-8",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-7/Cargo.toml",
+          "matched": "dependency adapters-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-7->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/core-7",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-7/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-8->cmp:crates/adapters-8#dependsOn",
+      "from": "cmp:crates/core-8",
+      "to": "cmp:crates/adapters-8",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-8/Cargo.toml",
+          "matched": "dependency adapters-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-8->cmp:crates/adapters-1#dependsOn",
+      "from": "cmp:crates/core-8",
+      "to": "cmp:crates/adapters-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-8/Cargo.toml",
+          "matched": "dependency adapters-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-8->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/core-8",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/core-8/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/ui-1->cmp:crates/application-1#dependsOn",
+      "from": "cmp:crates/ui-1",
+      "to": "cmp:crates/application-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/ui-1/Cargo.toml",
+          "matched": "dependency application-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/core-2->cmp:crates/core-3#dependsOn#dev",
+      "from": "cmp:crates/core-2",
+      "to": "cmp:crates/core-3",
+      "kind": "dependsOn",
+      "label": "dev",
+      "evidence": [
+        {
+          "path": "crates/core-2/Cargo.toml",
+          "matched": "dependency core-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/tool-1->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/tool-1",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/tool-1/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/tool-2->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/tool-2",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/tool-2/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/tool-3->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/tool-3",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/tool-3/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/tool-4->cmp:crates/core-1#dependsOn",
+      "from": "cmp:crates/tool-4",
+      "to": "cmp:crates/core-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/tool-4/Cargo.toml",
+          "matched": "dependency core-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/app->cmp:crates/ui-1#dependsOn",
+      "from": "cmp:crates/app",
+      "to": "cmp:crates/ui-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "dependency ui-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/app->cmp:crates/ui-2#dependsOn",
+      "from": "cmp:crates/app",
+      "to": "cmp:crates/ui-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "dependency ui-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/app->cmp:crates/ui-3#dependsOn",
+      "from": "cmp:crates/app",
+      "to": "cmp:crates/ui-3",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "dependency ui-3",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/app->cmp:crates/ui-4#dependsOn",
+      "from": "cmp:crates/app",
+      "to": "cmp:crates/ui-4",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "dependency ui-4",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/app->cmp:crates/ui-5#dependsOn",
+      "from": "cmp:crates/app",
+      "to": "cmp:crates/ui-5",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "dependency ui-5",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/app->cmp:crates/ui-6#dependsOn",
+      "from": "cmp:crates/app",
+      "to": "cmp:crates/ui-6",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "dependency ui-6",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/app->cmp:crates/ui-7#dependsOn",
+      "from": "cmp:crates/app",
+      "to": "cmp:crates/ui-7",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "dependency ui-7",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/app->cmp:crates/ui-8#dependsOn",
+      "from": "cmp:crates/app",
+      "to": "cmp:crates/ui-8",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "dependency ui-8",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/cli->cmp:crates/api-1#dependsOn",
+      "from": "cmp:crates/cli",
+      "to": "cmp:crates/api-1",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/cli/Cargo.toml",
+          "matched": "dependency api-1",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/cli->cmp:crates/api-2#dependsOn",
+      "from": "cmp:crates/cli",
+      "to": "cmp:crates/api-2",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/cli/Cargo.toml",
+          "matched": "dependency api-2",
+          "detector": "fixture",
+          "confidence": "exact",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          }
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "environments": [],
+  "pipelines": [],
+  "flows": [],
+  "config": [],
+  "notes": [],
+  "coverage": {
+    "detectors": [
+      "fixture"
+    ],
+    "filesListed": 0,
+    "filesRead": 0,
+    "bytesRead": 0,
+    "cuts": [],
+    "notFound": []
+  }
+}
