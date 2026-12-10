@@ -3001,6 +3001,7 @@ dependencies = [
  "gitaverse-test-support",
  "proptest",
  "regex",
+ "roxmltree 0.21.2",
  "serde_json",
  "toml 1.1.8+spec-1.1.0",
  "yaml-rust2",

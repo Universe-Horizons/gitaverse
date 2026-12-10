@@ -19,6 +19,7 @@ toml.workspace = true
 yaml-rust2.workspace = true
 serde_json.workspace = true
 regex.workspace = true
+roxmltree.workspace = true
 
 [dev-dependencies]
 gitaverse-test-support.workspace = true

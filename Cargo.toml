@@ -189,6 +189,10 @@ toml = { version = "1.1.8", default-features = false, features = ["std", "parse"
 # Compose files, GitHub Actions workflows and pnpm workspaces: the event parser gives a line for
 # every node. No default features (no `encoding`, which pulls encoding_rs).
 yaml-rust2 = { version = "0.13.2", default-features = false }
+# pom.xml, *.csproj, *.fsproj and the other XML manifests of the JVM and .NET detectors. Licence:
+# MIT OR Apache-2.0. Already in the lock file through resvg (usvg); the default features give
+# `positions`, which the evidence's lines need.
+roxmltree = "0.21.2"
 
 # Runtime-agnostic async (smol family; no tokio in the core, see ADR-0004).
 futures-lite = "2.6.1"
