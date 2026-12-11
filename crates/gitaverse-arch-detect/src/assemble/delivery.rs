@@ -26,13 +26,18 @@ pub(crate) fn hosting(b: &mut Builder, facts: &Facts) {
             placed = b.places.containers_of(&h.evidence.path);
         }
         if placed.is_empty() {
+            // The environment, when the fact names one: one file may deploy a folder to
+            // several (a Terraform module that each environment calls).
+            let to = match &h.environment {
+                Some(e) => format!("{} in {}", h.platform, super::env_name(e)),
+                None => h.platform.to_string(),
+            };
             b.notes.push(note(
                 NoteKind::Missing,
                 format!(
-                    "{} deploys {} to {}, where no deployable was found.",
+                    "{} deploys {} to {to}, where no deployable was found.",
                     h.evidence.path,
                     if h.root.is_empty() { "." } else { &h.root },
-                    h.platform
                 ),
                 vec![env.clone()],
                 vec![h.evidence.clone()],

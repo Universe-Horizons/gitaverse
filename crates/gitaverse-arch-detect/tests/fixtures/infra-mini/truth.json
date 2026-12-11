@@ -1,0 +1,106 @@
+{
+  "fixture": "infra-mini",
+  "system": "infra-mini",
+  "containers": [
+    {
+      "name": "api",
+      "kind": "service"
+    },
+    {
+      "name": "cleanup",
+      "kind": "service"
+    },
+    {
+      "name": "ReceiptsFunction",
+      "kind": "service",
+      "root": "sam/functions/receipts"
+    },
+    {
+      "name": "reports",
+      "kind": "other"
+    }
+  ],
+  "dataStores": [
+    {
+      "name": "postgresql",
+      "kind": "database",
+      "product": "postgresql",
+      "image": "bitnami/postgresql"
+    }
+  ],
+  "externals": [
+    {
+      "id": "aws-dynamodb",
+      "viaContainer": "ReceiptsFunction",
+      "managed": true
+    },
+    {
+      "id": "aws-s3",
+      "managed": true
+    },
+    {
+      "id": "aws-sqs",
+      "managed": true
+    },
+    {
+      "id": "mysql",
+      "managed": true
+    }
+  ],
+  "entities": [],
+  "environments": [
+    {
+      "name": "production",
+      "file": "k8s/overlays/production/kustomization.yaml",
+      "platform": "Kubernetes"
+    },
+    {
+      "name": "staging",
+      "file": "k8s/overlays/staging/kustomization.yaml",
+      "platform": "Kubernetes"
+    }
+  ],
+  "pipelines": [
+    {
+      "path": ".gitlab-ci.yml",
+      "jobs": [
+        "build-image",
+        "deploy-staging",
+        "deploy-production"
+      ],
+      "needs": {
+        "deploy-staging": [
+          "build-image"
+        ],
+        "deploy-production": [
+          "deploy-staging"
+        ]
+      },
+      "environments": {
+        "deploy-staging": "staging",
+        "deploy-production": "production"
+      }
+    }
+  ],
+  "configNames": [
+    "DATABASE_URL",
+    "QUEUE_URL",
+    "RECEIPTS_TABLE"
+  ],
+  "mustNot": {
+    "containers": [
+      "ctr:k8s#reports",
+      "{{ .Release.Name }}-reports",
+      "ctr:terraform#api",
+      "ReceiptsTable"
+    ],
+    "externals": [
+      "example-terraform-state (the Terraform state bucket)",
+      "docker (the image of a CI job)"
+    ],
+    "configValues": [
+      "placeholder-value"
+    ]
+  },
+  "notes": "Hand written. No program source but one function: Kubernetes workloads (a Deployment served by a Service and an Ingress, a CronJob) with staging and production overlays, a Helm chart whose Bitnami postgresql dependency is a database, Terraform for two environments (MySQL, a bucket, a queue, an ECS service), a SAM function with its table, and a GitLab pipeline whose production deploy is started by hand. What the infrastructure code declares is a managed external system."
+}

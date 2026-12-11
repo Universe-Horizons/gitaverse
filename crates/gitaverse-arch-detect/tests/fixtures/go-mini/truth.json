@@ -1,0 +1,52 @@
+{
+  "fixture": "go-mini",
+  "system": "github.com/example/go-mini",
+  "containers": [
+    {
+      "name": "server",
+      "kind": "service",
+      "root": "",
+      "technology": [
+        "gin"
+      ]
+    },
+    {
+      "name": "cli",
+      "kind": "cli",
+      "root": "",
+      "technology": [
+        "cobra"
+      ]
+    }
+  ],
+  "dataStores": [],
+  "externals": [
+    {
+      "id": "postgresql",
+      "viaContainer": "server"
+    }
+  ],
+  "entities": [],
+  "environments": [],
+  "pipelines": [],
+  "configNames": [
+    "DATABASE_URL",
+    "PORT"
+  ],
+  "mustNot": {
+    "containers": [
+      "app",
+      "store",
+      "internal/store"
+    ],
+    "externals": [
+      "gin (a framework)",
+      "cobra (a command-line library)",
+      "sonic (an indirect requirement)"
+    ],
+    "configValues": [
+      "placeholder-value"
+    ]
+  },
+  "notes": "Hand written. One module named by its path, two commands. The Dockerfile starts /server, so it describes the server and makes no container of its own."
+}

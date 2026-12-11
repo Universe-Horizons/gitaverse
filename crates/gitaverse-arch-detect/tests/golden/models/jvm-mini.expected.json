@@ -1,0 +1,586 @@
+{
+  "detectors": 2,
+  "system": {
+    "id": "sys:system",
+    "name": "jvm-mini",
+    "evidence": [
+      {
+        "path": "pom.xml",
+        "lines": {
+          "start": 10,
+          "lines": 1
+        },
+        "matched": "project \"com.example.shop:jvm-mini\"",
+        "detector": "jvm.project",
+        "confidence": "exact"
+      }
+    ]
+  },
+  "actors": [
+    {
+      "id": "act:user",
+      "name": "User",
+      "kind": "person",
+      "evidence": [],
+      "confidence": "guess",
+      "note": "A guess: a web app or an HTTP API suggests that people use it."
+    }
+  ],
+  "externals": [
+    {
+      "id": "ext:rabbitmq",
+      "name": "RabbitMQ",
+      "category": "queue",
+      "product": "rabbitmq",
+      "evidence": [
+        {
+          "path": "worker/pom.xml",
+          "lines": {
+            "start": 16,
+            "lines": 4
+          },
+          "matched": "dependency org.springframework.boot:spring-boot-starter-amqp",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "worker/src/main/java/com/example/shop/worker/WorkerApplication.java",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "import org.springframework.amqp.rabbit.annotation.RabbitListener",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ext:stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "product": "stripe",
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "STRIPE_SECRET_KEY",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "api/pom.xml",
+          "lines": {
+            "start": 20,
+            "lines": 4
+          },
+          "matched": "dependency com.stripe:stripe-java",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "import com.stripe.Stripe",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "import com.stripe.model.PaymentIntent",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "import com.stripe.param.PaymentIntentCreateParams",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 15,
+            "lines": 1
+          },
+          "matched": "System.getenv(\"STRIPE_SECRET_KEY\")",
+          "detector": "externals.env",
+          "confidence": "guess"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "containers": [
+    {
+      "id": "ctr:api#api",
+      "name": "api",
+      "kind": "api",
+      "root": "api",
+      "technology": [
+        "Java",
+        "Spring Boot"
+      ],
+      "ports": [],
+      "config": [
+        "STRIPE_SECRET_KEY"
+      ],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/health",
+          "evidence": {
+            "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+            "lines": {
+              "start": 18,
+              "lines": 1
+            },
+            "matched": "GET /health",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/orders/{id}/checkout",
+          "evidence": {
+            "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+            "lines": {
+              "start": 23,
+              "lines": 1
+            },
+            "matched": "POST /orders/{id}/checkout",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "api/pom.xml",
+          "lines": {
+            "start": 16,
+            "lines": 4
+          },
+          "matched": "dependency org.springframework.boot:spring-boot-starter-web",
+          "detector": "jvm.framework",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic",
+      "note": "Where this runs is not stated in this repository"
+    },
+    {
+      "id": "ctr:worker#worker",
+      "name": "worker",
+      "kind": "worker",
+      "root": "worker",
+      "technology": [
+        "Java",
+        "Spring AMQP"
+      ],
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "worker/pom.xml",
+          "lines": {
+            "start": 16,
+            "lines": 4
+          },
+          "matched": "dependency org.springframework.boot:spring-boot-starter-amqp",
+          "detector": "jvm.framework",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic",
+      "note": "Where this runs is not stated in this repository"
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp:api",
+      "name": "api",
+      "kind": "package",
+      "root": "api",
+      "containers": [
+        "ctr:api#api"
+      ],
+      "layer": "api/",
+      "technology": [
+        "Java",
+        "Spring Boot"
+      ],
+      "evidence": [
+        {
+          "path": "api/pom.xml",
+          "lines": {
+            "start": 9,
+            "lines": 1
+          },
+          "matched": "project \"com.example.shop:api\"",
+          "detector": "jvm.project",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:shared",
+      "name": "shared",
+      "kind": "package",
+      "root": "shared",
+      "containers": [
+        "ctr:api#api",
+        "ctr:worker#worker"
+      ],
+      "layer": "shared/",
+      "technology": [
+        "Java"
+      ],
+      "evidence": [
+        {
+          "path": "shared/pom.xml",
+          "lines": {
+            "start": 9,
+            "lines": 1
+          },
+          "matched": "project \"com.example.shop:shared\"",
+          "detector": "jvm.project",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:worker",
+      "name": "worker",
+      "kind": "package",
+      "root": "worker",
+      "containers": [
+        "ctr:worker#worker"
+      ],
+      "layer": "worker/",
+      "technology": [
+        "Java",
+        "Spring AMQP",
+        "Spring Boot"
+      ],
+      "evidence": [
+        {
+          "path": "worker/pom.xml",
+          "lines": {
+            "start": 9,
+            "lines": 1
+          },
+          "matched": "project \"com.example.shop:worker\"",
+          "detector": "jvm.project",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "layers": [
+    "api/",
+    "shared/",
+    "worker/"
+  ],
+  "entities": [],
+  "relations": [
+    {
+      "id": "rel:act:user->ctr:api#api#uses",
+      "from": "act:user",
+      "to": "ctr:api#api",
+      "kind": "uses",
+      "label": "HTTP",
+      "evidence": [
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 18,
+            "lines": 1
+          },
+          "matched": "GET /health",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 23,
+            "lines": 1
+          },
+          "matched": "POST /orders/{id}/checkout",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "rel:cmp:api->cmp:shared#dependsOn",
+      "from": "cmp:api",
+      "to": "cmp:shared",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "api/pom.xml",
+          "lines": {
+            "start": 11,
+            "lines": 5
+          },
+          "matched": "dependency com.example.shop:shared",
+          "detector": "jvm.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:worker->cmp:shared#dependsOn",
+      "from": "cmp:worker",
+      "to": "cmp:shared",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "worker/pom.xml",
+          "lines": {
+            "start": 11,
+            "lines": 5
+          },
+          "matched": "dependency com.example.shop:shared",
+          "detector": "jvm.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:api#api->ext:stripe#calls",
+      "from": "ctr:api#api",
+      "to": "ext:stripe",
+      "kind": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": [
+        {
+          "path": "api/pom.xml",
+          "lines": {
+            "start": 20,
+            "lines": 4
+          },
+          "matched": "dependency com.stripe:stripe-java",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "import com.stripe.Stripe",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "import com.stripe.model.PaymentIntent",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "import com.stripe.param.PaymentIntentCreateParams",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 15,
+            "lines": 1
+          },
+          "matched": "System.getenv(\"STRIPE_SECRET_KEY\")",
+          "detector": "externals.env",
+          "confidence": "guess"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:worker#worker->ext:rabbitmq#publishes",
+      "from": "ctr:worker#worker",
+      "to": "ext:rabbitmq",
+      "kind": "publishes",
+      "label": "AMQP",
+      "evidence": [
+        {
+          "path": "worker/pom.xml",
+          "lines": {
+            "start": 16,
+            "lines": 4
+          },
+          "matched": "dependency org.springframework.boot:spring-boot-starter-amqp",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "worker/src/main/java/com/example/shop/worker/WorkerApplication.java",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "import org.springframework.amqp.rabbit.annotation.RabbitListener",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "environments": [],
+  "pipelines": [],
+  "flows": [],
+  "config": [
+    {
+      "name": "SPRING_RABBITMQ_HOST",
+      "secret": false,
+      "usedBy": [],
+      "hints": [],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "SPRING_RABBITMQ_HOST",
+          "detector": "env.file",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "secret": true,
+      "usedBy": [
+        "ctr:api#api"
+      ],
+      "hints": [
+        "ext:stripe"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "STRIPE_SECRET_KEY",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "api/src/main/java/com/example/shop/api/CheckoutController.java",
+          "lines": {
+            "start": 15,
+            "lines": 1
+          },
+          "matched": "System.getenv(\"STRIPE_SECRET_KEY\")",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    }
+  ],
+  "notes": [],
+  "coverage": {
+    "detectors": [
+      "cargo",
+      "cloudformation",
+      "compose",
+      "diesel",
+      "django",
+      "dockerfile",
+      "dotnet",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
+      "hosting",
+      "jvm",
+      "kubernetes",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
+    ],
+    "filesListed": 10,
+    "filesRead": 9,
+    "bytesRead": 5289,
+    "cuts": [],
+    "notFound": [
+      "cargo",
+      "cloudformation",
+      "compose",
+      "diesel",
+      "django",
+      "dockerfile",
+      "dotnet",
+      "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
+      "hosting",
+      "kubernetes",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
+    ]
+  }
+}

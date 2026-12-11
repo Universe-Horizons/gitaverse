@@ -18,8 +18,53 @@ use crate::DiscoverOptions;
 /// The platform of what a base compose file runs.
 const COMPOSE_PLATFORM: &str = "Docker Compose";
 
+/// The deployment definition of compose files.
+const COMPOSE: &str = "compose";
+
+/// The platform of a deployment that a variant of another definition states (a kustomize
+/// overlay, a Helm values file): `None` for compose, whose variants name no platform.
+fn variant_platform(definition: &str) -> Option<&'static str> {
+    match definition {
+        "k8s" => Some("Kubernetes"),
+        "helm" => Some("Helm"),
+        _ => None,
+    }
+}
+
+/// The kind of a container that a workload of an orchestrator or a template is, when nothing
+/// else gives one: a `CloudFormation` function is a function; a Kubernetes workload with a
+/// schedule, or a `Job`, is a job, one that serves ports an API, and any other a worker; a
+/// workload of any other definition (a compose service, a Helm chart) is `Other`.
+fn workload_kind(s: &ServiceFact) -> ContainerKind {
+    match s.definition.as_ref() {
+        "cloudformation" => ContainerKind::Function,
+        "k8s" => {
+            let job = s.evidence.matched.split(' ').next() == Some("Job");
+            if s.schedule.is_some() || job {
+                ContainerKind::Job
+            } else if s.ports.is_empty() {
+                ContainerKind::Worker
+            } else {
+                ContainerKind::Api
+            }
+        }
+        _ => ContainerKind::Other,
+    }
+}
+
+/// The program an image's command starts: the file name of its first word (`/server` and
+/// `./bin/server --port 80` start `server`).
+fn program_of(command: &str) -> Option<&str> {
+    let first = command.split_whitespace().next()?;
+    let name = first.trim_matches(['"', '\'']).rsplit('/').next()?;
+    (!name.is_empty()).then_some(name)
+}
+
 /// The ports one source states for a container, for the conflict note.
 type PortSources = BTreeMap<ElementId, Vec<(Vec<u16>, Evidence)>>;
+
+/// The containers that compose services build from each Dockerfile, by its path.
+type Dockerfiles = BTreeMap<Arc<str>, BTreeSet<ElementId>>;
 
 /// A new container with only its name, kind, root and first evidence.
 fn container(
@@ -138,11 +183,20 @@ pub(crate) fn containers(b: &mut Builder, facts: &Facts) {
 
     // Base compose files, then their overlays.
     let mut by_service: BTreeMap<(&str, &str, &str), ElementId> = BTreeMap::new();
-    let mut dockerfiles: BTreeMap<Arc<str>, ElementId> = BTreeMap::new();
+    // The base services of the other definitions, by definition and name: a kustomize overlay
+    // lives in another folder than its base, and their containers are named without a folder.
+    let mut by_definition: BTreeMap<(&str, &str), BTreeSet<ElementId>> = BTreeMap::new();
+    let mut dockerfiles: Dockerfiles = BTreeMap::new();
     for s in facts.services.iter().filter(|s| s.variant.is_none()) {
         let id = service_container(b, s, &mut ports, &mut dockerfiles);
         by_service.insert((&s.definition, dir_of(&s.file), &s.name), id.clone());
-        if s.definition.as_ref() == "compose" {
+        if s.definition.as_ref() != COMPOSE {
+            by_definition
+                .entry((&s.definition, &s.name))
+                .or_default()
+                .insert(id.clone());
+        }
+        if s.definition.as_ref() == COMPOSE {
             let env = b.environment("local", s.evidence.clone());
             b.deploy(
                 &env,
@@ -172,7 +226,13 @@ pub(crate) fn containers(b: &mut Builder, facts: &Facts) {
         };
         let base = by_service
             .get(&(s.definition.as_ref(), dir_of(&s.file), s.name.as_ref()))
-            .cloned();
+            .cloned()
+            .or_else(
+                || match by_definition.get(&(s.definition.as_ref(), s.name.as_ref())) {
+                    Some(ids) if ids.len() == 1 => ids.first().cloned(),
+                    _ => None,
+                },
+            );
         let (id, confidence) = if let Some(id) = base {
             (id, Confidence::Exact)
         } else if s.build_context.is_none()
@@ -194,7 +254,7 @@ pub(crate) fn containers(b: &mut Builder, facts: &Facts) {
             &id,
             Deployment {
                 element: id.clone(),
-                platform: None,
+                platform: variant_platform(&s.definition).map(Arc::from),
                 region: None,
                 detail: s.image.clone(),
                 evidence: vec![s.evidence.clone()],
@@ -244,7 +304,7 @@ fn service_container(
     b: &mut Builder,
     s: &ServiceFact,
     ports: &mut PortSources,
-    dockerfiles: &mut BTreeMap<Arc<str>, ElementId>,
+    dockerfiles: &mut Dockerfiles,
 ) -> ElementId {
     let described = Described {
         ports: &s.ports,
@@ -260,7 +320,7 @@ fn service_container(
                 container(
                     &id,
                     &s.name,
-                    ContainerKind::Other,
+                    workload_kind(s),
                     Some(ctx),
                     s.evidence.clone(),
                 )
@@ -269,8 +329,19 @@ fn service_container(
             id
         });
         b.describe(&id, &described, ports);
-        if let Some(dockerfile) = &s.dockerfile {
-            dockerfiles.insert(Arc::clone(dockerfile), id.clone());
+        // Compose builds `<context>/Dockerfile` unless the service names another.
+        if s.definition.as_ref() == COMPOSE || s.dockerfile.is_some() {
+            let dockerfile = s.dockerfile.clone().unwrap_or_else(|| {
+                Arc::from(if ctx.is_empty() {
+                    "Dockerfile".to_owned()
+                } else {
+                    format!("{ctx}/Dockerfile")
+                })
+            });
+            dockerfiles
+                .entry(dockerfile)
+                .or_default()
+                .insert(id.clone());
         }
         return id;
     }
@@ -280,7 +351,7 @@ fn service_container(
         .as_ref()
         .and_then(|p| store_kind(p.category).map(|k| (k, p)));
     let c = b.containers.entry(id.clone()).or_insert_with(|| {
-        let kind = store.map_or(ContainerKind::Other, |(k, _)| k);
+        let kind = store.map_or_else(|| workload_kind(s), |(k, _)| k);
         container(&id, &s.name, kind, None, s.evidence.clone())
     });
     if c.image.is_none() {
@@ -317,13 +388,42 @@ fn registry(b: &mut Builder, image: &str, from: &ElementId, evidence: &Evidence)
 fn image_container(
     b: &mut Builder,
     img: &ImageFact,
-    dockerfiles: &BTreeMap<Arc<str>, ElementId>,
+    dockerfiles: &Dockerfiles,
     ports: &mut PortSources,
 ) {
+    let built: Vec<ElementId> = dockerfiles
+        .get(&img.dockerfile)
+        .map(|ids| ids.iter().cloned().collect())
+        .unwrap_or_default();
+    // An image that several services build gives each its evidence and configuration names;
+    // its ports and command are defaults those services may override, so they describe only
+    // the one container an image builds.
+    if built.len() > 1 {
+        for id in &built {
+            b.describe(
+                id,
+                &Described {
+                    ports: &[],
+                    command: None,
+                    config: &img.env_names,
+                    evidence: &img.evidence,
+                },
+                ports,
+            );
+        }
+        return;
+    }
     let name = last_segment(&img.root);
-    let id = dockerfiles.get(&img.dockerfile).cloned().or_else(|| {
+    let id = built.into_iter().next().or_else(|| {
         let candidates = b.places.containers_at(&img.root);
-        b.pick(&candidates, name)
+        b.pick(&candidates, name).or_else(|| {
+            // Several programs in the directory: the one the image's command starts.
+            let program = img.command.as_deref().and_then(program_of)?;
+            candidates
+                .iter()
+                .find(|id| b.containers.get(*id).is_some_and(|c| *c.name == *program))
+                .cloned()
+        })
     });
     let id = id.unwrap_or_else(|| {
         let name = if name.is_empty() { "app" } else { name };

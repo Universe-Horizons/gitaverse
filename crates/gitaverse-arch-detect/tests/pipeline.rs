@@ -1,7 +1,7 @@
-//! The pure pipeline end to end on the fixtures: budgets and their cuts, the element limit,
-//! test data, test code, build scripts, benches and examples left out, programs linked to what
-//! their packages use, the secret marker, and the same bytes for any order of the input
-//! (property).
+//! The pure pipeline end to end on the fixtures: budgets and their cuts (the shop's and the
+//! wave 5 fixtures'), the element limit, test data, test code, build scripts, benches and
+//! examples left out, programs linked to what their packages use, the secret marker, and the
+//! same bytes for any order of the input (property, the shop and the wave 5 fixtures).
 
 #![allow(
     clippy::unwrap_used,
@@ -24,7 +24,7 @@ use gitaverse_arch_model::{
 };
 use proptest::prelude::*;
 
-use support::{FIXTURES, fixture_dir, fixture_model, options_for, read_folder, walk};
+use support::{FIXTURES, NEW_FIXTURES, fixture_dir, fixture_model, options_for, read_folder, walk};
 
 /// The fixture `dir` discovered under `budget`, read as the example reads it.
 fn under_budget(dir: &str, budget: &Budget) -> (Vec<Cut>, ArchModel) {
@@ -96,6 +96,57 @@ fn each_low_budget_cuts_the_plan_and_the_rest_still_makes_a_valid_model() {
                 "the plan's cut reaches the coverage: {c:?}"
             );
         }
+    }
+}
+
+#[test]
+fn each_low_budget_cuts_the_new_fixtures_and_the_rest_still_makes_a_valid_model() {
+    let base = Budget::default();
+    let cases = [
+        (
+            "files read",
+            Budget {
+                max_files_read: 3,
+                ..base
+            },
+        ),
+        (
+            "bytes per file",
+            Budget {
+                max_source_bytes: 150,
+                max_manifest_bytes: 200,
+                ..base
+            },
+        ),
+        (
+            "bytes in all",
+            Budget {
+                max_total_bytes: 1_500,
+                ..base
+            },
+        ),
+    ];
+    for dir in NEW_FIXTURES {
+        for (limit, budget) in &cases {
+            let (cuts, model) = under_budget(dir, budget);
+            assert!(
+                cuts.iter().any(|c| &*c.limit == *limit),
+                "{dir} {limit}: {cuts:?}"
+            );
+            validate(&model).unwrap();
+            for c in &cuts {
+                assert!(model.coverage.cuts.contains(c), "{dir}: {c:?}");
+            }
+        }
+        // A quick read (no source files) cuts nothing here and still makes a valid model.
+        let (cuts, model) = under_budget(dir, &Budget::quick());
+        assert_eq!(cuts, [], "{dir}");
+        validate(&model).unwrap();
+        assert_eq!(
+            model.containers.len(),
+            fixture_model(dir).containers.len(),
+            "{dir}: the manifests and deployment files alone give every container"
+        );
     }
 }
 
@@ -372,6 +423,17 @@ fn a_program_is_linked_as_inferred_to_what_its_packages_use() {
 
 #[test]
 fn the_secret_marker_is_in_no_model_and_no_document() {
+    // Every new fixture holds the marker on disk, so the check below means something for it.
+    for dir in NEW_FIXTURES {
+        let root = fixture_dir(dir);
+        let (tree, _) = read_folder(&root);
+        assert!(
+            tree.iter()
+                .any(|t| std::fs::read_to_string(root.join(&*t.path))
+                    .is_ok_and(|text| text.contains("placeholder-value"))),
+            "{dir} holds the marker"
+        );
+    }
     for (name, dir) in FIXTURES {
         let m = fixture_model(dir);
         let json = serde_json::to_string(&m).unwrap();
@@ -406,5 +468,22 @@ proptest! {
         let files2: Vec<SourceFile> = shuffled(b, files.len()).into_iter().map(|i| files[i].clone()).collect();
         let got = serde_json::to_string(&discover(&tree2, &files2, &options).unwrap()).unwrap();
         prop_assert_eq!(got, expected);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(8))]
+    #[test]
+    fn any_order_of_a_new_fixture_gives_the_same_bytes(a in any::<u64>(), b in any::<u64>()) {
+        for dir in NEW_FIXTURES {
+            let root = fixture_dir(dir);
+            let (tree, files) = read_folder(&root);
+            let options = options_for(&root);
+            let expected = serde_json::to_string(&discover(&tree, &files, &options).unwrap()).unwrap();
+            let tree2: Vec<TreeEntry> = shuffled(a, tree.len()).into_iter().map(|i| tree[i].clone()).collect();
+            let files2: Vec<SourceFile> = shuffled(b, files.len()).into_iter().map(|i| files[i].clone()).collect();
+            let got = serde_json::to_string(&discover(&tree2, &files2, &options).unwrap()).unwrap();
+            prop_assert_eq!(got, expected, "{}", dir);
+        }
     }
 }

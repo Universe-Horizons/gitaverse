@@ -19,6 +19,30 @@ cargo-mini
 pnpm-mini
   A pnpm workspace with a Next web app, a Fastify API and a UI library.
 
+py-mini
+  A FastAPI service with SQLAlchemy models and a Celery worker in one Python package
+  (pyproject.toml and requirements.txt), a Dockerfile, a compose file with postgres and
+  redis, boto3 use of S3, and one SQL migration that creates the table of the model Order:
+  the model and its migration are one entity.
+
+go-mini
+  A Go module with two commands: cmd/server (gin, a Postgres driver) and cmd/cli (cobra),
+  and a Dockerfile that starts the server.
+
+jvm-mini
+  A Maven multi-module project: an API module with Spring Web and a Stripe client, a worker
+  module with Spring AMQP, and a shared library.
+
+dotnet-mini
+  A .NET solution with a web project (SendGrid), a worker project and a class library.
+
+infra-mini
+  Infrastructure and CI only: Kubernetes manifests with a kustomize base and staging and
+  production overlays (a deployment, a cron job, a service, an ingress), a Helm chart with
+  a Bitnami postgresql dependency, Terraform for two environments (a database, a bucket, a
+  queue, an ECS service), a SAM template (a function and a table) and a GitLab pipeline
+  whose production deploy is started by hand.
+
 truth.json
   Each fixture has one. It lists what a correct reading must find and what it must not
   report. These files are written by hand, not generated from the detectors.

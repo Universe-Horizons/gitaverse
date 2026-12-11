@@ -19,7 +19,7 @@ use std::fs;
 use std::sync::Arc;
 
 use gitaverse_arch_model::{
-    ArchModel, ContainerKind, ElementKind, RelationKind, Status, diff, validate,
+    ArchModel, ContainerKind, ElementKind, EntitySource, Gate, RelationKind, Status, diff, validate,
 };
 use gitaverse_test_support::golden::{assert_json_matches, read_json};
 use serde_json::Value;
@@ -78,6 +78,8 @@ fn kind_matches(word: &str, kind: ContainerKind) -> bool {
         "web" => kind == ContainerKind::WebApp,
         "cli" => kind == ContainerKind::Cli,
         "tool" => kind == ContainerKind::Tool,
+        "other" => kind == ContainerKind::Other,
+        "database" => kind == ContainerKind::Database,
         other => panic!("truth kind {other} is not known to this test"),
     }
 }
@@ -149,6 +151,14 @@ fn check_truth(fixture: &str, m: &ArchModel, truth: &Value) {
         let name = field(s, "name").unwrap();
         let found = container_named(m, name).unwrap_or_else(|| panic!("{}", ctx(name)));
         assert!(found.kind.is_data_store(), "{}", ctx(name));
+        if let Some(kind) = field(s, "kind") {
+            assert!(
+                kind_matches(kind, found.kind),
+                "{}: {:?}",
+                ctx(name),
+                found.kind
+            );
+        }
         assert_eq!(
             found.product.as_deref(),
             field(s, "product"),
@@ -192,6 +202,15 @@ fn check_truth(fixture: &str, m: &ArchModel, truth: &Value) {
     );
     for e in truth["externals"].as_array().unwrap() {
         let to = format!("ext:{}", field(e, "id").unwrap());
+        if e.get("managed").and_then(Value::as_bool) == Some(true) {
+            let ext = m.externals.iter().find(|x| x.id.as_str() == to);
+            assert!(
+                ext.and_then(|x| x.note.as_deref())
+                    .is_some_and(|n| n.contains("managed service")),
+                "{}",
+                ctx(&format!("{to} is managed"))
+            );
+        }
         if let Some(via) = field(e, "viaContainer") {
             let from = container_named(m, via).unwrap().id.to_string();
             assert!(
@@ -477,5 +496,163 @@ fn layers_are_the_top_directories_without_a_usable_layer_map() {
     for c in &m.components {
         let top = format!("{}/", c.root.split('/').next().unwrap());
         assert_eq!(c.layer.as_deref(), Some(top.as_str()), "{}", c.id);
+    }
+}
+
+// ------------------------------------------------------------------------------- wave 5
+
+#[test]
+fn in_py_mini_the_orm_model_and_its_migration_are_one_entity_with_both_pieces_of_evidence() {
+    let m = fixture_model("py-mini");
+    let orders: Vec<_> = m
+        .entities
+        .iter()
+        .filter(|e| e.name.eq_ignore_ascii_case("orders"))
+        .collect();
+    assert_eq!(orders.len(), 1, "{:?}", m.entities);
+    let orders = orders[0];
+    assert_eq!(orders.id.as_str(), "ent:.#orders");
+    assert_eq!(orders.source, EntitySource::SqlAlchemy);
+    let paths: BTreeSet<&str> = orders.evidence.iter().map(|e| &*e.path).collect();
+    assert_eq!(
+        paths,
+        BTreeSet::from(["app/models.py", "migrations/001_init.sql"])
+    );
+    // The fields are the model's: its reference to customers is kept.
+    let customer = orders
+        .fields
+        .iter()
+        .find(|f| &*f.name == "customer_id")
+        .unwrap();
+    assert_eq!(
+        customer.references.as_ref().map(|r| r.entity.as_str()),
+        Some("ent:.#customers")
+    );
+    // The table that stays SQL-only points at the joined entity.
+    let events = m
+        .entities
+        .iter()
+        .find(|e| &*e.name == "order_events")
+        .unwrap();
+    assert_eq!(events.source, EntitySource::Sql);
+    let order_id = events
+        .fields
+        .iter()
+        .find(|f| &*f.name == "order_id")
+        .unwrap();
+    assert_eq!(
+        order_id.references.as_ref().map(|r| r.entity.as_str()),
+        Some("ent:.#orders")
+    );
+    assert!(
+        m.relations
+            .iter()
+            .any(|r| r.kind == RelationKind::References
+                && r.from == events.id
+                && r.to == orders.id),
+        "order_events references orders"
+    );
+    assert!(
+        !m.entities
+            .iter()
+            .any(|e| e.id.as_str() == "ent:migrations#orders"),
+        "the migration makes no entity of its own"
+    );
+}
+
+#[test]
+fn in_infra_mini_workloads_run_in_the_environments_of_their_overlays() {
+    let m = fixture_model("infra-mini");
+    let kind = |id: &str| {
+        m.containers
+            .iter()
+            .find(|c| c.id.as_str() == id)
+            .unwrap()
+            .kind
+    };
+    assert_eq!(kind("ctr:k8s#api"), ContainerKind::Api);
+    assert_eq!(kind("ctr:k8s#cleanup"), ContainerKind::Job);
+    assert_eq!(
+        kind("ctr:sam/functions/receipts#ReceiptsFunction"),
+        ContainerKind::Function
+    );
+    assert_eq!(kind("ctr:helm#postgresql"), ContainerKind::Database);
+    for env in ["env:staging", "env:production"] {
+        let e = m
+            .environments
+            .iter()
+            .find(|e| e.id.as_str() == env)
+            .unwrap();
+        for element in ["ctr:k8s#api", "ctr:k8s#cleanup"] {
+            let d = e
+                .deployments
+                .iter()
+                .find(|d| d.element.as_str() == element)
+                .unwrap_or_else(|| panic!("{env} places {element}"));
+            assert_eq!(d.platform.as_deref(), Some("Kubernetes"), "{env} {element}");
+            assert_eq!(
+                d.confidence,
+                gitaverse_arch_model::Confidence::Exact,
+                "{env} {element}: the overlay names its base"
+            );
+        }
+    }
+    let staging = m
+        .environments
+        .iter()
+        .find(|e| e.id.as_str() == "env:staging")
+        .unwrap();
+    let api = staging
+        .deployments
+        .iter()
+        .find(|d| d.element.as_str() == "ctr:k8s#api")
+        .unwrap();
+    assert_eq!(
+        api.detail.as_deref(),
+        Some("registry.gitlab.com/example/infra-mini/api:staging")
+    );
+    let production = m
+        .environments
+        .iter()
+        .find(|e| e.id.as_str() == "env:production")
+        .unwrap();
+    let lambda = production
+        .deployments
+        .iter()
+        .find(|d| d.element.as_str() == "ctr:sam/functions/receipts#ReceiptsFunction")
+        .unwrap();
+    assert_eq!(lambda.platform.as_deref(), Some("AWS Lambda"));
+
+    let pipe = m
+        .pipelines
+        .iter()
+        .find(|p| &*p.path == ".gitlab-ci.yml")
+        .unwrap();
+    assert_eq!(pipe.system, gitaverse_arch_model::PipelineSystem::GitLabCi);
+    let gate = |name: &str| pipe.jobs.iter().find(|j| &*j.name == name).unwrap().gate;
+    assert_eq!(gate("deploy-production"), Some(Gate::ManualTrigger));
+    assert_eq!(gate("deploy-staging"), Some(Gate::EnvironmentApproval));
+    assert!(
+        m.flows
+            .iter()
+            .any(|f| f.id.as_str() == "flow:deploy/.gitlab-ci.yml"),
+        "the deploy flow of the GitLab pipeline"
+    );
+
+    // The notes of the Helm and Terraform detectors and of the assembly.
+    let notes: Vec<&str> = m.notes.iter().map(|n| &*n.text).collect();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("Helm renders it from the values")),
+        "{notes:?}"
+    );
+    for env in ["staging", "production"] {
+        assert!(
+            notes.contains(&format!(
+                "terraform/modules/app/main.tf deploys terraform/modules/app to AWS ECS in {env}, where no deployable was found."
+            ).as_str()),
+            "{notes:?}"
+        );
     }
 }

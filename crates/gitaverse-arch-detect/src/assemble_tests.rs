@@ -11,7 +11,7 @@ use gitaverse_arch_model::{
 };
 use gitaverse_change_map::LayerMap;
 
-use super::{NOTE_ONLY_CONFIG, NOTE_WHERE_IT_RUNS, assemble};
+use super::{NOTE_MANAGED, NOTE_ONLY_CONFIG, NOTE_WHERE_IT_RUNS, assemble};
 use crate::DiscoverOptions;
 
 fn ev(path: &str, line: u32) -> Evidence {
@@ -975,4 +975,589 @@ fn lifted_relations_never_run_from_an_element_to_itself_and_ignore_the_order_of_
         p.deps.reverse();
     }
     assert_eq!(build(facts), one);
+}
+
+// ------------------------------------------------------------------------------- wave 5
+
+/// An entity fact with one key field.
+fn entity(root: &str, source: EntitySource, name: &str, path: &str) -> EntityFact {
+    EntityFact {
+        schema_root: Arc::from(root),
+        source,
+        name: Arc::from(name),
+        provider: None,
+        fields: vec![FieldFact {
+            name: Arc::from(if source == EntitySource::Sql {
+                "id"
+            } else {
+                "key"
+            }),
+            ty: Arc::from("INTEGER"),
+            primary: true,
+            unique: true,
+            nullable: false,
+            references: None,
+            evidence: ev(path, 2),
+        }],
+        evidence: ev(path, 1),
+    }
+}
+
+fn entity_ids(m: &ArchModel) -> Vec<String> {
+    ids(&m.entities, |e| &e.id)
+}
+
+#[test]
+fn an_orm_entity_and_the_migration_of_its_package_are_one_entity() {
+    let m = build(Facts {
+        packages: vec![package("services/api", "api")],
+        entities: vec![
+            entity(
+                "services/api",
+                EntitySource::SqlAlchemy,
+                "orders",
+                "services/api/app/models.py",
+            ),
+            entity(
+                "services/api/migrations",
+                EntitySource::Sql,
+                "ORDERS",
+                "services/api/migrations/001_init.sql",
+            ),
+        ],
+        ..Facts::default()
+    });
+    assert_eq!(entity_ids(&m), ["ent:services/api#orders"]);
+    let e = &m.entities[0];
+    assert_eq!(&*e.name, "orders", "the ORM fact's name");
+    assert_eq!(e.source, EntitySource::SqlAlchemy);
+    assert_eq!(
+        e.fields.iter().map(|f| &*f.name).collect::<Vec<_>>(),
+        ["key"],
+        "the ORM fact's fields"
+    );
+    let paths: Vec<&str> = e.evidence.iter().map(|x| &*x.path).collect();
+    assert_eq!(
+        paths,
+        [
+            "services/api/app/models.py",
+            "services/api/migrations/001_init.sql"
+        ]
+    );
+}
+
+#[test]
+fn a_migrations_folder_at_the_root_joins_the_orm_entity_of_a_package() {
+    let order_events = EntityFact {
+        fields: vec![FieldFact {
+            name: Arc::from("order_id"),
+            ty: Arc::from("INTEGER"),
+            primary: false,
+            unique: false,
+            nullable: false,
+            references: Some((Arc::from("orders"), Arc::from("id"))),
+            evidence: ev("migrations/001_init.sql", 9),
+        }],
+        ..entity(
+            "migrations",
+            EntitySource::Sql,
+            "order_events",
+            "migrations/001_init.sql",
+        )
+    };
+    let m = build(Facts {
+        packages: vec![package("services/api", "api")],
+        entities: vec![
+            entity(
+                "services/api",
+                EntitySource::Django,
+                "orders",
+                "services/api/shop/models.py",
+            ),
+            entity(
+                "migrations",
+                EntitySource::Sql,
+                "orders",
+                "migrations/001_init.sql",
+            ),
+            order_events,
+        ],
+        ..Facts::default()
+    });
+    assert_eq!(
+        entity_ids(&m),
+        ["ent:migrations#order_events", "ent:services/api#orders"]
+    );
+    // The table that stays SQL-only follows the migration to the joined entity.
+    let events = &m.entities[0];
+    assert_eq!(
+        events.fields[0]
+            .references
+            .as_ref()
+            .map(|r| r.entity.as_str()),
+        Some("ent:services/api#orders")
+    );
+    assert_eq!(
+        ids(&m.relations, |r| &r.id),
+        ["rel:ent:migrations#order_events->ent:services/api#orders#references#order_id"]
+    );
+    assert_eq!(m.entities[1].evidence.len(), 2);
+}
+
+#[test]
+fn a_migration_of_another_package_joins_nothing() {
+    let m = build(Facts {
+        packages: vec![
+            package("services/api", "api"),
+            package("services/billing", "billing"),
+        ],
+        entities: vec![
+            entity(
+                "services/api",
+                EntitySource::TypeOrm,
+                "orders",
+                "services/api/src/order.entity.ts",
+            ),
+            entity(
+                "services/billing/migrations",
+                EntitySource::Sql,
+                "orders",
+                "services/billing/migrations/001.sql",
+            ),
+        ],
+        ..Facts::default()
+    });
+    assert_eq!(
+        entity_ids(&m),
+        [
+            "ent:services/api#orders",
+            "ent:services/billing/migrations#orders"
+        ]
+    );
+}
+
+#[test]
+fn a_migration_that_two_orm_entities_could_own_joins_neither() {
+    let m = build(Facts {
+        packages: vec![package("services/a", "a"), package("services/b", "b")],
+        entities: vec![
+            entity(
+                "services/a",
+                EntitySource::SqlAlchemy,
+                "orders",
+                "services/a/models.py",
+            ),
+            entity(
+                "services/b",
+                EntitySource::SqlAlchemy,
+                "Orders",
+                "services/b/models.py",
+            ),
+            entity(
+                "migrations",
+                EntitySource::Sql,
+                "orders",
+                "migrations/001.sql",
+            ),
+        ],
+        ..Facts::default()
+    });
+    assert_eq!(
+        entity_ids(&m),
+        [
+            "ent:migrations#orders",
+            "ent:services/a#orders",
+            "ent:services/b#orders"
+        ]
+    );
+    assert!(m.entities.iter().all(|e| e.evidence.len() == 1));
+}
+
+/// A use that infrastructure code declares, as W5-T8's detectors write it.
+fn declared(product: &str, name: &str, category: ExternalCategory, path: &str) -> UseFact {
+    let mut evidence = ev(path, 4);
+    evidence.confidence = Confidence::Heuristic;
+    UseFact {
+        product: Some(Arc::from(product)),
+        host: None,
+        name: Arc::from(name),
+        category,
+        via: UseVia::Infrastructure,
+        relation: RelationKind::ReadsWrites,
+        label: Arc::from("SQL"),
+        evidence,
+    }
+}
+
+#[test]
+fn an_infrastructure_use_makes_an_external_system_that_says_it_is_managed() {
+    let m = build(Facts {
+        deployables: vec![deployable("services/api", "api", ContainerKind::Api)],
+        uses: vec![
+            declared(
+                "postgresql",
+                "PostgreSQL",
+                ExternalCategory::Database,
+                "infra/main.tf",
+            ),
+            use_of(
+                "stripe",
+                "services/api/src/pay.ts",
+                UseVia::Import,
+                ExternalCategory::Payments,
+            ),
+        ],
+        ..Facts::default()
+    });
+    let pg = m
+        .externals
+        .iter()
+        .find(|e| e.id.as_str() == "ext:postgresql")
+        .unwrap();
+    assert_eq!(&*pg.name, "PostgreSQL");
+    assert_eq!(pg.category, ExternalCategory::Database);
+    assert_eq!(pg.note.as_deref(), Some(NOTE_MANAGED));
+    assert_eq!(pg.confidence, Confidence::Heuristic);
+    let stripe = m.externals.iter().find(|e| &*e.name == "stripe").unwrap();
+    assert_eq!(stripe.note, None, "what code calls is not declared");
+    // No part owns the Terraform file: a note says so.
+    assert!(
+        m.notes
+            .iter()
+            .any(|n| n.text.contains("Which part uses PostgreSQL is not clear")),
+        "{:?}",
+        m.notes
+    );
+}
+
+#[test]
+fn an_infrastructure_use_of_a_product_the_repository_runs_joins_its_container() {
+    let m = build(Facts {
+        deployables: vec![deployable("services/api", "api", ContainerKind::Api)],
+        services: vec![running("docker-compose.yml", "db", "postgres:16")],
+        uses: vec![declared(
+            "postgresql",
+            "PostgreSQL",
+            ExternalCategory::Database,
+            "services/api/infra/db.tf",
+        )],
+        ..Facts::default()
+    });
+    assert_eq!(m.externals, []);
+    assert_eq!(
+        ids(&m.relations, |r| &r.id),
+        ["rel:ctr:services/api#api->ctr:compose#db#readsWrites"]
+    );
+    let db = m.containers.iter().find(|c| &*c.name == "db").unwrap();
+    assert_eq!(db.note, None);
+}
+
+/// A Kubernetes workload as the detector writes it.
+fn workload(file: &str, kind: &str, name: &str, image: &str) -> ServiceFact {
+    let mut s = running(file, name, image);
+    s.definition = Arc::from("k8s");
+    s.evidence.matched = Arc::from(format!("{kind} {name}"));
+    s
+}
+
+#[test]
+fn kubernetes_workloads_are_containers_of_their_kind_in_the_environments_of_their_overlays() {
+    let api = ServiceFact {
+        ports: vec![8080],
+        ..workload(
+            "k8s/base/deployment.yaml",
+            "Deployment",
+            "api",
+            "example/api:1",
+        )
+    };
+    let cleanup = ServiceFact {
+        schedule: Some(Arc::from("0 3 * * *")),
+        ..workload(
+            "k8s/base/cronjob.yaml",
+            "CronJob",
+            "cleanup",
+            "example/cleanup:1",
+        )
+    };
+    let migrate = workload("k8s/base/job.yaml", "Job", "migrate", "example/api:1");
+    let agent = workload(
+        "k8s/base/daemonset.yaml",
+        "DaemonSet",
+        "agent",
+        "example/agent:1",
+    );
+    let mut staging = variant(
+        workload(
+            "k8s/overlays/staging/kustomization.yaml",
+            "Deployment",
+            "api",
+            "example/api:staging",
+        ),
+        "staging",
+    );
+    staging.ports = vec![8080];
+    let m = build(Facts {
+        services: vec![api, cleanup, migrate, agent, staging],
+        ..Facts::default()
+    });
+    let kind = |id: &str| {
+        m.containers
+            .iter()
+            .find(|c| c.id.as_str() == id)
+            .unwrap()
+            .kind
+    };
+    assert_eq!(kind("ctr:k8s#api"), ContainerKind::Api);
+    assert_eq!(kind("ctr:k8s#cleanup"), ContainerKind::Job);
+    assert_eq!(kind("ctr:k8s#migrate"), ContainerKind::Job);
+    assert_eq!(kind("ctr:k8s#agent"), ContainerKind::Worker);
+    assert_eq!(m.containers.len(), 4, "the overlay makes no container");
+    let env = m
+        .environments
+        .iter()
+        .find(|e| e.id.as_str() == "env:staging")
+        .unwrap();
+    let d = &env.deployments[0];
+    assert_eq!(d.element.as_str(), "ctr:k8s#api");
+    assert_eq!(d.platform.as_deref(), Some("Kubernetes"));
+    assert_eq!(d.detail.as_deref(), Some("example/api:staging"));
+    assert_eq!(
+        d.confidence,
+        Confidence::Exact,
+        "the overlay names its base"
+    );
+}
+
+#[test]
+fn a_cloudformation_function_is_a_function_on_aws_lambda() {
+    let function = ServiceFact {
+        definition: Arc::from("cloudformation"),
+        ..building("sam/template.yaml", "ReceiptsFunction", "sam/receipts")
+    };
+    let m = build(Facts {
+        services: vec![function],
+        hosting: vec![HostingFact {
+            platform: Arc::from("AWS Lambda"),
+            region: None,
+            root: Arc::from("sam/receipts"),
+            environment: None,
+            evidence: ev("sam/template.yaml", 2),
+        }],
+        ..Facts::default()
+    });
+    assert_eq!(container_ids(&m), ["ctr:sam/receipts#ReceiptsFunction"]);
+    assert_eq!(m.containers[0].kind, ContainerKind::Function);
+    let prod = &m.environments[0];
+    assert_eq!(prod.id.as_str(), "env:production");
+    assert_eq!(prod.deployments[0].platform.as_deref(), Some("AWS Lambda"));
+}
+
+#[test]
+fn a_dockerfile_that_compose_builds_by_default_describes_the_programs_it_builds() {
+    // Two programs of one package at the root, both built by compose from the root Dockerfile.
+    let mut img = image("", &[8000]);
+    img.dockerfile = Arc::from("Dockerfile");
+    img.evidence = ev("Dockerfile", 1);
+    let m = build(Facts {
+        deployables: vec![
+            deployable("", "web", ContainerKind::Api),
+            deployable("", "worker", ContainerKind::Worker),
+        ],
+        services: vec![
+            ServiceFact {
+                ports: vec![8000],
+                ..building("docker-compose.yml", "web", "")
+            },
+            building("docker-compose.yml", "worker", ""),
+        ],
+        images: vec![img],
+        ..Facts::default()
+    });
+    assert_eq!(container_ids(&m), ["ctr:.#web", "ctr:.#worker"]);
+    for c in &m.containers {
+        assert!(
+            c.evidence.iter().any(|e| &*e.path == "Dockerfile"),
+            "{}: the Dockerfile is evidence",
+            c.name
+        );
+    }
+    let worker = m.containers.iter().find(|c| &*c.name == "worker").unwrap();
+    assert_eq!(
+        worker.ports,
+        [] as [u16; 0],
+        "an image built twice gives no ports"
+    );
+}
+
+#[test]
+fn a_dockerfile_beside_several_programs_describes_the_one_its_command_starts() {
+    let mut img = image("", &[8080]);
+    img.dockerfile = Arc::from("Dockerfile");
+    img.evidence = ev("Dockerfile", 1);
+    img.command = Some(Arc::from("/server"));
+    let m = build(Facts {
+        deployables: vec![
+            deployable("", "server", ContainerKind::Api),
+            deployable("", "cli", ContainerKind::Cli),
+        ],
+        images: vec![img],
+        ..Facts::default()
+    });
+    assert_eq!(container_ids(&m), ["ctr:.#cli", "ctr:.#server"]);
+    let server = m.containers.iter().find(|c| &*c.name == "server").unwrap();
+    assert_eq!(server.ports, [8080]);
+    assert!(server.evidence.iter().any(|e| &*e.path == "Dockerfile"));
+}
+
+#[test]
+fn a_hosting_file_without_a_deployable_names_its_environment_in_the_note() {
+    let hosted = |env: &str| HostingFact {
+        platform: Arc::from("AWS ECS"),
+        region: None,
+        root: Arc::from("infra/modules/app"),
+        environment: Some(Arc::from(env)),
+        evidence: ev("infra/modules/app/main.tf", 20),
+    };
+    let m = build(Facts {
+        hosting: vec![hosted("staging"), hosted("prod")],
+        ..Facts::default()
+    });
+    let texts: Vec<&str> = m.notes.iter().map(|n| &*n.text).collect();
+    assert_eq!(
+        texts,
+        [
+            "infra/modules/app/main.tf deploys infra/modules/app to AWS ECS in production, where no deployable was found.",
+            "infra/modules/app/main.tf deploys infra/modules/app to AWS ECS in staging, where no deployable was found.",
+        ]
+    );
+}
+
+/// The contract with the infrastructure detectors (W5-T8): every resource type they map gives a
+/// use whose product the catalogue holds, under the catalogue's own name and category.
+#[test]
+fn every_infrastructure_use_names_a_product_of_the_catalogue() {
+    use gitaverse_arch_model::{FileRole, SourceFile, TreeEntry};
+
+    let terraform = r#"
+provider "aws" {
+  region = "eu-west-1"
+}
+resource "aws_db_instance" "pg" { engine = "postgres" }
+resource "aws_db_instance" "maria" { engine = "mariadb" }
+resource "aws_rds_cluster" "aurora" { engine = "aurora-mysql" }
+resource "aws_elasticache_cluster" "cache" { engine = "memcached" }
+resource "aws_elasticache_replication_group" "sessions" { engine = "redis" }
+resource "aws_sqs_queue" "jobs" { name = "jobs" }
+resource "aws_sns_topic" "events" { name = "events" }
+resource "aws_s3_bucket" "uploads" { bucket = "uploads" }
+resource "aws_dynamodb_table" "carts" { name = "carts" }
+resource "google_sql_database_instance" "main" { database_version = "POSTGRES_16" }
+resource "google_storage_bucket" "assets" { name = "assets" }
+resource "google_redis_instance" "cache" { name = "cache" }
+resource "azurerm_postgresql_server" "a" { name = "a" }
+resource "azurerm_postgresql_flexible_server" "b" { name = "b" }
+resource "azurerm_mysql_flexible_server" "c" { name = "c" }
+resource "azurerm_mariadb_server" "d" { name = "d" }
+resource "azurerm_redis_cache" "e" { name = "e" }
+resource "azurerm_storage_account" "f" { name = "f" }
+"#;
+    let template = r"AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Db:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: postgres
+  Cluster:
+    Type: AWS::RDS::DBCluster
+    Properties:
+      Engine: aurora-mysql
+  Cache:
+    Type: AWS::ElastiCache::CacheCluster
+    Properties:
+      Engine: memcached
+  Sessions:
+    Type: AWS::ElastiCache::ReplicationGroup
+    Properties:
+      Engine: redis
+  Carts:
+    Type: AWS::DynamoDB::Table
+  Simple:
+    Type: AWS::Serverless::SimpleTable
+  Uploads:
+    Type: AWS::S3::Bucket
+  Jobs:
+    Type: AWS::SQS::Queue
+  Events:
+    Type: AWS::SNS::Topic
+";
+    let files = [("infra/main.tf", terraform), ("template.yaml", template)];
+    let tree: Vec<TreeEntry> = files
+        .iter()
+        .map(|(path, text)| TreeEntry {
+            path: Arc::from(*path),
+            size: u64::try_from(text.len()).ok(),
+        })
+        .collect();
+    let sources: Vec<SourceFile> = files
+        .iter()
+        .map(|(path, text)| SourceFile {
+            path: Arc::from(*path),
+            role: gitaverse_arch_manifests::wanted(path, None)
+                .map_or(FileRole::Deployment, |w| w.role),
+            text: Arc::from(*text),
+        })
+        .collect();
+    let facts = gitaverse_arch_manifests::detect(&tree, &sources);
+    let declared: Vec<&UseFact> = facts
+        .uses
+        .iter()
+        .filter(|u| u.via == UseVia::Infrastructure)
+        .collect();
+    let per_file = |path: &str| {
+        declared
+            .iter()
+            .filter(|u| &*u.evidence.path == path)
+            .count()
+    };
+    assert_eq!(
+        per_file("infra/main.tf"),
+        18,
+        "every Terraform resource type"
+    );
+    assert_eq!(
+        per_file("template.yaml"),
+        9,
+        "every CloudFormation resource type"
+    );
+    let mut products = std::collections::BTreeSet::new();
+    for u in &declared {
+        let id = u
+            .product
+            .as_deref()
+            .expect("an infrastructure use names its product");
+        let p = gitaverse_arch_code::product_by_id(id)
+            .unwrap_or_else(|| panic!("the catalogue holds {id}"));
+        assert_eq!(*p.name, *u.name, "{id}: the catalogue's name");
+        assert_eq!(p.category, u.category, "{id}: the catalogue's category");
+        assert_eq!(u.host, None, "{id}");
+        products.insert(id);
+    }
+    assert_eq!(
+        products.into_iter().collect::<Vec<_>>(),
+        [
+            "aws-dynamodb",
+            "aws-s3",
+            "aws-sns",
+            "aws-sqs",
+            "azure-blob-storage",
+            "google-cloud-storage",
+            "mariadb",
+            "memcached",
+            "mysql",
+            "postgresql",
+            "redis",
+        ]
+    );
 }

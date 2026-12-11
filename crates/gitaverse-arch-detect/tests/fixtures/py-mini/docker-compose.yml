@@ -1,0 +1,29 @@
+services:
+  web:
+    build: .
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: placeholder-value
+      REDIS_URL: placeholder-value
+      RECEIPTS_BUCKET: placeholder-value
+    depends_on:
+      - db
+      - redis
+  worker:
+    build: .
+    command: celery -A app.worker worker --loglevel=info
+    environment:
+      DATABASE_URL: placeholder-value
+      REDIS_URL: placeholder-value
+      RECEIPTS_BUCKET: placeholder-value
+    depends_on:
+      - db
+      - redis
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: placeholder-value
+  redis:
+    image: redis:7

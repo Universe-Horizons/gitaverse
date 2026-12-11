@@ -113,7 +113,7 @@ No CI/CD workflows were found in this repository.
 
 ### What was read
 
-- Looked for and not found: compose files, Dockerfiles, HTTP routes and queue consumers, configuration names, external systems, GitHub Actions workflows, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), npm manifests, Prisma schemas, a Procfile, SQL migrations.
+- Looked for and not found: cloudformation, compose files, diesel, django, Dockerfiles, dotnet, HTTP routes and queue consumers, configuration names, external systems, GitHub Actions workflows, gitlab-ci, go, helm, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), jvm, kubernetes, npm manifests, Prisma schemas, a Procfile, pulumi, python, sea-orm, SQL migrations, sqlalchemy, terraform, typeorm.
 - 1 test program is not a deployable: mini-tools
 - Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 

@@ -22,12 +22,26 @@ use gitaverse_arch_detect::{DiscoverOptions, discover};
 use gitaverse_arch_model::{ArchModel, SourceFile, TreeEntry};
 
 /// The fixtures: the golden name and the directory under `tests/fixtures`.
-pub const FIXTURES: [(&str, &str); 5] = [
+pub const FIXTURES: [(&str, &str); 10] = [
     ("polyglot-v1", "polyglot/v1"),
     ("polyglot-v2", "polyglot/v2"),
     ("polyglot-v3", "polyglot/v3"),
     ("cargo-mini", "cargo-mini"),
     ("pnpm-mini", "pnpm-mini"),
+    ("py-mini", "py-mini"),
+    ("go-mini", "go-mini"),
+    ("jvm-mini", "jvm-mini"),
+    ("dotnet-mini", "dotnet-mini"),
+    ("infra-mini", "infra-mini"),
+];
+
+/// The fixtures of the wave 5 detectors: one per ecosystem, and one of infrastructure and CI.
+pub const NEW_FIXTURES: [&str; 5] = [
+    "py-mini",
+    "go-mini",
+    "jvm-mini",
+    "dotnet-mini",
+    "infra-mini",
 ];
 
 /// `tests/fixtures/<dir>`.

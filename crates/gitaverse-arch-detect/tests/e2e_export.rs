@@ -16,9 +16,13 @@
 mod support;
 
 use gitaverse_arch_export::{Changes, lint, render};
-use gitaverse_arch_model::{ExportSections, diff, mermaid_id, with_removed};
+use std::collections::{BTreeMap, BTreeSet};
 
-use support::{FIXTURES, fixture_model, golden, golden_text};
+use gitaverse_arch_model::{
+    ElementId, ExportSections, diff, mermaid_id, tone_of_container, tone_of_external, with_removed,
+};
+
+use support::{FIXTURES, NEW_FIXTURES, fixture_model, golden, golden_text};
 
 /// The Mermaid blocks of a document.
 fn blocks(doc: &str) -> Vec<String> {
@@ -168,7 +172,7 @@ fn the_shop_wears_the_colours_of_its_kinds() {
         .iter()
         .find(|b| b.contains("ctr_services_api_api") && b.contains("ctr_compose_db"))
         .expect("the containers diagram");
-    let id = |text: &str| mermaid_id(&gitaverse_arch_model::ElementId::parse(text).unwrap());
+    let id = |text: &str| mermaid_id(&ElementId::parse(text).unwrap());
     for (element, class) in [
         ("ctr:services/api#api", "k_service"),
         ("ctr:compose#db", "k_database"),
@@ -219,7 +223,7 @@ fn the_shop_names_its_layers_in_the_legend_and_says_what_was_read() {
     for (class, layer) in [(&services, "services/"), (&packages, "packages/")] {
         assert!(class.starts_with("layer_"), "{layer} wears {class}");
     }
-    let id = |text: &str| mermaid_id(&gitaverse_arch_model::ElementId::parse(text).unwrap());
+    let id = |text: &str| mermaid_id(&ElementId::parse(text).unwrap());
     for (element, class) in [
         ("cmp:services/api", &services),
         ("cmp:packages/shared", &packages),
@@ -234,7 +238,11 @@ fn the_shop_names_its_layers_in_the_legend_and_says_what_was_read() {
     }
     let read = section(&doc, "What was read");
     assert!(
-        read.contains("- Looked for and not found: Cargo manifests, a Procfile, SQL migrations.\n"),
+        read.contains(
+            "- Looked for and not found: Cargo manifests, cloudformation, diesel, django, dotnet, \
+             gitlab-ci, go, helm, jvm, kubernetes, a Procfile, pulumi, python, sea-orm, \
+             SQL migrations, sqlalchemy, terraform, typeorm.\n"
+        ),
         "{read}"
     );
     assert!(read.contains("- Left out on purpose: "), "{read}");
@@ -254,7 +262,7 @@ fn the_shop_since_v1_shows_what_is_new_changed_and_removed() {
     assert_eq!(lint(&doc), []);
     golden_text(&golden("e2e").join("polyglot-v1-to-v3.expected.txt"), &doc);
 
-    let id = |text: &str| mermaid_id(&gitaverse_arch_model::ElementId::parse(text).unwrap());
+    let id = |text: &str| mermaid_id(&ElementId::parse(text).unwrap());
     let wears = |element: &str, suffix: &str| {
         blocks(&doc).iter().any(|b| {
             class_of(b, &id(element)).is_some_and(|c| {
@@ -299,4 +307,98 @@ fn the_shop_since_v1_shows_what_is_new_changed_and_removed() {
         "{}",
         cells[local + 2]
     );
+}
+
+/// The kind of a class a node wears: `k_database_approx` and `k_service_new` are `database` and
+/// `service`; `None` for a class of no kind (a layer, `removed`).
+fn kind_of_class(class: &str) -> Option<&str> {
+    let kind = class.strip_prefix("k_")?;
+    Some(
+        ["_approx", "_new", "_changed"]
+            .iter()
+            .find_map(|s| kind.strip_suffix(s))
+            .unwrap_or(kind),
+    )
+}
+
+#[test]
+fn the_new_fixtures_wear_the_colours_of_their_kinds_and_the_legend_lists_what_is_drawn() {
+    for dir in NEW_FIXTURES {
+        let m = fixture_model(dir);
+        let doc = render(&m, &ExportSections::default(), "", None);
+        let blocks = blocks(&doc);
+        // The kind each container and external system must wear.
+        let mut expected: BTreeMap<String, &str> = BTreeMap::new();
+        for c in &m.containers {
+            expected.insert(mermaid_id(&c.id), tone_of_container(c.kind).name());
+        }
+        for e in &m.externals {
+            expected.insert(mermaid_id(&e.id), tone_of_external(e.category).name());
+        }
+        let (legend, drawn) = blocks.split_first().expect("the legend");
+        let mut worn: BTreeSet<String> = BTreeSet::new();
+        let mut checked = 0;
+        for b in drawn {
+            for line in b.lines() {
+                let Some((node, class)) = line
+                    .trim()
+                    .strip_prefix("class ")
+                    .and_then(|t| t.split_once(' '))
+                else {
+                    continue;
+                };
+                let class = class.trim_end_matches(';');
+                let Some(kind) = kind_of_class(class) else {
+                    continue;
+                };
+                worn.insert(kind.to_owned());
+                if let Some(want) = expected.get(node) {
+                    checked += 1;
+                    assert_eq!(kind, *want, "{dir}: {node} wears {class}");
+                }
+            }
+        }
+        assert!(
+            checked >= m.containers.len() + m.externals.len(),
+            "{dir}: {checked} nodes checked"
+        );
+        let listed: BTreeSet<String> = nodes(legend)
+            .into_iter()
+            .filter_map(|(node, _)| {
+                node.strip_prefix("g_legend_")
+                    .filter(|k| *k != "inferred" && !k.starts_with("layer_"))
+                    .map(str::to_owned)
+            })
+            .collect();
+        assert_eq!(
+            listed, worn,
+            "{dir}: the legend lists exactly the kinds drawn"
+        );
+    }
+
+    // What infrastructure declares wears the colour of what it is.
+    let m = fixture_model("infra-mini");
+    let doc = render(&m, &ExportSections::default(), "", None);
+    let blocks = blocks(&doc);
+    let id = |text: &str| mermaid_id(&ElementId::parse(text).unwrap());
+    for (element, kind) in [
+        ("ctr:k8s#api", "service"),
+        ("ctr:k8s#cleanup", "worker"),
+        ("ctr:sam/functions/receipts#ReceiptsFunction", "service"),
+        ("ctr:helm#postgresql", "database"),
+        ("ext:mysql", "database"),
+        ("ext:aws-dynamodb", "database"),
+        ("ext:aws-s3", "storage"),
+        ("ext:aws-sqs", "queue"),
+    ] {
+        let worn: Vec<String> = blocks
+            .iter()
+            .filter_map(|b| class_of(b, &id(element)))
+            .collect();
+        assert!(!worn.is_empty(), "{element} is drawn");
+        assert!(
+            worn.iter().all(|c| kind_of_class(c) == Some(kind)),
+            "{element} wears {worn:?}, not {kind}"
+        );
+    }
 }

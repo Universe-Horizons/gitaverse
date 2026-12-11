@@ -1,0 +1,58 @@
+{
+  "fixture": "dotnet-mini",
+  "system": "dotnet-mini",
+  "containers": [
+    {
+      "name": "Shop.Web",
+      "kind": "service",
+      "root": "src/Shop.Web",
+      "technology": [
+        "asp.net core"
+      ]
+    },
+    {
+      "name": "Shop.Worker",
+      "kind": "service",
+      "root": "src/Shop.Worker"
+    }
+  ],
+  "libraries": [
+    {
+      "name": "Shop.Core",
+      "root": "src/Shop.Core"
+    }
+  ],
+  "dataStores": [],
+  "externals": [
+    {
+      "id": "sendgrid",
+      "viaContainer": "Shop.Web"
+    }
+  ],
+  "entities": [],
+  "environments": [],
+  "pipelines": [],
+  "configNames": [
+    "SENDGRID_API_KEY"
+  ],
+  "dependencyEdges": [
+    {
+      "from": "Shop.Web",
+      "to": "Shop.Core"
+    },
+    {
+      "from": "Shop.Worker",
+      "to": "Shop.Core"
+    }
+  ],
+  "mustNot": {
+    "containers": [
+      "Shop.Core",
+      "Shop"
+    ],
+    "externals": [
+      "Microsoft.Extensions.Hosting (a framework package)"
+    ]
+  },
+  "notes": "Hand written. A solution with a web project (SendGrid), a worker project and a class library. No root manifest: the folder names the system."
+}

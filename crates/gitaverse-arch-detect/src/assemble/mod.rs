@@ -27,6 +27,10 @@ pub(crate) const NOTE_WHERE_IT_RUNS: &str = "Where this runs is not stated in th
 /// The note of an external system known only through configuration names.
 pub(crate) const NOTE_ONLY_CONFIG: &str = "Only a configuration name suggests this";
 
+/// The note of an external system that infrastructure code of the repository declares.
+pub(crate) const NOTE_MANAGED: &str =
+    "A managed service declared in this repository's infrastructure code";
+
 /// Everything assembly builds, by id, before it becomes a model.
 #[derive(Debug, Default)]
 pub(crate) struct Builder {

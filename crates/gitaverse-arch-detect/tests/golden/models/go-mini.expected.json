@@ -1,0 +1,488 @@
+{
+  "detectors": 2,
+  "system": {
+    "id": "sys:system",
+    "name": "github.com/example/go-mini",
+    "evidence": [
+      {
+        "path": "go.mod",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "module \"github.com/example/go-mini\"",
+        "detector": "go.module",
+        "confidence": "exact"
+      }
+    ]
+  },
+  "actors": [
+    {
+      "id": "act:user",
+      "name": "User",
+      "kind": "person",
+      "evidence": [],
+      "confidence": "guess",
+      "note": "A guess: a web app or an HTTP API suggests that people use it."
+    }
+  ],
+  "externals": [
+    {
+      "id": "ext:postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "product": "postgresql",
+      "evidence": [
+        {
+          "path": "go.mod",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "require github.com/jackc/pgx/v5",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "internal/store/store.go",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "import github.com/jackc/pgx/v5/pgxpool",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "containers": [
+    {
+      "id": "ctr:.#cli",
+      "name": "cli",
+      "kind": "cli",
+      "root": "",
+      "technology": [
+        "Cobra",
+        "Go"
+      ],
+      "ports": [],
+      "config": [
+        "DATABASE_URL",
+        "PORT"
+      ],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/health",
+          "evidence": {
+            "path": "cmd/server/main.go",
+            "lines": {
+              "start": 20,
+              "lines": 1
+            },
+            "matched": "GET /health",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/links/:slug",
+          "evidence": {
+            "path": "cmd/server/main.go",
+            "lines": {
+              "start": 21,
+              "lines": 1
+            },
+            "matched": "GET /links/:slug",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/links",
+          "evidence": {
+            "path": "cmd/server/main.go",
+            "lines": {
+              "start": 29,
+              "lines": 1
+            },
+            "matched": "POST /links",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "go.mod",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "command \"cli\" (cmd/cli/main.go)",
+          "detector": "go.command",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
+    },
+    {
+      "id": "ctr:.#server",
+      "name": "server",
+      "kind": "api",
+      "root": "",
+      "technology": [
+        "Gin",
+        "Go"
+      ],
+      "ports": [
+        8080
+      ],
+      "command": "/server",
+      "config": [
+        "DATABASE_URL",
+        "PORT"
+      ],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/health",
+          "evidence": {
+            "path": "cmd/server/main.go",
+            "lines": {
+              "start": 20,
+              "lines": 1
+            },
+            "matched": "GET /health",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/links/:slug",
+          "evidence": {
+            "path": "cmd/server/main.go",
+            "lines": {
+              "start": 21,
+              "lines": 1
+            },
+            "matched": "GET /links/:slug",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/links",
+          "evidence": {
+            "path": "cmd/server/main.go",
+            "lines": {
+              "start": 29,
+              "lines": 1
+            },
+            "matched": "POST /links",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "Dockerfile",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "FROM gcr.io/distroless/static-debian12",
+          "detector": "dockerfile.from",
+          "confidence": "exact"
+        },
+        {
+          "path": "go.mod",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "command \"server\" (cmd/server/main.go)",
+          "detector": "go.command",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp:.",
+      "name": "github.com/example/go-mini",
+      "kind": "package",
+      "root": "",
+      "containers": [
+        "ctr:.#cli",
+        "ctr:.#server"
+      ],
+      "technology": [
+        "Cobra",
+        "Gin",
+        "Go"
+      ],
+      "evidence": [
+        {
+          "path": "go.mod",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "module \"github.com/example/go-mini\"",
+          "detector": "go.module",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "layers": [],
+  "entities": [],
+  "relations": [
+    {
+      "id": "rel:act:user->ctr:.#server#uses",
+      "from": "act:user",
+      "to": "ctr:.#server",
+      "kind": "uses",
+      "label": "HTTP",
+      "evidence": [
+        {
+          "path": "cmd/server/main.go",
+          "lines": {
+            "start": 20,
+            "lines": 1
+          },
+          "matched": "GET /health",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "cmd/server/main.go",
+          "lines": {
+            "start": 21,
+            "lines": 1
+          },
+          "matched": "GET /links/:slug",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "cmd/server/main.go",
+          "lines": {
+            "start": 29,
+            "lines": 1
+          },
+          "matched": "POST /links",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "rel:ctr:.#cli->ext:postgresql#readsWrites",
+      "from": "ctr:.#cli",
+      "to": "ext:postgresql",
+      "kind": "readsWrites",
+      "label": "SQL",
+      "evidence": [
+        {
+          "path": "go.mod",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "require github.com/jackc/pgx/v5",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "internal/store/store.go",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "import github.com/jackc/pgx/v5/pgxpool",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:.#server->ext:postgresql#readsWrites",
+      "from": "ctr:.#server",
+      "to": "ext:postgresql",
+      "kind": "readsWrites",
+      "label": "SQL",
+      "evidence": [
+        {
+          "path": "go.mod",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "require github.com/jackc/pgx/v5",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "internal/store/store.go",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "import github.com/jackc/pgx/v5/pgxpool",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "environments": [],
+  "pipelines": [],
+  "flows": [],
+  "config": [
+    {
+      "name": "DATABASE_URL",
+      "secret": false,
+      "usedBy": [
+        "ctr:.#cli",
+        "ctr:.#server"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "DATABASE_URL",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "cmd/server/main.go",
+          "lines": {
+            "start": 15,
+            "lines": 1
+          },
+          "matched": "os.Getenv(\"DATABASE_URL\")",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    },
+    {
+      "name": "PORT",
+      "secret": false,
+      "usedBy": [
+        "ctr:.#cli",
+        "ctr:.#server"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "PORT",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "cmd/server/main.go",
+          "lines": {
+            "start": 30,
+            "lines": 1
+          },
+          "matched": "os.Getenv(\"PORT\")",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    }
+  ],
+  "notes": [],
+  "coverage": {
+    "detectors": [
+      "cargo",
+      "cloudformation",
+      "compose",
+      "diesel",
+      "django",
+      "dockerfile",
+      "dotnet",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
+      "hosting",
+      "jvm",
+      "kubernetes",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
+    ],
+    "filesListed": 7,
+    "filesRead": 6,
+    "bytesRead": 2418,
+    "cuts": [],
+    "notFound": [
+      "cargo",
+      "cloudformation",
+      "compose",
+      "diesel",
+      "django",
+      "dotnet",
+      "github-actions",
+      "gitlab-ci",
+      "helm",
+      "hosting",
+      "jvm",
+      "kubernetes",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
+    ]
+  }
+}

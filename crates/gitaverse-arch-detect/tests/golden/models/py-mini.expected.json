@@ -1,0 +1,1335 @@
+{
+  "detectors": 2,
+  "system": {
+    "id": "sys:system",
+    "name": "py-mini",
+    "evidence": [
+      {
+        "path": "pyproject.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"py-mini\"",
+        "detector": "python.package",
+        "confidence": "exact"
+      }
+    ]
+  },
+  "actors": [
+    {
+      "id": "act:user",
+      "name": "User",
+      "kind": "person",
+      "evidence": [],
+      "confidence": "guess",
+      "note": "A guess: a web app or an HTTP API suggests that people use it."
+    }
+  ],
+  "externals": [
+    {
+      "id": "ext:aws-s3",
+      "name": "Amazon S3",
+      "category": "objectStorage",
+      "product": "aws-s3",
+      "evidence": [
+        {
+          "path": "app/storage.py",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "boto3 client \"s3\"",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    }
+  ],
+  "containers": [
+    {
+      "id": "ctr:.#web",
+      "name": "web",
+      "kind": "api",
+      "root": "",
+      "technology": [
+        "FastAPI",
+        "Python"
+      ],
+      "ports": [
+        8000
+      ],
+      "command": "uvicorn app.main:app --host 0.0.0.0 --port 8000",
+      "config": [
+        "AWS_REGION",
+        "DATABASE_URL",
+        "PYTHONUNBUFFERED",
+        "RECEIPTS_BUCKET",
+        "REDIS_URL"
+      ],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/health",
+          "evidence": {
+            "path": "app/main.py",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "GET /health",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/orders/{order_id}",
+          "evidence": {
+            "path": "app/main.py",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "GET /orders/{order_id}",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/orders/{order_id}/receipt",
+          "evidence": {
+            "path": "app/main.py",
+            "lines": {
+              "start": 22,
+              "lines": 1
+            },
+            "matched": "POST /orders/{order_id}/receipt",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "queueConsumer",
+          "path": "render_receipt",
+          "evidence": {
+            "path": "app/worker.py",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "task render_receipt",
+            "detector": "entrypoint.queue",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "Dockerfile",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "FROM python:3.12-slim",
+          "detector": "dockerfile.from",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 12
+          },
+          "matched": "services.web",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "pyproject.toml",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "dependency fastapi",
+          "detector": "python.framework",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:.#worker",
+      "name": "worker",
+      "kind": "worker",
+      "root": "",
+      "technology": [
+        "Celery",
+        "Python"
+      ],
+      "ports": [],
+      "command": "celery -A app.worker worker --loglevel=info",
+      "config": [
+        "AWS_REGION",
+        "DATABASE_URL",
+        "PYTHONUNBUFFERED",
+        "RECEIPTS_BUCKET",
+        "REDIS_URL"
+      ],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/health",
+          "evidence": {
+            "path": "app/main.py",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "GET /health",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/orders/{order_id}",
+          "evidence": {
+            "path": "app/main.py",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "GET /orders/{order_id}",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/orders/{order_id}/receipt",
+          "evidence": {
+            "path": "app/main.py",
+            "lines": {
+              "start": 22,
+              "lines": 1
+            },
+            "matched": "POST /orders/{order_id}/receipt",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "queueConsumer",
+          "path": "render_receipt",
+          "evidence": {
+            "path": "app/worker.py",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "task render_receipt",
+            "detector": "entrypoint.queue",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "Dockerfile",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "FROM python:3.12-slim",
+          "detector": "dockerfile.from",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 14,
+            "lines": 10
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "pyproject.toml",
+          "lines": {
+            "start": 11,
+            "lines": 1
+          },
+          "matched": "dependency celery",
+          "detector": "python.framework",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:compose#db",
+      "name": "db",
+      "kind": "database",
+      "technology": [],
+      "image": "postgres:16",
+      "product": "postgresql",
+      "ports": [],
+      "config": [
+        "POSTGRES_PASSWORD"
+      ],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 24,
+            "lines": 4
+          },
+          "matched": "services.db",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:compose#redis",
+      "name": "redis",
+      "kind": "cache",
+      "technology": [],
+      "image": "redis:7",
+      "product": "redis",
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 28,
+            "lines": 2
+          },
+          "matched": "services.redis",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp:.",
+      "name": "py-mini",
+      "kind": "package",
+      "root": "",
+      "containers": [
+        "ctr:.#web",
+        "ctr:.#worker"
+      ],
+      "technology": [
+        "Celery",
+        "FastAPI",
+        "Python"
+      ],
+      "evidence": [
+        {
+          "path": "pyproject.toml",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "package \"py-mini\"",
+          "detector": "python.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "layers": [],
+  "entities": [
+    {
+      "id": "ent:.#customers",
+      "name": "customers",
+      "source": "sqlAlchemy",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Integer",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "id = Column(Integer)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "email",
+          "ty": "String(255)",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "email = Column(String(255))",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "name",
+          "ty": "String(120)",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "name = Column(String(120))",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "app/models.py",
+          "lines": {
+            "start": 7,
+            "lines": 6
+          },
+          "matched": "class Customer (table customers)",
+          "detector": "sqlalchemy.model",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "ent:.#orders",
+      "name": "orders",
+      "source": "sqlAlchemy",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Integer",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 18,
+              "lines": 1
+            },
+            "matched": "id = Column(Integer)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "created_at",
+          "ty": "DateTime",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 22,
+              "lines": 1
+            },
+            "matched": "created_at = Column(DateTime)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "customer_id",
+          "ty": "Integer",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": {
+            "entity": "ent:.#customers",
+            "field": "id"
+          },
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 19,
+              "lines": 1
+            },
+            "matched": "customer_id = Column(Integer)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "status",
+          "ty": "String(20)",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 21,
+              "lines": 1
+            },
+            "matched": "status = Column(String(20))",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "total",
+          "ty": "Numeric(10, 2)",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 20,
+              "lines": 1
+            },
+            "matched": "total = Column(Numeric(10, 2))",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "app/models.py",
+          "lines": {
+            "start": 15,
+            "lines": 10
+          },
+          "matched": "class Order (table orders)",
+          "detector": "sqlalchemy.model",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "migrations/001_init.sql",
+          "lines": {
+            "start": 2,
+            "lines": 7
+          },
+          "matched": "CREATE TABLE orders",
+          "detector": "sql.table",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "ent:migrations#order_events",
+      "name": "order_events",
+      "source": "sql",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "SERIAL",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "migrations/001_init.sql",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "id SERIAL",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "at",
+          "ty": "TIMESTAMP",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "migrations/001_init.sql",
+            "lines": {
+              "start": 14,
+              "lines": 1
+            },
+            "matched": "at TIMESTAMP",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "kind",
+          "ty": "VARCHAR(40)",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "migrations/001_init.sql",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "kind VARCHAR(40)",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "order_id",
+          "ty": "INTEGER",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": {
+            "entity": "ent:.#orders",
+            "field": "id"
+          },
+          "evidence": {
+            "path": "migrations/001_init.sql",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "order_id INTEGER",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "migrations/001_init.sql",
+          "lines": {
+            "start": 10,
+            "lines": 6
+          },
+          "matched": "CREATE TABLE order_events",
+          "detector": "sql.table",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    }
+  ],
+  "relations": [
+    {
+      "id": "rel:act:user->ctr:.#web#uses",
+      "from": "act:user",
+      "to": "ctr:.#web",
+      "kind": "uses",
+      "label": "HTTP",
+      "evidence": [
+        {
+          "path": "app/main.py",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "GET /health",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "app/main.py",
+          "lines": {
+            "start": 15,
+            "lines": 1
+          },
+          "matched": "GET /orders/{order_id}",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "app/main.py",
+          "lines": {
+            "start": 22,
+            "lines": 1
+          },
+          "matched": "POST /orders/{order_id}/receipt",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "rel:ctr:.#web->ctr:compose#db#readsWrites",
+      "from": "ctr:.#web",
+      "to": "ctr:compose#db",
+      "kind": "readsWrites",
+      "label": "SQL",
+      "evidence": [
+        {
+          "path": "pyproject.toml",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "dependency psycopg2-binary",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "requirements.txt",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "requirement psycopg2-binary",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:.#web->ctr:compose#redis#readsWrites",
+      "from": "ctr:.#web",
+      "to": "ctr:compose#redis",
+      "kind": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "REDIS_URL",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "app/worker.py",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "os.environ[\"REDIS_URL\"]",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "pyproject.toml",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          },
+          "matched": "dependency redis",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "requirements.txt",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "requirement redis",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:.#web->ext:aws-s3#readsWrites",
+      "from": "ctr:.#web",
+      "to": "ext:aws-s3",
+      "kind": "readsWrites",
+      "label": "HTTPS",
+      "evidence": [
+        {
+          "path": "app/storage.py",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "boto3 client \"s3\"",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "rel:ctr:.#worker->ctr:compose#db#readsWrites",
+      "from": "ctr:.#worker",
+      "to": "ctr:compose#db",
+      "kind": "readsWrites",
+      "label": "SQL",
+      "evidence": [
+        {
+          "path": "pyproject.toml",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "dependency psycopg2-binary",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "requirements.txt",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "requirement psycopg2-binary",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:.#worker->ctr:compose#redis#readsWrites",
+      "from": "ctr:.#worker",
+      "to": "ctr:compose#redis",
+      "kind": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "REDIS_URL",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "app/worker.py",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "os.environ[\"REDIS_URL\"]",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "pyproject.toml",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          },
+          "matched": "dependency redis",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "requirements.txt",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "requirement redis",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:.#worker->ext:aws-s3#readsWrites",
+      "from": "ctr:.#worker",
+      "to": "ext:aws-s3",
+      "kind": "readsWrites",
+      "label": "HTTPS",
+      "evidence": [
+        {
+          "path": "app/storage.py",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "boto3 client \"s3\"",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "rel:ent:.#orders->ent:.#customers#references#customer_id",
+      "from": "ent:.#orders",
+      "to": "ent:.#customers",
+      "kind": "references",
+      "label": "customer_id",
+      "cardinality": "n..1",
+      "evidence": [
+        {
+          "path": "app/models.py",
+          "lines": {
+            "start": 19,
+            "lines": 1
+          },
+          "matched": "customer_id = Column(Integer)",
+          "detector": "sqlalchemy.column",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "rel:ent:migrations#order_events->ent:.#orders#references#order_id",
+      "from": "ent:migrations#order_events",
+      "to": "ent:.#orders",
+      "kind": "references",
+      "label": "order_id",
+      "cardinality": "n..1",
+      "evidence": [
+        {
+          "path": "migrations/001_init.sql",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          },
+          "matched": "order_id INTEGER",
+          "detector": "sql.column",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    }
+  ],
+  "environments": [
+    {
+      "id": "env:local",
+      "name": "local",
+      "kind": "local",
+      "deployments": [
+        {
+          "element": "ctr:.#web",
+          "platform": "Docker Compose",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "lines": {
+                "start": 2,
+                "lines": 12
+              },
+              "matched": "services.web",
+              "detector": "compose.service",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:.#worker",
+          "platform": "Docker Compose",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "lines": {
+                "start": 14,
+                "lines": 10
+              },
+              "matched": "services.worker",
+              "detector": "compose.service",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:compose#db",
+          "platform": "Docker Compose",
+          "detail": "postgres:16",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "lines": {
+                "start": 24,
+                "lines": 4
+              },
+              "matched": "services.db",
+              "detector": "compose.service",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:compose#redis",
+          "platform": "Docker Compose",
+          "detail": "redis:7",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "lines": {
+                "start": 28,
+                "lines": 2
+              },
+              "matched": "services.redis",
+              "detector": "compose.service",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        }
+      ],
+      "config": [
+        "DATABASE_URL",
+        "POSTGRES_PASSWORD",
+        "RECEIPTS_BUCKET",
+        "REDIS_URL"
+      ],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 12
+          },
+          "matched": "services.web",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 14,
+            "lines": 10
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 24,
+            "lines": 4
+          },
+          "matched": "services.db",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 28,
+            "lines": 2
+          },
+          "matched": "services.redis",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "pipelines": [],
+  "flows": [],
+  "config": [
+    {
+      "name": "AWS_REGION",
+      "secret": false,
+      "usedBy": [
+        "ctr:.#web",
+        "ctr:.#worker"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "AWS_REGION",
+          "detector": "env.file",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "DATABASE_URL",
+      "secret": false,
+      "usedBy": [
+        "ctr:.#web",
+        "ctr:.#worker"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "DATABASE_URL",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "app/db.py",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "os.environ[\"DATABASE_URL\"]",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 12
+          },
+          "matched": "services.web",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 14,
+            "lines": 10
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "POSTGRES_PASSWORD",
+      "secret": true,
+      "usedBy": [
+        "ctr:compose#db"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 24,
+            "lines": 4
+          },
+          "matched": "services.db",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "PYTHONUNBUFFERED",
+      "secret": false,
+      "usedBy": [
+        "ctr:.#web",
+        "ctr:.#worker"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": "Dockerfile",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "FROM python:3.12-slim",
+          "detector": "dockerfile.from",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "RECEIPTS_BUCKET",
+      "secret": false,
+      "usedBy": [
+        "ctr:.#web",
+        "ctr:.#worker"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "RECEIPTS_BUCKET",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "app/storage.py",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "os.environ[\"RECEIPTS_BUCKET\"]",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 12
+          },
+          "matched": "services.web",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 14,
+            "lines": 10
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "REDIS_URL",
+      "secret": false,
+      "usedBy": [
+        "ctr:.#web",
+        "ctr:.#worker"
+      ],
+      "hints": [
+        "ctr:compose#redis"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "REDIS_URL",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "app/worker.py",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "os.environ[\"REDIS_URL\"]",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 12
+          },
+          "matched": "services.web",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 14,
+            "lines": 10
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "notes": [],
+  "coverage": {
+    "detectors": [
+      "cargo",
+      "cloudformation",
+      "compose",
+      "diesel",
+      "django",
+      "dockerfile",
+      "dotnet",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
+      "hosting",
+      "jvm",
+      "kubernetes",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
+    ],
+    "filesListed": 13,
+    "filesRead": 12,
+    "bytesRead": 4059,
+    "cuts": [],
+    "notFound": [
+      "cargo",
+      "cloudformation",
+      "diesel",
+      "django",
+      "dotnet",
+      "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
+      "hosting",
+      "jvm",
+      "kubernetes",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "sea-orm",
+      "terraform",
+      "typeorm"
+    ]
+  }
+}

@@ -1,0 +1,1105 @@
+{
+  "detectors": 2,
+  "system": {
+    "id": "sys:system",
+    "name": "infra-mini",
+    "evidence": []
+  },
+  "actors": [
+    {
+      "id": "act:developer",
+      "name": "Developer",
+      "kind": "developer",
+      "evidence": [
+        {
+          "path": ".gitlab-ci.yml",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+          "detector": "gitlab-ci.trigger",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "externals": [
+    {
+      "id": "ext:aws-dynamodb",
+      "name": "Amazon DynamoDB",
+      "category": "database",
+      "product": "aws-dynamodb",
+      "evidence": [
+        {
+          "path": "sam/functions/receipts/app.py",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "boto3 resource \"dynamodb\"",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "sam/template.yaml",
+          "lines": {
+            "start": 23,
+            "lines": 6
+          },
+          "matched": "Resources.ReceiptsTable (AWS::Serverless::SimpleTable)",
+          "detector": "cloudformation.resource",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic",
+      "note": "A managed service declared in this repository's infrastructure code"
+    },
+    {
+      "id": "ext:aws-s3",
+      "name": "Amazon S3",
+      "category": "objectStorage",
+      "product": "aws-s3",
+      "evidence": [
+        {
+          "path": "terraform/modules/app/main.tf",
+          "lines": {
+            "start": 16,
+            "lines": 3
+          },
+          "matched": "resource \"aws_s3_bucket\" \"uploads\"",
+          "detector": "terraform.resource",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic",
+      "note": "A managed service declared in this repository's infrastructure code"
+    },
+    {
+      "id": "ext:aws-sqs",
+      "name": "Amazon SQS",
+      "category": "queue",
+      "product": "aws-sqs",
+      "evidence": [
+        {
+          "path": "terraform/modules/app/main.tf",
+          "lines": {
+            "start": 20,
+            "lines": 3
+          },
+          "matched": "resource \"aws_sqs_queue\" \"jobs\"",
+          "detector": "terraform.resource",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic",
+      "note": "A managed service declared in this repository's infrastructure code"
+    },
+    {
+      "id": "ext:mysql",
+      "name": "MySQL",
+      "category": "database",
+      "product": "mysql",
+      "evidence": [
+        {
+          "path": "terraform/modules/app/main.tf",
+          "lines": {
+            "start": 7,
+            "lines": 8
+          },
+          "matched": "resource \"aws_db_instance\" \"main\" (mysql)",
+          "detector": "terraform.resource",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic",
+      "note": "A managed service declared in this repository's infrastructure code"
+    }
+  ],
+  "containers": [
+    {
+      "id": "ctr:helm#postgresql",
+      "name": "postgresql",
+      "kind": "database",
+      "technology": [],
+      "image": "bitnami/postgresql",
+      "product": "postgresql",
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "charts/reports/Chart.yaml",
+          "lines": {
+            "start": 8,
+            "lines": 4
+          },
+          "matched": "dependency \"postgresql\"",
+          "detector": "helm.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
+    },
+    {
+      "id": "ctr:helm#reports",
+      "name": "reports",
+      "kind": "other",
+      "technology": [],
+      "image": "registry.gitlab.com/example/infra-mini/reports",
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "charts/reports/Chart.yaml",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "chart \"reports\"",
+          "detector": "helm.chart",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:k8s#api",
+      "name": "api",
+      "kind": "api",
+      "technology": [],
+      "image": "registry.gitlab.com/example/infra-mini/api:1.0.0",
+      "ports": [
+        8080
+      ],
+      "config": [
+        "DATABASE_URL",
+        "QUEUE_URL",
+        "api-secrets"
+      ],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "k8s/base/deployment.yaml",
+          "lines": {
+            "start": 1,
+            "lines": 29
+          },
+          "matched": "Deployment api",
+          "detector": "kubernetes.workload",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:k8s#cleanup",
+      "name": "cleanup",
+      "kind": "job",
+      "technology": [],
+      "image": "registry.gitlab.com/example/infra-mini/cleanup:1.0.0",
+      "ports": [],
+      "config": [
+        "DATABASE_URL"
+      ],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "k8s/base/cronjob.yaml",
+          "lines": {
+            "start": 1,
+            "lines": 17
+          },
+          "matched": "CronJob cleanup",
+          "detector": "kubernetes.workload",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:sam/functions/receipts#ReceiptsFunction",
+      "name": "ReceiptsFunction",
+      "kind": "function",
+      "root": "sam/functions/receipts",
+      "technology": [],
+      "ports": [],
+      "config": [
+        "RECEIPTS_TABLE"
+      ],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "sam/template.yaml",
+          "lines": {
+            "start": 11,
+            "lines": 11
+          },
+          "matched": "Resources.ReceiptsFunction (AWS::Serverless::Function)",
+          "detector": "cloudformation.function",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "components": [],
+  "layers": [],
+  "entities": [],
+  "relations": [
+    {
+      "id": "rel:act:developer->pipe:.gitlab-ci.yml#triggers",
+      "from": "act:developer",
+      "to": "pipe:.gitlab-ci.yml",
+      "kind": "triggers",
+      "label": "push",
+      "evidence": [
+        {
+          "path": ".gitlab-ci.yml",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+          "detector": "gitlab-ci.trigger",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:sam/functions/receipts#ReceiptsFunction->ext:aws-dynamodb#readsWrites",
+      "from": "ctr:sam/functions/receipts#ReceiptsFunction",
+      "to": "ext:aws-dynamodb",
+      "kind": "readsWrites",
+      "label": "HTTPS/JSON",
+      "evidence": [
+        {
+          "path": "sam/functions/receipts/app.py",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "boto3 resource \"dynamodb\"",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    }
+  ],
+  "environments": [
+    {
+      "id": "env:production",
+      "name": "production",
+      "kind": "production",
+      "deployments": [
+        {
+          "element": "ctr:helm#reports",
+          "platform": "Helm",
+          "detail": "registry.gitlab.com/example/infra-mini/reports",
+          "evidence": [
+            {
+              "path": "charts/reports/values-production.yaml",
+              "lines": {
+                "start": 3,
+                "lines": 1
+              },
+              "matched": "values-production.yaml image.repository",
+              "detector": "helm.values",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:k8s#api",
+          "platform": "Kubernetes",
+          "detail": "registry.gitlab.com/example/infra-mini/api:1.0.0",
+          "evidence": [
+            {
+              "path": "k8s/overlays/production/kustomization.yaml",
+              "lines": {
+                "start": 5,
+                "lines": 1
+              },
+              "matched": "overlay production builds on ../../base: Deployment api",
+              "detector": "kubernetes.kustomization",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:k8s#cleanup",
+          "platform": "Kubernetes",
+          "detail": "registry.gitlab.com/example/infra-mini/cleanup:1.0.0",
+          "evidence": [
+            {
+              "path": "k8s/overlays/production/kustomization.yaml",
+              "lines": {
+                "start": 5,
+                "lines": 1
+              },
+              "matched": "overlay production builds on ../../base: CronJob cleanup",
+              "detector": "kubernetes.kustomization",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:sam/functions/receipts#ReceiptsFunction",
+          "platform": "AWS Lambda",
+          "evidence": [
+            {
+              "path": "sam/template.yaml",
+              "lines": {
+                "start": 11,
+                "lines": 11
+              },
+              "matched": "Resources.ReceiptsFunction (AWS::Serverless::Function)",
+              "detector": "cloudformation.function",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        }
+      ],
+      "config": [],
+      "evidence": [
+        {
+          "path": ".gitlab-ci.yml",
+          "lines": {
+            "start": 22,
+            "lines": 8
+          },
+          "matched": "job \"deploy-production\"",
+          "detector": "gitlab-ci.job",
+          "confidence": "exact"
+        },
+        {
+          "path": "charts/reports/values-production.yaml",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "values-production.yaml image.repository",
+          "detector": "helm.values",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/production/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay production builds on ../../base: CronJob cleanup",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/production/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay production builds on ../../base: Deployment api",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        },
+        {
+          "path": "sam/template.yaml",
+          "lines": {
+            "start": 11,
+            "lines": 11
+          },
+          "matched": "Resources.ReceiptsFunction (AWS::Serverless::Function)",
+          "detector": "cloudformation.function",
+          "confidence": "exact"
+        },
+        {
+          "path": "terraform/modules/app/main.tf",
+          "lines": {
+            "start": 28,
+            "lines": 5
+          },
+          "matched": "resource \"aws_ecs_service\" \"api\" via module \"app\" of terraform/envs/production in production",
+          "detector": "terraform.compute",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "env:staging",
+      "name": "staging",
+      "kind": "staging",
+      "deployments": [
+        {
+          "element": "ctr:k8s#api",
+          "platform": "Kubernetes",
+          "detail": "registry.gitlab.com/example/infra-mini/api:staging",
+          "evidence": [
+            {
+              "path": "k8s/overlays/staging/kustomization.yaml",
+              "lines": {
+                "start": 5,
+                "lines": 1
+              },
+              "matched": "overlay staging builds on ../../base: Deployment api",
+              "detector": "kubernetes.kustomization",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:k8s#cleanup",
+          "platform": "Kubernetes",
+          "detail": "registry.gitlab.com/example/infra-mini/cleanup:1.0.0",
+          "evidence": [
+            {
+              "path": "k8s/overlays/staging/kustomization.yaml",
+              "lines": {
+                "start": 5,
+                "lines": 1
+              },
+              "matched": "overlay staging builds on ../../base: CronJob cleanup",
+              "detector": "kubernetes.kustomization",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        }
+      ],
+      "config": [],
+      "evidence": [
+        {
+          "path": ".gitlab-ci.yml",
+          "lines": {
+            "start": 16,
+            "lines": 5
+          },
+          "matched": "job \"deploy-staging\"",
+          "detector": "gitlab-ci.job",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/staging/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay staging builds on ../../base: CronJob cleanup",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/staging/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay staging builds on ../../base: Deployment api",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        },
+        {
+          "path": "terraform/modules/app/main.tf",
+          "lines": {
+            "start": 28,
+            "lines": 5
+          },
+          "matched": "resource \"aws_ecs_service\" \"api\" via module \"app\" of terraform/envs/staging in staging",
+          "detector": "terraform.compute",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "pipelines": [
+    {
+      "id": "pipe:.gitlab-ci.yml",
+      "name": ".gitlab-ci.yml",
+      "system": "gitLabCi",
+      "path": ".gitlab-ci.yml",
+      "triggers": [
+        {
+          "kind": "push",
+          "detail": "default branch",
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+            "detector": "gitlab-ci.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "id": "job:.gitlab-ci.yml#build-image",
+          "name": "build-image",
+          "kind": "publish",
+          "needs": [],
+          "artifacts": [],
+          "steps": [
+            "docker build",
+            "docker push"
+          ],
+          "evidence": [
+            {
+              "path": ".gitlab-ci.yml",
+              "lines": {
+                "start": 9,
+                "lines": 6
+              },
+              "matched": "job \"build-image\"",
+              "detector": "gitlab-ci.job",
+              "confidence": "exact"
+            }
+          ]
+        },
+        {
+          "id": "job:.gitlab-ci.yml#deploy-production",
+          "name": "deploy-production",
+          "kind": "deploy",
+          "needs": [
+            "job:.gitlab-ci.yml#deploy-staging"
+          ],
+          "environment": "env:production",
+          "gate": "manualTrigger",
+          "artifacts": [],
+          "steps": [
+            "kubectl apply"
+          ],
+          "evidence": [
+            {
+              "path": ".gitlab-ci.yml",
+              "lines": {
+                "start": 22,
+                "lines": 8
+              },
+              "matched": "job \"deploy-production\"",
+              "detector": "gitlab-ci.job",
+              "confidence": "exact"
+            }
+          ]
+        },
+        {
+          "id": "job:.gitlab-ci.yml#deploy-staging",
+          "name": "deploy-staging",
+          "kind": "deploy",
+          "needs": [
+            "job:.gitlab-ci.yml#build-image"
+          ],
+          "environment": "env:staging",
+          "gate": "environmentApproval",
+          "artifacts": [],
+          "steps": [
+            "kubectl apply"
+          ],
+          "evidence": [
+            {
+              "path": ".gitlab-ci.yml",
+              "lines": {
+                "start": 16,
+                "lines": 5
+              },
+              "matched": "job \"deploy-staging\"",
+              "detector": "gitlab-ci.job",
+              "confidence": "exact"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": ".gitlab-ci.yml",
+          "lines": {
+            "start": 1,
+            "lines": 29
+          },
+          "matched": "pipeline \".gitlab-ci.yml\"",
+          "detector": "gitlab-ci.pipeline",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "flow:deploy/.gitlab-ci.yml",
+      "title": "Deploy: .gitlab-ci.yml",
+      "kind": "deploy",
+      "participants": [
+        "act:developer",
+        "job:.gitlab-ci.yml#build-image",
+        "job:.gitlab-ci.yml#deploy-staging",
+        "job:.gitlab-ci.yml#deploy-production",
+        "env:staging",
+        "env:production"
+      ],
+      "steps": [
+        {
+          "from": "act:developer",
+          "to": "job:.gitlab-ci.yml#build-image",
+          "message": "push default branch",
+          "kind": "request",
+          "evidence": [
+            {
+              "path": ".gitlab-ci.yml",
+              "lines": {
+                "start": 7,
+                "lines": 1
+              },
+              "matched": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+              "detector": "gitlab-ci.trigger",
+              "confidence": "exact"
+            }
+          ]
+        },
+        {
+          "from": "job:.gitlab-ci.yml#build-image",
+          "to": "job:.gitlab-ci.yml#deploy-staging",
+          "message": "then deploy-staging",
+          "kind": "async",
+          "evidence": [
+            {
+              "path": ".gitlab-ci.yml",
+              "lines": {
+                "start": 16,
+                "lines": 5
+              },
+              "matched": "job \"deploy-staging\"",
+              "detector": "gitlab-ci.job",
+              "confidence": "exact"
+            }
+          ]
+        },
+        {
+          "from": "job:.gitlab-ci.yml#deploy-staging",
+          "to": "env:staging",
+          "message": "deploys to staging",
+          "kind": "request",
+          "evidence": [
+            {
+              "path": ".gitlab-ci.yml",
+              "lines": {
+                "start": 16,
+                "lines": 5
+              },
+              "matched": "job \"deploy-staging\"",
+              "detector": "gitlab-ci.job",
+              "confidence": "exact"
+            }
+          ]
+        },
+        {
+          "from": "job:.gitlab-ci.yml#deploy-staging",
+          "to": "job:.gitlab-ci.yml#deploy-production",
+          "message": "then deploy-production",
+          "kind": "async",
+          "evidence": [
+            {
+              "path": ".gitlab-ci.yml",
+              "lines": {
+                "start": 22,
+                "lines": 8
+              },
+              "matched": "job \"deploy-production\"",
+              "detector": "gitlab-ci.job",
+              "confidence": "exact"
+            }
+          ]
+        },
+        {
+          "from": "job:.gitlab-ci.yml#deploy-production",
+          "to": "env:production",
+          "message": "deploys to production",
+          "kind": "request",
+          "evidence": [
+            {
+              "path": ".gitlab-ci.yml",
+              "lines": {
+                "start": 22,
+                "lines": 8
+              },
+              "matched": "job \"deploy-production\"",
+              "detector": "gitlab-ci.job",
+              "confidence": "exact"
+            }
+          ]
+        }
+      ],
+      "branches": [],
+      "origin": "detected",
+      "confidence": "exact"
+    }
+  ],
+  "config": [
+    {
+      "name": "DATABASE_URL",
+      "secret": false,
+      "usedBy": [
+        "ctr:k8s#api",
+        "ctr:k8s#cleanup"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": "k8s/base/cronjob.yaml",
+          "lines": {
+            "start": 1,
+            "lines": 17
+          },
+          "matched": "CronJob cleanup",
+          "detector": "kubernetes.workload",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/base/deployment.yaml",
+          "lines": {
+            "start": 1,
+            "lines": 29
+          },
+          "matched": "Deployment api",
+          "detector": "kubernetes.workload",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/production/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay production builds on ../../base: CronJob cleanup",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/production/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay production builds on ../../base: Deployment api",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/staging/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay staging builds on ../../base: CronJob cleanup",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/staging/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay staging builds on ../../base: Deployment api",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "QUEUE_URL",
+      "secret": false,
+      "usedBy": [
+        "ctr:k8s#api"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": "k8s/base/deployment.yaml",
+          "lines": {
+            "start": 1,
+            "lines": 29
+          },
+          "matched": "Deployment api",
+          "detector": "kubernetes.workload",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/production/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay production builds on ../../base: Deployment api",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/staging/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay staging builds on ../../base: Deployment api",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "RECEIPTS_TABLE",
+      "secret": false,
+      "usedBy": [
+        "ctr:sam/functions/receipts#ReceiptsFunction"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": "sam/functions/receipts/app.py",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "os.environ[\"RECEIPTS_TABLE\"]",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "sam/template.yaml",
+          "lines": {
+            "start": 11,
+            "lines": 11
+          },
+          "matched": "Resources.ReceiptsFunction (AWS::Serverless::Function)",
+          "detector": "cloudformation.function",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "api-secrets",
+      "secret": true,
+      "usedBy": [
+        "ctr:k8s#api"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": "k8s/base/deployment.yaml",
+          "lines": {
+            "start": 1,
+            "lines": 29
+          },
+          "matched": "Deployment api",
+          "detector": "kubernetes.workload",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/production/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay production builds on ../../base: Deployment api",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        },
+        {
+          "path": "k8s/overlays/staging/kustomization.yaml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "overlay staging builds on ../../base: Deployment api",
+          "detector": "kubernetes.kustomization",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "notes": [
+    {
+      "kind": "ambiguity",
+      "text": "Which part uses Amazon S3 is not clear: only terraform/modules/app/main.tf names it.",
+      "about": [
+        "ext:aws-s3"
+      ],
+      "evidence": []
+    },
+    {
+      "kind": "ambiguity",
+      "text": "Which part uses Amazon SQS is not clear: only terraform/modules/app/main.tf names it.",
+      "about": [
+        "ext:aws-sqs"
+      ],
+      "evidence": []
+    },
+    {
+      "kind": "ambiguity",
+      "text": "Which part uses MySQL is not clear: only terraform/modules/app/main.tf names it.",
+      "about": [
+        "ext:mysql"
+      ],
+      "evidence": []
+    },
+    {
+      "kind": "missing",
+      "text": "Approval rules of the environment staging are kept by the hosting service, not in these files.",
+      "about": [
+        "env:staging"
+      ],
+      "evidence": [
+        {
+          "path": ".gitlab-ci.yml",
+          "lines": {
+            "start": 16,
+            "lines": 5
+          },
+          "matched": "job \"deploy-staging\"",
+          "detector": "gitlab-ci.job",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "kind": "missing",
+      "text": "terraform/modules/app/main.tf deploys terraform/modules/app to AWS ECS in production, where no deployable was found.",
+      "about": [
+        "env:production"
+      ],
+      "evidence": [
+        {
+          "path": "terraform/modules/app/main.tf",
+          "lines": {
+            "start": 28,
+            "lines": 5
+          },
+          "matched": "resource \"aws_ecs_service\" \"api\" via module \"app\" of terraform/envs/production in production",
+          "detector": "terraform.compute",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "kind": "missing",
+      "text": "terraform/modules/app/main.tf deploys terraform/modules/app to AWS ECS in staging, where no deployable was found.",
+      "about": [
+        "env:staging"
+      ],
+      "evidence": [
+        {
+          "path": "terraform/modules/app/main.tf",
+          "lines": {
+            "start": 28,
+            "lines": 5
+          },
+          "matched": "resource \"aws_ecs_service\" \"api\" via module \"app\" of terraform/envs/staging in staging",
+          "detector": "terraform.compute",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "kind": "coverage",
+      "text": "The ingress api in k8s/base/ingress.yaml serves the host names api.example.com.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "k8s/base/ingress.yaml",
+          "lines": {
+            "start": 7,
+            "lines": 10
+          },
+          "matched": "Ingress api hosts",
+          "detector": "kubernetes.ingress",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "kind": "coverage",
+      "text": "charts/reports/templates holds 1 template of the chart reports, which is not read: Helm renders it from the values.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "charts/reports/Chart.yaml",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "chart \"reports\" templates",
+          "detector": "helm.templates",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "coverage": {
+    "detectors": [
+      "cargo",
+      "cloudformation",
+      "compose",
+      "diesel",
+      "django",
+      "dockerfile",
+      "dotnet",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
+      "hosting",
+      "jvm",
+      "kubernetes",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
+    ],
+    "filesListed": 19,
+    "filesRead": 18,
+    "bytesRead": 5670,
+    "cuts": [],
+    "notFound": [
+      "cargo",
+      "compose",
+      "diesel",
+      "django",
+      "dockerfile",
+      "dotnet",
+      "entrypoints",
+      "github-actions",
+      "go",
+      "hosting",
+      "jvm",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "typeorm"
+    ]
+  }
+}

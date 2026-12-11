@@ -21,8 +21,11 @@ use gitaverse_kernel::Result;
 
 pub use gitaverse_arch_code::{Product, env_names_only, product_of_image};
 
-/// The version of the detectors: models are cached by it, and a model records it.
-pub const DETECTORS_VERSION: u32 = 1;
+/// The version of the detectors: models are cached by it, and a model records it. Version 2
+/// added the Python, Go, JVM and .NET manifests, Kubernetes, Terraform, Helm, Pulumi,
+/// `CloudFormation` and GitLab CI, the sources of Python, Go, Java, Kotlin and C#, and the
+/// `TypeORM`, Django, `SQLAlchemy`, Diesel and `SeaORM` schemas.
+pub const DETECTORS_VERSION: u32 = 2;
 
 /// The file whose presence marks a cache folder that a walk never enters.
 pub const CACHE_TAG: &str = "CACHEDIR.TAG";
@@ -157,7 +160,13 @@ impl Default for DiscoverOptions {
 /// names, environments, pipelines, actors, data, the deploy flows, notes and coverage, canonical
 /// form). Rule 3 also gives every program the uses of the packages it is built from, with their
 /// evidence counted as `Heuristic` at best, so those links read as inferred; the package keeps its
-/// own. The same facts in any order give the same model, byte for byte. The cuts of
+/// own. Rule 8 also joins an ORM entity with the SQL migration that creates its table (same name
+/// ignoring case, the migration's owning root the entity's package root or an ancestor of it,
+/// exactly one ORM entity that fits). A workload of a Kubernetes manifest or a `CloudFormation`
+/// template is a container of its own kind (a job, an API, a worker, a function) and a
+/// deployment of each environment its overlays name; an external system that infrastructure
+/// code declares says it is managed. The same facts in any order give the same model, byte for
+/// byte. The cuts of
 /// `options.cuts` are copied into the coverage; at most `options.max_elements` elements of each
 /// kind are kept (the first in id order), with a [`Cut`] for each kind that was cut.
 ///

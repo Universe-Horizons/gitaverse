@@ -4,11 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use gitaverse_arch_model::{
-    Confidence, ConfigKey, ElementId, Entity, EntityFact, Entrypoint, EntrypointKind, Evidence,
-    External, ExternalCategory, Facts, Field, FieldRef, LineSpan, NoteKind, RelationKind, UseVia,
+    Confidence, ConfigKey, ElementId, Entity, EntityFact, EntitySource, Entrypoint, EntrypointKind,
+    Evidence, External, ExternalCategory, Facts, Field, FieldRef, LineSpan, NoteKind, RelationKind,
+    UseVia,
 };
 
-use super::{Builder, NOTE_ONLY_CONFIG, note, plural};
+use super::places::contains;
+use super::{Builder, NOTE_MANAGED, NOTE_ONLY_CONFIG, note, plural};
 
 /// Adds the external system `ext:<product>`, or merges `evidence` into it.
 pub(crate) fn external(
@@ -53,6 +55,10 @@ fn add_external(
 /// target, gets the same link, with the same kind, label and evidence. That evidence counts as
 /// `Heuristic` at best for the container (see `Builder::lifted`), so the link is drawn as
 /// inferred unless the container's own files prove it. The component keeps its own link.
+///
+/// An external system that infrastructure code declares (a use via `Infrastructure`: a managed
+/// database, bucket or queue) gets the note [`NOTE_MANAGED`]; a product the repository also
+/// runs as a container is that container, which gets no note.
 pub(crate) fn uses(b: &mut Builder, facts: &Facts) {
     // The data store containers, by product (the first in id order).
     let mut stores: BTreeMap<Arc<str>, ElementId> = BTreeMap::new();
@@ -62,6 +68,7 @@ pub(crate) fn uses(b: &mut Builder, facts: &Facts) {
         }
     }
     let mut only_config: BTreeMap<ElementId, bool> = BTreeMap::new();
+    let mut managed: BTreeSet<ElementId> = BTreeSet::new();
     let mut unplaced: BTreeMap<ElementId, BTreeSet<Arc<str>>> = BTreeMap::new();
     for u in &facts.uses {
         let target = if let Some(p) = &u.product {
@@ -78,6 +85,9 @@ pub(crate) fn uses(b: &mut Builder, facts: &Facts) {
         };
         let config = only_config.entry(target.clone()).or_insert(true);
         *config &= u.via == UseVia::EnvName;
+        if u.via == UseVia::Infrastructure {
+            managed.insert(target.clone());
+        }
         let owners = b.places.owners_of(&u.evidence.path);
         if owners.is_empty() {
             unplaced
@@ -120,6 +130,11 @@ pub(crate) fn uses(b: &mut Builder, facts: &Facts) {
         if only && let Some(e) = b.externals.get_mut(&id) {
             e.note = Some(Arc::from(NOTE_ONLY_CONFIG));
             b.fixed_confidence.insert(id, Confidence::Guess);
+        }
+    }
+    for id in managed {
+        if let Some(e) = b.externals.get_mut(&id) {
+            e.note = Some(Arc::from(NOTE_MANAGED));
         }
     }
     let linked: BTreeSet<&ElementId> = b.relations.values().map(|r| &r.to).collect();
@@ -218,21 +233,87 @@ pub(crate) fn entrypoints(b: &mut Builder, facts: &Facts) {
     }
 }
 
+/// Whether a schema fact comes from an ORM's source (`TypeORM`, Django, `SQLAlchemy`, Diesel,
+/// `SeaORM`): neither a SQL migration nor a Prisma schema.
+fn is_orm(source: EntitySource) -> bool {
+    !matches!(source, EntitySource::Sql | EntitySource::Prisma)
+}
+
+/// The entity each fact of `facts` belongs to, in their order: its own (`ent:<schema_root>#
+/// <name>`), except for a SQL migration of an ORM entity, which belongs to that entity.
+///
+/// A SQL fact is the migration of an ORM entity when their names are equal ignoring case, the
+/// root that owns the migration (`Places::owner_root` of its evidence path, the repository's
+/// root when none does) is the ORM entity's schema root or an ancestor of it, and exactly one
+/// ORM entity fits. A SQL fact that already shares its id with a fact of another source is
+/// that entity already, and joins nothing else.
+fn entity_ids(b: &Builder, facts: &Facts) -> Vec<ElementId> {
+    let own: Vec<ElementId> = facts
+        .entities
+        .iter()
+        .map(|e| ElementId::entity(&e.schema_root, &e.name))
+        .collect();
+    let mut not_sql: BTreeSet<&ElementId> = BTreeSet::new();
+    // The ORM entities by their name in lower case: `(schema root, id)`.
+    let mut orm: BTreeMap<String, BTreeSet<(&str, &ElementId)>> = BTreeMap::new();
+    for (e, id) in facts.entities.iter().zip(&own) {
+        if e.source != EntitySource::Sql {
+            not_sql.insert(id);
+        }
+        if is_orm(e.source) {
+            orm.entry(e.name.to_lowercase())
+                .or_default()
+                .insert((&e.schema_root, id));
+        }
+    }
+    facts
+        .entities
+        .iter()
+        .zip(&own)
+        .map(|(e, id)| {
+            if e.source != EntitySource::Sql || not_sql.contains(id) {
+                return id.clone();
+            }
+            let owner = b.places.owner_root(&e.evidence.path).unwrap_or("");
+            let fits: BTreeSet<&ElementId> = orm
+                .get(&e.name.to_lowercase())
+                .into_iter()
+                .flatten()
+                .filter(|(root, _)| contains(owner, root))
+                .map(|(_, orm_id)| *orm_id)
+                .collect();
+            match fits.first() {
+                Some(orm_id) if fits.len() == 1 => (*orm_id).clone(),
+                _ => id.clone(),
+            }
+        })
+        .collect()
+}
+
 /// Rule 8: entities, their fields and `References` links; the store of a schema's provider.
+///
+/// Facts with the same id are one entity, and so are an ORM entity and its SQL migration
+/// ([`entity_ids`]): the id, name, source and fields of the fact that is not SQL, the evidence
+/// of every fact. A migration joined to an ORM entity makes no entity of its own, and a
+/// reference to its table from a table that stays SQL-only points at the joined entity.
 pub(crate) fn entities(b: &mut Builder, facts: &Facts) {
+    let ids = entity_ids(b, facts);
     let mut groups: BTreeMap<ElementId, Vec<&EntityFact>> = BTreeMap::new();
-    for e in &facts.entities {
-        groups
-            .entry(ElementId::entity(&e.schema_root, &e.name))
-            .or_default()
-            .push(e);
+    // Where the own id of a joined migration leads.
+    let mut follow: BTreeMap<ElementId, ElementId> = BTreeMap::new();
+    for (e, id) in facts.entities.iter().zip(ids) {
+        let own = ElementId::entity(&e.schema_root, &e.name);
+        if own != id {
+            follow.insert(own, id.clone());
+        }
+        groups.entry(id).or_default().push(e);
     }
     let mut refs: Vec<(ElementId, ElementId, Arc<str>, String, Evidence)> = Vec::new();
     for (id, group) in &groups {
         // The fields of an ORM or schema fact, the evidence of every fact.
         let Some(main) = group
             .iter()
-            .find(|e| e.source != gitaverse_arch_model::EntitySource::Sql)
+            .find(|e| e.source != EntitySource::Sql)
             .or_else(|| group.first())
         else {
             continue;
@@ -254,6 +335,7 @@ pub(crate) fn entities(b: &mut Builder, facts: &Facts) {
         for f in &main.fields {
             let references = f.references.as_ref().and_then(|(entity, field)| {
                 let target = ElementId::entity(&main.schema_root, entity);
+                let target = follow.get(&target).cloned().unwrap_or(target);
                 groups.contains_key(&target).then(|| FieldRef {
                     entity: target,
                     field: Arc::clone(field),

@@ -1,5 +1,5 @@
 {
-  "detectors": 1,
+  "detectors": 2,
   "system": {
     "id": "sys:system",
     "name": "shop",
@@ -2005,17 +2005,32 @@
   "coverage": {
     "detectors": [
       "cargo",
+      "cloudformation",
       "compose",
+      "diesel",
+      "django",
       "dockerfile",
+      "dotnet",
       "entrypoints",
       "env",
       "externals",
       "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
       "hosting",
+      "jvm",
+      "kubernetes",
       "npm",
       "prisma",
       "procfile",
-      "sql"
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
     ],
     "filesListed": 22,
     "filesRead": 20,
@@ -2023,9 +2038,24 @@
     "cuts": [],
     "notFound": [
       "cargo",
+      "cloudformation",
+      "diesel",
+      "django",
+      "dotnet",
+      "gitlab-ci",
+      "go",
+      "helm",
       "hosting",
+      "jvm",
+      "kubernetes",
       "procfile",
-      "sql"
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
     ]
   }
 }

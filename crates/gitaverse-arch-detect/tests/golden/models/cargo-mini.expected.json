@@ -1,5 +1,5 @@
 {
-  "detectors": 1,
+  "detectors": 2,
   "system": {
     "id": "sys:system",
     "name": "cargo-mini",
@@ -240,34 +240,64 @@
   "coverage": {
     "detectors": [
       "cargo",
+      "cloudformation",
       "compose",
+      "diesel",
+      "django",
       "dockerfile",
+      "dotnet",
       "entrypoints",
       "env",
       "externals",
       "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
       "hosting",
+      "jvm",
+      "kubernetes",
       "npm",
       "prisma",
       "procfile",
-      "sql"
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
     ],
     "filesListed": 10,
     "filesRead": 9,
     "bytesRead": 830,
     "cuts": [],
     "notFound": [
+      "cloudformation",
       "compose",
+      "diesel",
+      "django",
       "dockerfile",
+      "dotnet",
       "entrypoints",
       "env",
       "externals",
       "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
       "hosting",
+      "jvm",
+      "kubernetes",
       "npm",
       "prisma",
       "procfile",
-      "sql"
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
     ]
   }
 }

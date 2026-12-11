@@ -380,7 +380,7 @@ flowchart LR
 
 ### What was read
 
-- Looked for and not found: Cargo manifests, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), a Procfile, SQL migrations.
+- Looked for and not found: Cargo manifests, cloudformation, diesel, django, dotnet, gitlab-ci, go, helm, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), jvm, kubernetes, a Procfile, pulumi, python, sea-orm, SQL migrations, sqlalchemy, terraform, typeorm.
 - Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->

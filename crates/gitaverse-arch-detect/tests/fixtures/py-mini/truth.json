@@ -1,0 +1,75 @@
+{
+  "fixture": "py-mini",
+  "system": "py-mini",
+  "containers": [
+    {
+      "name": "web",
+      "kind": "service",
+      "root": "",
+      "technology": [
+        "fastapi"
+      ]
+    },
+    {
+      "name": "worker",
+      "kind": "service",
+      "root": "",
+      "technology": [
+        "celery"
+      ]
+    }
+  ],
+  "dataStores": [
+    {
+      "name": "db",
+      "product": "postgresql",
+      "image": "postgres:16"
+    },
+    {
+      "name": "redis",
+      "product": "redis",
+      "image": "redis:7"
+    }
+  ],
+  "externals": [
+    {
+      "id": "aws-s3",
+      "viaContainer": "web"
+    }
+  ],
+  "entities": [
+    "customers",
+    "orders",
+    "order_events"
+  ],
+  "environments": [
+    {
+      "name": "local",
+      "file": "docker-compose.yml"
+    }
+  ],
+  "pipelines": [],
+  "configNames": [
+    "AWS_REGION",
+    "DATABASE_URL",
+    "RECEIPTS_BUCKET",
+    "REDIS_URL"
+  ],
+  "mustNot": {
+    "containers": [
+      "app",
+      "ctr:compose#web",
+      "ctr:compose#worker",
+      "migrations"
+    ],
+    "externals": [
+      "pytest (a development dependency)",
+      "httpx (a development dependency)",
+      "setuptools (a build requirement)"
+    ],
+    "configValues": [
+      "placeholder-value"
+    ]
+  },
+  "notes": "Hand written. One package at the root with two programs (the FastAPI web app and the Celery worker), both built from the root Dockerfile by compose. The SQLAlchemy model Order and the migration that creates the table orders are one entity."
+}
