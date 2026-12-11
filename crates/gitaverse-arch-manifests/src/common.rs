@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gitaverse_arch_model::{
     Confidence, Evidence, Note, NoteKind, SourceFile, TreeEntry, guard_matched,
 };
+use regex::Regex;
 
 use crate::files::{FileKind, classify};
 use crate::lines::span;
@@ -150,6 +151,23 @@ pub(crate) fn is_env_name(name: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// A name as people read it: every interpolation `expression` matches (its first group holds the
+/// interpolation's text) becomes `per <path>`, the first match of `context` in it (`per
+/// expression` when there is none). Runs of spaces become one; text that neither pattern reads
+/// stays as written. Shared by the GitHub Actions (`${{ matrix.os }}`) and GitLab CI
+/// (`$[[ inputs.env ]]`) detectors.
+pub(crate) fn readable(name: &str, expression: Option<&Regex>, context: Option<&Regex>) -> String {
+    let (Some(expression), Some(context)) = (expression, context) else {
+        return name.to_owned();
+    };
+    let replaced = expression.replace_all(name, |c: &regex::Captures<'_>| {
+        let inner = c.get(1).map_or("", |m| m.as_str());
+        let path = context.find(inner).map_or("expression", |m| m.as_str());
+        format!("per {path}")
+    });
+    replaced.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Pushes `item` unless an equal one is already there.

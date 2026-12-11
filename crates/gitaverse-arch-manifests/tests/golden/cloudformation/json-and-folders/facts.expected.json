@@ -138,7 +138,8 @@
     "terraform",
     "helm",
     "pulumi",
-    "cloudformation"
+    "cloudformation",
+    "gitlab-ci"
   ],
   "notFound": [
     "cargo",
@@ -155,6 +156,7 @@
     "kubernetes",
     "terraform",
     "helm",
-    "pulumi"
+    "pulumi",
+    "gitlab-ci"
   ]
 }

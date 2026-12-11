@@ -9,7 +9,7 @@ use gitaverse_arch_model::{
 };
 use regex::Regex;
 
-use crate::common::{Input, evidence, is_env_name, unreadable};
+use crate::common::{Input, evidence, is_env_name, readable, unreadable};
 use crate::files::FileKind;
 use crate::paths::file_name;
 use crate::yaml::{self, Entry, Node};
@@ -230,15 +230,7 @@ fn workflow(path: &str, text: &str, root: &Node, facts: &mut Facts) {
 /// `Linux install (${{ matrix.image }})` is `Linux install (per matrix.image)`. Runs of spaces
 /// become one; an unclosed `${{` stays as written.
 pub(crate) fn readable_name(name: &str) -> String {
-    let (Some(expression), Some(context)) = (EXPRESSION.as_ref(), CONTEXT_PATH.as_ref()) else {
-        return name.to_owned();
-    };
-    let replaced = expression.replace_all(name, |c: &regex::Captures<'_>| {
-        let inner = c.get(1).map_or("", |m| m.as_str());
-        let path = context.find(inner).map_or("expression", |m| m.as_str());
-        format!("per {path}")
-    });
-    replaced.split_whitespace().collect::<Vec<_>>().join(" ")
+    readable(name, EXPRESSION.as_ref(), CONTEXT_PATH.as_ref())
 }
 
 /// The triggers of `on`: a string, a list of events, or a map of events with filters.

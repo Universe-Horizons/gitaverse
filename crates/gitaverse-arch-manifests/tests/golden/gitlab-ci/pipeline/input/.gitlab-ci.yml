@@ -1,0 +1,100 @@
+spec:
+  inputs:
+    env:
+      default: production
+---
+workflow:
+  name: Shop pipeline
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH =~ /^wip/
+      when: never
+
+include:
+  - project: shop/ci-templates
+    file: /templates/security.yml
+  - remote: https://ci.example.com/lint.yml
+  - local: ci/extra.yml
+
+stages: [build, test, deploy]
+
+variables:
+  API_TOKEN: placeholder-value
+
+.setup:
+  before_script:
+    - echo "placeholder-value"
+  script:
+    - npm ci
+    - npm run build
+
+.node:
+  image: node:20
+  extends: .setup
+  variables:
+    NODE_ENV: placeholder-value
+
+build:
+  stage: build
+  extends: .node
+  script:
+    - !reference [.setup, script]
+    - npm run test
+
+docker:
+  stage: build
+  image: docker:24
+  script:
+    - docker build -t registry.example.com/shop/api .
+    - docker push registry.example.com/shop/api
+
+lint:
+  extends: .node
+  needs: []
+  script:
+    - npm run lint
+
+unit:
+  extends: [.setup, .node]
+  script: npm test
+
+.cycle-a:
+  extends: .cycle-b
+
+.cycle-b:
+  extends: .cycle-a
+  stage: test
+
+looped:
+  extends: .cycle-a
+  script: [cargo test]
+
+deploy-staging:
+  stage: deploy
+  environment: staging
+  script:
+    - kubectl apply -f k8s/
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+deploy-$[[ inputs.env ]]:
+  stage: deploy
+  environment:
+    name: $[[ inputs.env ]]
+    url: https://shop.example.com
+  when: manual
+  needs: [deploy-staging, {job: docker, artifacts: false}]
+  script:
+    - helm upgrade shop ./chart
+
+report:
+  stage: .post
+  only:
+    - schedules
+    - tags
+  script:
+    - ./scripts/report.sh

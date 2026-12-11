@@ -1,9 +1,12 @@
 //! Gitaverse architecture detectors for manifests, deployment files and CI workflows.
 //!
 //! Reads the structure and deployment of a repository from its files' texts: packages and
-//! workspaces (Cargo, npm, pnpm, Python, Go, Maven, Gradle, .NET), deployables, Dockerfiles, compose files, Procfiles,
-//! hosting files and GitHub Actions workflows. Each detector returns facts with evidence
-//! ([`gitaverse_arch_model::Facts`]); `gitaverse-arch-detect` assembles them into a model.
+//! workspaces (Cargo, npm, pnpm, Python, Go, Maven, Gradle, .NET), deployables, Dockerfiles,
+//! compose files, Procfiles, hosting files, GitHub Actions workflows, and infrastructure and CI
+//! files (Kubernetes manifests and kustomize overlays, Terraform, Helm charts, Pulumi projects,
+//! `CloudFormation` and SAM templates, GitLab CI pipelines). Each detector returns facts with
+//! evidence ([`gitaverse_arch_model::Facts`]); `gitaverse-arch-detect` assembles them into a
+//! model.
 //!
 //! Every fact points at the file and the lines that prove it, and its `matched` text is built
 //! from names and key paths: the value of an environment entry is never read into a fact.
@@ -19,6 +22,7 @@ mod dockerfile;
 mod dotnet;
 mod files;
 mod github_actions;
+mod gitlab_ci;
 mod go;
 mod gradle;
 mod hcl;
@@ -81,7 +85,8 @@ pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
 /// `tree` (every file of the repository) for what a detector infers from paths alone.
 ///
 /// The detectors are `cargo`, `npm`, `dockerfile`, `compose`, `procfile`, `hosting`,
-/// `github-actions`, `python`, `go`, `jvm`, `dotnet`, `kubernetes`, `terraform`, `helm`, `pulumi` and `cloudformation`: each adds its name
+/// `github-actions`, `python`, `go`, `jvm`, `dotnet`, `kubernetes`, `terraform`, `helm`, `pulumi`, `cloudformation` and `gitlab-ci`: each adds its
+/// name
 /// to [`Facts::detectors`], and to [`Facts::not_found`] when neither the tree nor the files hold
 /// one of its files (for `kubernetes` and `cloudformation`, whose files' content decides, when no
 /// file read held a manifest or a template and none their rules name was left unread). A file that does not parse adds a note
@@ -89,7 +94,7 @@ pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
 pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
     let input = Input::new(tree, files);
     let mut facts = Facts::default();
-    let detectors: [Detector; 16] = [
+    let detectors: [Detector; 17] = [
         (cargo::NAME, Some(&[FileKind::CargoToml]), cargo::detect),
         (
             npm::NAME,
@@ -130,6 +135,11 @@ pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
             pulumi::detect,
         ),
         (cloudformation::NAME, None, cloudformation::detect),
+        (
+            gitlab_ci::NAME,
+            Some(&[FileKind::GitLabCi]),
+            gitlab_ci::detect,
+        ),
     ];
     for (name, kinds, run) in detectors {
         facts.detectors.push(Arc::from(name));

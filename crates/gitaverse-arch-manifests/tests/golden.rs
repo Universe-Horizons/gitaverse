@@ -237,7 +237,8 @@ fn every_detector_runs_and_says_what_it_did_not_find() {
             "terraform",
             "helm",
             "pulumi",
-            "cloudformation"
+            "cloudformation",
+            "gitlab-ci"
         ]
     );
     assert_eq!(facts.not_found, facts.detectors);

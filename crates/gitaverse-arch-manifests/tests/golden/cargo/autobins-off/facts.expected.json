@@ -71,7 +71,8 @@
     "terraform",
     "helm",
     "pulumi",
-    "cloudformation"
+    "cloudformation",
+    "gitlab-ci"
   ],
   "notFound": [
     "npm",
@@ -88,6 +89,7 @@
     "terraform",
     "helm",
     "pulumi",
-    "cloudformation"
+    "cloudformation",
+    "gitlab-ci"
   ]
 }

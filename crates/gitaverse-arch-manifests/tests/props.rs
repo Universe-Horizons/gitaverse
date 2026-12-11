@@ -12,7 +12,7 @@ use gitaverse_arch_manifests::{detect, wanted};
 use gitaverse_arch_model::{SourceFile, TreeEntry};
 use proptest::prelude::*;
 
-const NAMES: [&str; 37] = [
+const NAMES: [&str; 38] = [
     "Cargo.toml",
     "crates/a/Cargo.toml",
     "package.json",
@@ -50,6 +50,7 @@ const NAMES: [&str; 37] = [
     "template.yaml",
     "deploy/template.yaml",
     "infra/cfn/api.template.json",
+    ".gitlab-ci.yml",
 ];
 
 /// Text made of the tokens these formats are built from, so the parsers go deep.
@@ -130,6 +131,15 @@ fn structured() -> impl Strategy<Value = String> {
         Just("!Ref ".to_owned()),
         Just("{\"Resources\": {\"A\": {\"Type\": \"AWS::S3::Bucket\"}}}".to_owned()),
         Just("AWSTemplateFormatVersion".to_owned()),
+        Just("spec:\n  inputs:\n".to_owned()),
+        Just("stages: [build, test]\n".to_owned()),
+        Just("extends: [.a, .b]\n".to_owned()),
+        Just(".a:\n  extends: .b\n".to_owned()),
+        Just("!reference [.a, script]".to_owned()),
+        Just("script:\n".to_owned()),
+        Just("needs: []\n".to_owned()),
+        Just("rules:\n  - if: $CI_COMMIT_TAG\n".to_owned()),
+        Just("$[[ inputs.env ]]".to_owned()),
         "[a-z0-9_.-]{1,6}",
     ];
     prop::collection::vec(token, 0..80).prop_map(|t| t.concat())
@@ -150,7 +160,7 @@ proptest! {
         text in prop_oneof![any::<String>(), structured()],
     ) {
         let facts = detect(&[], &[file(name, text)]);
-        prop_assert_eq!(facts.detectors.len(), 16);
+        prop_assert_eq!(facts.detectors.len(), 17);
     }
 
     #[test]
