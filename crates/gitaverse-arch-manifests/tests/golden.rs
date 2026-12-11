@@ -323,3 +323,51 @@ fn a_values_file_without_a_chart_is_not_helm() {
     assert!(not_found(&facts, "helm"));
     assert_eq!(facts.services, []);
 }
+
+#[test]
+fn values_files_never_reach_a_fact_even_when_handed_over() {
+    let tree = tree_of(&[
+        "infra/main.tf",
+        "infra/prod.tfvars",
+        "infra/staging.tfvars.json",
+        "Pulumi.yaml",
+        "Pulumi.dev.yaml",
+    ]);
+    let given = |path: &str, text: &str| SourceFile {
+        path: Arc::from(path),
+        role: gitaverse_arch_model::FileRole::Deployment,
+        text: Arc::from(text),
+    };
+    let files = [
+        read(
+            "infra/main.tf",
+            "provider \"aws\" {\n  region = \"eu-west-1\"\n}\n",
+        ),
+        given("infra/prod.tfvars", "token = \"placeholder-value\"\n"),
+        given(
+            "infra/staging.tfvars.json",
+            "{ \"token\": \"placeholder-value\" }\n",
+        ),
+        read("Pulumi.yaml", "name: shop\nruntime: nodejs\n"),
+        given(
+            "Pulumi.dev.yaml",
+            "config:\n  shop:token:\n    secure: placeholder-value\n",
+        ),
+    ];
+    for path in [
+        "infra/prod.tfvars",
+        "infra/staging.tfvars.json",
+        "Pulumi.dev.yaml",
+    ] {
+        assert_eq!(wanted(path, None), None, "{path}");
+    }
+    let facts = detect(&tree, &files);
+    let json = serde_json::to_string(&facts).unwrap();
+    assert!(!json.contains(MARKER), "a value reached the facts");
+    let environments: Vec<&str> = facts
+        .hosting
+        .iter()
+        .filter_map(|h| h.environment.as_deref())
+        .collect();
+    assert_eq!(environments, ["prod", "staging", "dev"]);
+}
