@@ -21,6 +21,7 @@ mod github_actions;
 mod go;
 mod gradle;
 mod hcl;
+mod helm;
 mod hosting;
 mod json_doc;
 mod jvm;
@@ -78,7 +79,7 @@ pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
 /// `tree` (every file of the repository) for what a detector infers from paths alone.
 ///
 /// The detectors are `cargo`, `npm`, `dockerfile`, `compose`, `procfile`, `hosting`,
-/// `github-actions`, `python`, `go`, `jvm`, `dotnet`, `kubernetes` and `terraform`: each adds its name to
+/// `github-actions`, `python`, `go`, `jvm`, `dotnet`, `kubernetes`, `terraform` and `helm`: each adds its name to
 /// [`Facts::detectors`], and to [`Facts::not_found`] when neither the tree nor the files hold one
 /// of its files (for `kubernetes`, when no file read held a manifest and none its rules name was
 /// left unread). A file that does not parse adds a note
@@ -86,7 +87,7 @@ pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
 pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
     let input = Input::new(tree, files);
     let mut facts = Facts::default();
-    let detectors: [Detector; 13] = [
+    let detectors: [Detector; 14] = [
         (cargo::NAME, Some(&[FileKind::CargoToml]), cargo::detect),
         (
             npm::NAME,
@@ -120,6 +121,7 @@ pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
             Some(&[FileKind::Terraform]),
             terraform::detect,
         ),
+        (helm::NAME, Some(&helm::PRESENCE), helm::detect),
     ];
     for (name, kinds, run) in detectors {
         facts.detectors.push(Arc::from(name));

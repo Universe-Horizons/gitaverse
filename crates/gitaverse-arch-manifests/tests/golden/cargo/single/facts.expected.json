@@ -103,7 +103,8 @@
     "jvm",
     "dotnet",
     "kubernetes",
-    "terraform"
+    "terraform",
+    "helm"
   ],
   "notFound": [
     "npm",
@@ -117,6 +118,7 @@
     "jvm",
     "dotnet",
     "kubernetes",
-    "terraform"
+    "terraform",
+    "helm"
   ]
 }

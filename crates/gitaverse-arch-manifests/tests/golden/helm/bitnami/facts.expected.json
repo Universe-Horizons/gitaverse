@@ -1,0 +1,163 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [
+    {
+      "definition": "helm",
+      "file": "charts/shop/Chart.yaml",
+      "name": "postgresql",
+      "image": "bitnami/postgresql",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "charts/shop/Chart.yaml",
+        "lines": {
+          "start": 8,
+          "lines": 4
+        },
+        "matched": "dependency \"postgresql\"",
+        "detector": "helm.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "helm",
+      "file": "charts/shop/Chart.yaml",
+      "name": "cache",
+      "image": "bitnami/redis",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "charts/shop/Chart.yaml",
+        "lines": {
+          "start": 12,
+          "lines": 4
+        },
+        "matched": "dependency \"redis\" as \"cache\"",
+        "detector": "helm.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "helm",
+      "file": "charts/shop/Chart.yaml",
+      "name": "kafka",
+      "image": "kafka",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "charts/shop/Chart.yaml",
+        "lines": {
+          "start": 19,
+          "lines": 3
+        },
+        "matched": "dependency \"kafka\"",
+        "detector": "helm.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "helm",
+      "file": "charts/shop/Chart.yaml",
+      "name": "shop",
+      "image": "ghcr.io/shop/api",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "replicas": 2,
+      "evidence": {
+        "path": "charts/shop/Chart.yaml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "chart \"shop\"",
+        "detector": "helm.chart",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "helm",
+      "file": "charts/shop/values-production.yaml",
+      "variant": "production",
+      "name": "shop",
+      "image": "registry.example.com/shop/api",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "replicas": 6,
+      "evidence": {
+        "path": "charts/shop/values-production.yaml",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "values-production.yaml image.repository",
+        "detector": "helm.values",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "charts/shop/templates holds 2 templates of the chart shop, which are not read: Helm renders them from the values.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "charts/shop/Chart.yaml",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "chart \"shop\" templates",
+          "detector": "helm.templates",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform"
+  ]
+}

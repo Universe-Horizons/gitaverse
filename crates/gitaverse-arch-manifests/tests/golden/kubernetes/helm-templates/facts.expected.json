@@ -20,6 +20,24 @@
         "detector": "kubernetes.workload",
         "confidence": "exact"
       }
+    },
+    {
+      "definition": "helm",
+      "file": "deploy/chart/Chart.yaml",
+      "name": "shop",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "deploy/chart/Chart.yaml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "chart \"shop\"",
+        "detector": "helm.chart",
+        "confidence": "exact"
+      }
     }
   ],
   "images": [],
@@ -30,7 +48,25 @@
   "uses": [],
   "entrypoints": [],
   "entities": [],
-  "notes": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "deploy/chart/templates holds 2 templates of the chart shop, which are not read: Helm renders them from the values.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "deploy/chart/Chart.yaml",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "chart \"shop\" templates",
+          "detector": "helm.templates",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
   "cuts": [],
   "detectors": [
     "cargo",
@@ -45,7 +81,8 @@
     "jvm",
     "dotnet",
     "kubernetes",
-    "terraform"
+    "terraform",
+    "helm"
   ],
   "notFound": [
     "cargo",

@@ -1,0 +1,5 @@
+replicaCount: 6
+image:
+  repository: registry.example.com/shop/api
+postgresql:
+  enabled: false

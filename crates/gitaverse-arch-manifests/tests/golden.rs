@@ -234,7 +234,8 @@ fn every_detector_runs_and_says_what_it_did_not_find() {
             "jvm",
             "dotnet",
             "kubernetes",
-            "terraform"
+            "terraform",
+            "helm"
         ]
     );
     assert_eq!(facts.not_found, facts.detectors);
@@ -290,4 +291,16 @@ fn kubernetes_and_cloudformation_are_found_by_what_their_files_hold() {
     let tree = tree_of(&["chart/Chart.yaml", "chart/templates/deployment.yaml"]);
     let facts = detect(&tree, &[]);
     assert!(not_found(&facts, "kubernetes"));
+    assert!(!not_found(&facts, "helm"));
+}
+
+#[test]
+fn a_values_file_without_a_chart_is_not_helm() {
+    let files = [read(
+        "config/values.yaml",
+        "image:\n  repository: ghcr.io/shop/tool\n",
+    )];
+    let facts = detect(&tree_of(&["config/values.yaml"]), &files);
+    assert!(not_found(&facts, "helm"));
+    assert_eq!(facts.services, []);
 }
