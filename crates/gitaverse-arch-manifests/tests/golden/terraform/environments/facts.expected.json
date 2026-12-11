@@ -1,0 +1,216 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [
+    {
+      "platform": "Google Cloud Run",
+      "region": "europe-west1",
+      "root": "infra/global",
+      "environment": "qa",
+      "evidence": {
+        "path": "infra/global/main.tf",
+        "lines": {
+          "start": 18,
+          "lines": 13
+        },
+        "matched": "resource \"google_cloud_run_v2_service\" \"web\" in qa (infra/global/qa.tfvars)",
+        "detector": "terraform.compute",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "AWS ECS",
+      "region": "eu-central-1",
+      "root": "infra/modules/app",
+      "environment": "production",
+      "evidence": {
+        "path": "infra/modules/app/main.tf",
+        "lines": {
+          "start": 12,
+          "lines": 17
+        },
+        "matched": "resource \"aws_ecs_service\" \"api\" via module \"app\" of infra/environments/production in production",
+        "detector": "terraform.compute",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "AWS ECS",
+      "region": "eu-west-1",
+      "root": "infra/modules/app",
+      "environment": "staging",
+      "evidence": {
+        "path": "infra/modules/app/main.tf",
+        "lines": {
+          "start": 12,
+          "lines": 17
+        },
+        "matched": "resource \"aws_ecs_service\" \"api\" via module \"app\" of infra/environments/staging in staging",
+        "detector": "terraform.compute",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "AWS",
+      "region": "us-east-1",
+      "root": "infra/dns",
+      "environment": "dev",
+      "evidence": {
+        "path": "infra/dns/dns.tf",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "environment \"dev\" (infra/dns/dev.tfvars)",
+        "detector": "terraform.environment",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "AWS",
+      "region": "us-east-1",
+      "root": "infra/dns",
+      "environment": "prod",
+      "evidence": {
+        "path": "infra/dns/dns.tf",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "environment \"prod\" (infra/dns/prod.tfvars.json)",
+        "detector": "terraform.environment",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [
+    {
+      "product": "google-cloud-storage",
+      "name": "Google Cloud Storage",
+      "category": "objectStorage",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "HTTPS",
+      "evidence": {
+        "path": "infra/global/main.tf",
+        "lines": {
+          "start": 6,
+          "lines": 4
+        },
+        "matched": "resource \"google_storage_bucket\" \"media\"",
+        "detector": "terraform.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "infra/global/main.tf",
+        "lines": {
+          "start": 11,
+          "lines": 6
+        },
+        "matched": "resource \"google_sql_database_instance\" \"reports\" (POSTGRES_16)",
+        "detector": "terraform.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "infra/modules/app/main.tf",
+        "lines": {
+          "start": 30,
+          "lines": 5
+        },
+        "matched": "resource \"aws_db_instance\" \"main\" (postgres)",
+        "detector": "terraform.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "aws-s3",
+      "name": "Amazon S3",
+      "category": "objectStorage",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "HTTPS",
+      "evidence": {
+        "path": "infra/modules/app/main.tf",
+        "lines": {
+          "start": 40,
+          "lines": 3
+        },
+        "matched": "resource \"aws_s3_bucket\" \"assets\"",
+        "detector": "terraform.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "aws-sqs",
+      "name": "Amazon SQS",
+      "category": "queue",
+      "via": "infrastructure",
+      "relation": "publishes",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "infra/modules/app/main.tf",
+        "lines": {
+          "start": 44,
+          "lines": 3
+        },
+        "matched": "resource \"aws_sqs_queue\" \"jobs\"",
+        "detector": "terraform.resource",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes"
+  ]
+}

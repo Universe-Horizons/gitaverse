@@ -164,7 +164,8 @@
     "go",
     "jvm",
     "dotnet",
-    "kubernetes"
+    "kubernetes",
+    "terraform"
   ],
   "notFound": [
     "cargo",
@@ -177,6 +178,7 @@
     "python",
     "go",
     "jvm",
-    "kubernetes"
+    "kubernetes",
+    "terraform"
   ]
 }

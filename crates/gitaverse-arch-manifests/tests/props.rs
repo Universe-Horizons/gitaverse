@@ -12,7 +12,7 @@ use gitaverse_arch_manifests::{detect, wanted};
 use gitaverse_arch_model::{SourceFile, TreeEntry};
 use proptest::prelude::*;
 
-const NAMES: [&str; 30] = [
+const NAMES: [&str; 31] = [
     "Cargo.toml",
     "crates/a/Cargo.toml",
     "package.json",
@@ -43,6 +43,7 @@ const NAMES: [&str; 30] = [
     "tools/Gen/Gen.fsproj",
     "k8s/api-deployment.yaml",
     "k8s/overlays/prod/kustomization.yaml",
+    "infra/environments/prod/main.tf",
 ];
 
 /// Text made of the tokens these formats are built from, so the parsers go deep.
@@ -105,6 +106,14 @@ fn structured() -> impl Strategy<Value = String> {
         Just("containers:\n".to_owned()),
         Just("resources:\n  - ../../base\n".to_owned()),
         Just("---\n".to_owned()),
+        Just("resource \"aws_db_instance\" \"db\" {\n".to_owned()),
+        Just("provider \"aws\" {\n  region = \"eu-west-1\"\n".to_owned()),
+        Just("engine = \"postgres\"\n".to_owned()),
+        Just("module \"app\" { source = \"../x\" }\n".to_owned()),
+        Just("<<-EOT\n".to_owned()),
+        Just("EOT\n".to_owned()),
+        Just("${".to_owned()),
+        Just("# ".to_owned()),
         "[a-z0-9_.-]{1,6}",
     ];
     prop::collection::vec(token, 0..80).prop_map(|t| t.concat())
@@ -125,7 +134,7 @@ proptest! {
         text in prop_oneof![any::<String>(), structured()],
     ) {
         let facts = detect(&[], &[file(name, text)]);
-        prop_assert_eq!(facts.detectors.len(), 12);
+        prop_assert_eq!(facts.detectors.len(), 13);
     }
 
     #[test]

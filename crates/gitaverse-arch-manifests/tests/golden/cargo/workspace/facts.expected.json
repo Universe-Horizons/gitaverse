@@ -431,7 +431,8 @@
     "go",
     "jvm",
     "dotnet",
-    "kubernetes"
+    "kubernetes",
+    "terraform"
   ],
   "notFound": [
     "npm",
@@ -444,6 +445,7 @@
     "go",
     "jvm",
     "dotnet",
-    "kubernetes"
+    "kubernetes",
+    "terraform"
   ]
 }
