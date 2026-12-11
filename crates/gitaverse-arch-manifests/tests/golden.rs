@@ -235,7 +235,8 @@ fn every_detector_runs_and_says_what_it_did_not_find() {
             "dotnet",
             "kubernetes",
             "terraform",
-            "helm"
+            "helm",
+            "pulumi"
         ]
     );
     assert_eq!(facts.not_found, facts.detectors);

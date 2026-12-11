@@ -127,7 +127,8 @@
     "dotnet",
     "kubernetes",
     "terraform",
-    "helm"
+    "helm",
+    "pulumi"
   ],
   "notFound": [
     "cargo",
@@ -142,6 +143,7 @@
     "jvm",
     "dotnet",
     "terraform",
-    "helm"
+    "helm",
+    "pulumi"
   ]
 }

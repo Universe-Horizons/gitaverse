@@ -69,7 +69,8 @@
     "dotnet",
     "kubernetes",
     "terraform",
-    "helm"
+    "helm",
+    "pulumi"
   ],
   "notFound": [
     "npm",
@@ -84,6 +85,7 @@
     "dotnet",
     "kubernetes",
     "terraform",
-    "helm"
+    "helm",
+    "pulumi"
   ]
 }

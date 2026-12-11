@@ -12,7 +12,7 @@ use gitaverse_arch_manifests::{detect, wanted};
 use gitaverse_arch_model::{SourceFile, TreeEntry};
 use proptest::prelude::*;
 
-const NAMES: [&str; 33] = [
+const NAMES: [&str; 34] = [
     "Cargo.toml",
     "crates/a/Cargo.toml",
     "package.json",
@@ -46,6 +46,7 @@ const NAMES: [&str; 33] = [
     "infra/environments/prod/main.tf",
     "charts/web/Chart.yaml",
     "charts/web/values-prod.yaml",
+    "infra/Pulumi.yaml",
 ];
 
 /// Text made of the tokens these formats are built from, so the parsers go deep.
@@ -119,6 +120,7 @@ fn structured() -> impl Strategy<Value = String> {
         Just("dependencies:\n  - name: postgresql\n    repository: bitnami\n".to_owned()),
         Just("image:\n  repository: x\n".to_owned()),
         Just("replicaCount: 2\n".to_owned()),
+        Just("name: shop\nruntime:\n  name: nodejs\n".to_owned()),
         "[a-z0-9_.-]{1,6}",
     ];
     prop::collection::vec(token, 0..80).prop_map(|t| t.concat())
@@ -139,7 +141,7 @@ proptest! {
         text in prop_oneof![any::<String>(), structured()],
     ) {
         let facts = detect(&[], &[file(name, text)]);
-        prop_assert_eq!(facts.detectors.len(), 14);
+        prop_assert_eq!(facts.detectors.len(), 15);
     }
 
     #[test]

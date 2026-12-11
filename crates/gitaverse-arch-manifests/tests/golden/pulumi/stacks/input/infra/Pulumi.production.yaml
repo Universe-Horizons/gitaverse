@@ -1,0 +1,3 @@
+config:
+  aws:region: eu-central-1
+  shop-infra:apiKey: placeholder-value

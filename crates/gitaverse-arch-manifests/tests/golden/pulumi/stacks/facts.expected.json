@@ -1,0 +1,128 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [
+    {
+      "platform": "Pulumi",
+      "root": "infra",
+      "environment": "dev",
+      "evidence": {
+        "path": "infra/Pulumi.yaml",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "stack \"dev\" (infra/Pulumi.dev.yaml)",
+        "detector": "pulumi.stack",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "Pulumi",
+      "root": "infra",
+      "environment": "production",
+      "evidence": {
+        "path": "infra/Pulumi.yaml",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "stack \"production\" (infra/Pulumi.production.yaml)",
+        "detector": "pulumi.stack",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "Pulumi",
+      "root": "tools",
+      "evidence": {
+        "path": "tools/Pulumi.yaml",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "project \"shop-tools\"",
+        "detector": "pulumi.stack",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "The Pulumi project shop-infra (nodejs) in infra/Pulumi.yaml defines its resources in program code, which is not read.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "infra/Pulumi.yaml",
+          "lines": {
+            "start": 3,
+            "lines": 4
+          },
+          "matched": "runtime \"nodejs\"",
+          "detector": "pulumi.project",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "kind": "coverage",
+      "text": "The Pulumi project shop-tools (python) in tools/Pulumi.yaml defines its resources in program code, which is not read.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "tools/Pulumi.yaml",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "runtime \"python\"",
+          "detector": "pulumi.project",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm"
+  ]
+}
