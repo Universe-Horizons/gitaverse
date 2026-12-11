@@ -182,3 +182,41 @@ fn infrastructure_and_ci_files_are_wanted_by_name_then_by_folder() {
         assert_eq!(wanted(path), None, "{path}");
     }
 }
+
+#[test]
+fn each_resources_rule_names_its_own_files() {
+    for path in [
+        "k8s/api.yaml",
+        "ops/overlays/prod/patch.yaml",
+        "api-deployment.yaml",
+        "deploy/template.yaml",
+        "k8s/kustomization.yaml",
+    ] {
+        assert!(kubernetes_named(path), "{path}");
+    }
+    for path in [
+        "template.yaml",
+        "infra/api.template.json",
+        "cfn/queue.yml",
+        "cloudformation/network.json",
+        "deploy/template.yaml",
+    ] {
+        assert!(cloudformation_named(path), "{path}");
+    }
+    for path in [
+        "template.yaml",
+        "cfn/queue.yml",
+        "Chart.yaml",
+        "k8s/render.yaml",
+    ] {
+        assert!(!kubernetes_named(path), "{path}");
+    }
+    for path in [
+        "k8s/api.yaml",
+        "api-deployment.yaml",
+        "kustomization.yaml",
+        "main.tf",
+    ] {
+        assert!(!cloudformation_named(path), "{path}");
+    }
+}

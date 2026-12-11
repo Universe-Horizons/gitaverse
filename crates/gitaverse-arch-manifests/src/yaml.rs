@@ -1,13 +1,15 @@
 //! A YAML reader on the event parser of `yaml-rust2`: a small tree of scalars, sequences and
-//! mappings, each with its first and last line. Anchors and aliases are resolved (an alias shares
-//! the anchored node), `<<` merge keys are applied, and a file may hold several documents.
+//! mappings, each with its first and last line and its tag. Anchors and aliases are resolved (an
+//! alias shares the anchored node), `<<` merge keys are applied, and a file may hold several
+//! documents. A tag (`!Ref`, `!reference`) is kept beside the value it marks and changes nothing
+//! of what the value reads as.
 //!
 //! A text that does not parse gives no tree and an error with its line, never a panic.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use yaml_rust2::parser::{Event, Parser};
+use yaml_rust2::parser::{Event, Parser, Tag};
 use yaml_rust2::scanner::TScalarStyle;
 
 /// Deeper nesting than this is refused: no real deployment file needs it, and it bounds the
@@ -23,6 +25,8 @@ pub(crate) struct Node {
     pub(crate) first: u32,
     /// Its last line.
     pub(crate) last: u32,
+    /// Its tag as written (`!Ref`, `!reference`; `tag:yaml.org,2002:str` for `!!str`).
+    pub(crate) tag: Option<Arc<str>>,
 }
 
 /// A node's value.
@@ -167,11 +171,13 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Arc<Node>>, YamlError> {
 enum Frame {
     Seq {
         anchor: usize,
+        tag: Option<Arc<str>>,
         first: u32,
         items: Vec<Arc<Node>>,
     },
     Map {
         anchor: usize,
+        tag: Option<Arc<str>>,
         first: u32,
         entries: Vec<Entry>,
         key: Option<Arc<Node>>,
@@ -182,6 +188,7 @@ struct PendingScalar {
     text: String,
     plain: bool,
     anchor: usize,
+    tag: Option<Arc<str>>,
     line: u32,
 }
 
@@ -209,11 +216,12 @@ impl<'t> Builder<'t> {
         // blank and comment lines.
         self.flush(line);
         match event {
-            Event::Scalar(text, style, anchor, _) => {
+            Event::Scalar(text, style, anchor, tag) => {
                 self.pending = Some(PendingScalar {
                     text,
                     plain: style == TScalarStyle::Plain,
                     anchor,
+                    tag: tag_text(tag),
                     line,
                 });
             }
@@ -226,20 +234,23 @@ impl<'t> Builder<'t> {
                         },
                         first: line,
                         last: line,
+                        tag: None,
                     })
                 });
                 self.complete(node);
             }
-            Event::SequenceStart(anchor, _) => {
+            Event::SequenceStart(anchor, tag) => {
                 self.push(Frame::Seq {
                     anchor,
+                    tag: tag_text(tag),
                     first: line,
                     items: Vec::new(),
                 })?;
             }
-            Event::MappingStart(anchor, _) => {
+            Event::MappingStart(anchor, tag) => {
                 self.push(Frame::Map {
                     anchor,
+                    tag: tag_text(tag),
                     first: line,
                     entries: Vec::new(),
                     key: None,
@@ -286,6 +297,7 @@ impl<'t> Builder<'t> {
             },
             first: p.line,
             last,
+            tag: p.tag,
         });
         if p.anchor != 0 {
             self.anchors.insert(p.anchor, Arc::clone(&node));
@@ -332,6 +344,7 @@ fn finish(frame: Frame) -> (usize, Node) {
     match frame {
         Frame::Seq {
             anchor,
+            tag,
             first,
             items,
         } => {
@@ -342,11 +355,13 @@ fn finish(frame: Frame) -> (usize, Node) {
                     value: Value::Seq(items),
                     first,
                     last,
+                    tag,
                 },
             )
         }
         Frame::Map {
             anchor,
+            tag,
             first,
             entries,
             key,
@@ -362,10 +377,16 @@ fn finish(frame: Frame) -> (usize, Node) {
                     value: Value::Map(merge(entries)),
                     first,
                     last,
+                    tag,
                 },
             )
         }
     }
+}
+
+/// A tag as one text: its handle and its suffix.
+fn tag_text(tag: Option<Tag>) -> Option<Arc<str>> {
+    tag.map(|t| Arc::from(format!("{}{}", t.handle, t.suffix)))
 }
 
 /// Applies `<<` merge keys: explicit entries win, then earlier merge sources over later ones.

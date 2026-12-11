@@ -133,3 +133,32 @@ fn a_key_left_empty_covers_its_own_line_only() {
     assert_eq!(on.lines(), (1, 2));
     assert_eq!(on.value.entry("workflow_dispatch").unwrap().lines(), (2, 2));
 }
+
+#[test]
+fn tags_are_kept_beside_the_values_they_mark() {
+    let text = "a: !Ref Bucket\nb: !reference [.setup, script]\nc: !Sub |\n  x-${AWS::Region}\nd: plain\ne: !GetAtt\n  - Fn\n  - Arn\nf: !!str 5\ng: !If { x: 1 }\n";
+    let root = one(text);
+    let tag = |key: &str| root.get(key).unwrap().tag.as_deref().map(str::to_owned);
+    assert_eq!(tag("a").as_deref(), Some("!Ref"));
+    assert_eq!(
+        root.get_str("a"),
+        Some("Bucket"),
+        "the value reads as before"
+    );
+    assert_eq!(tag("b").as_deref(), Some("!reference"));
+    let items: Vec<&str> = root
+        .get("b")
+        .unwrap()
+        .items()
+        .iter()
+        .filter_map(|i| i.as_str())
+        .collect();
+    assert_eq!(items, [".setup", "script"]);
+    assert_eq!(tag("c").as_deref(), Some("!Sub"));
+    assert_eq!(root.get_str("c"), Some("x-${AWS::Region}\n"));
+    assert_eq!(tag("d"), None);
+    assert_eq!(tag("e").as_deref(), Some("!GetAtt"));
+    assert_eq!(tag("f").as_deref(), Some("tag:yaml.org,2002:str"));
+    assert_eq!(tag("g").as_deref(), Some("!If"));
+    assert!(root.get("g").unwrap().is_map());
+}

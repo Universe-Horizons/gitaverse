@@ -1,0 +1,27 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Resources": {
+    "ApiFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "Runtime": "nodejs20.x",
+        "Handler": "index.handler",
+        "Code": { "ZipFile": "exports.handler = async () => ({})" },
+        "Environment": {
+          "Variables": {
+            "TABLE": { "Ref": "Sessions" },
+            "SECRET": "placeholder-value"
+          }
+        }
+      }
+    },
+    "Sessions": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": { "BillingMode": "PAY_PER_REQUEST" }
+    },
+    "Reports": {
+      "Type": "AWS::RDS::DBCluster",
+      "Properties": { "Engine": "aurora-mysql" }
+    }
+  }
+}

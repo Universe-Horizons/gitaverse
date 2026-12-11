@@ -105,7 +105,8 @@
     "kubernetes",
     "terraform",
     "helm",
-    "pulumi"
+    "pulumi",
+    "cloudformation"
   ],
   "notFound": [
     "npm",
@@ -121,6 +122,7 @@
     "kubernetes",
     "terraform",
     "helm",
-    "pulumi"
+    "pulumi",
+    "cloudformation"
   ]
 }

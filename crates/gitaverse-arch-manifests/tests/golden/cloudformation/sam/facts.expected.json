@@ -1,0 +1,234 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [
+    {
+      "definition": "cloudformation",
+      "file": "template.yaml",
+      "name": "OrdersFunction",
+      "buildContext": "orders",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [
+        "TABLE_NAME",
+        "LOG_LEVEL",
+        "QUEUE_URL",
+        "API_KEY"
+      ],
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 19,
+          "lines": 18
+        },
+        "matched": "Resources.OrdersFunction (AWS::Serverless::Function)",
+        "detector": "cloudformation.function",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "cloudformation",
+      "file": "template.yaml",
+      "name": "RemoteFunction",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [
+        "TABLE_NAME",
+        "LOG_LEVEL"
+      ],
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 38,
+          "lines": 5
+        },
+        "matched": "Resources.RemoteFunction (AWS::Serverless::Function)",
+        "detector": "cloudformation.function",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "images": [],
+  "processes": [],
+  "hosting": [
+    {
+      "platform": "AWS Lambda",
+      "root": "orders",
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 19,
+          "lines": 18
+        },
+        "matched": "Resources.OrdersFunction (AWS::Serverless::Function)",
+        "detector": "cloudformation.function",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "AWS Lambda",
+      "root": "",
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 38,
+          "lines": 5
+        },
+        "matched": "Resources.RemoteFunction (AWS::Serverless::Function)",
+        "detector": "cloudformation.function",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [
+    {
+      "product": "aws-dynamodb",
+      "name": "Amazon DynamoDB",
+      "category": "database",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 44,
+          "lines": 2
+        },
+        "matched": "Resources.OrdersTable (AWS::Serverless::SimpleTable)",
+        "detector": "cloudformation.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "aws-s3",
+      "name": "Amazon S3",
+      "category": "objectStorage",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "HTTPS",
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 47,
+          "lines": 4
+        },
+        "matched": "Resources.AssetsBucket (AWS::S3::Bucket)",
+        "detector": "cloudformation.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "aws-sqs",
+      "name": "Amazon SQS",
+      "category": "queue",
+      "via": "infrastructure",
+      "relation": "publishes",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 52,
+          "lines": 2
+        },
+        "matched": "Resources.JobsQueue (AWS::SQS::Queue)",
+        "detector": "cloudformation.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "aws-sns",
+      "name": "Amazon SNS",
+      "category": "queue",
+      "via": "infrastructure",
+      "relation": "publishes",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 55,
+          "lines": 2
+        },
+        "matched": "Resources.EventsTopic (AWS::SNS::Topic)",
+        "detector": "cloudformation.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 58,
+          "lines": 5
+        },
+        "matched": "Resources.Database (AWS::RDS::DBInstance) postgres",
+        "detector": "cloudformation.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "template.yaml",
+        "lines": {
+          "start": 69,
+          "lines": 5
+        },
+        "matched": "Resources.Cache (AWS::ElastiCache::CacheCluster) redis",
+        "detector": "cloudformation.resource",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi",
+    "cloudformation"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi"
+  ]
+}

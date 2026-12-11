@@ -1,0 +1,160 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [
+    {
+      "definition": "cloudformation",
+      "file": "infra/api.template.json",
+      "name": "ApiFunction",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [
+        "TABLE",
+        "SECRET"
+      ],
+      "evidence": {
+        "path": "infra/api.template.json",
+        "lines": {
+          "start": 4,
+          "lines": 14
+        },
+        "matched": "Resources.ApiFunction (AWS::Lambda::Function)",
+        "detector": "cloudformation.function",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "images": [],
+  "processes": [],
+  "hosting": [
+    {
+      "platform": "AWS Lambda",
+      "root": "infra",
+      "evidence": {
+        "path": "infra/api.template.json",
+        "lines": {
+          "start": 4,
+          "lines": 14
+        },
+        "matched": "Resources.ApiFunction (AWS::Lambda::Function)",
+        "detector": "cloudformation.function",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [
+    {
+      "product": "aws-s3",
+      "name": "Amazon S3",
+      "category": "objectStorage",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "HTTPS",
+      "evidence": {
+        "path": "deploy/template.yaml",
+        "lines": {
+          "start": 2,
+          "lines": 2
+        },
+        "matched": "Resources.Uploads (AWS::S3::Bucket)",
+        "detector": "cloudformation.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "aws-dynamodb",
+      "name": "Amazon DynamoDB",
+      "category": "database",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "infra/api.template.json",
+        "lines": {
+          "start": 18,
+          "lines": 4
+        },
+        "matched": "Resources.Sessions (AWS::DynamoDB::Table)",
+        "detector": "cloudformation.resource",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "mysql",
+      "name": "MySQL",
+      "category": "database",
+      "via": "infrastructure",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "infra/api.template.json",
+        "lines": {
+          "start": 22,
+          "lines": 4
+        },
+        "matched": "Resources.Reports (AWS::RDS::DBCluster) aurora-mysql",
+        "detector": "cloudformation.resource",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "infra/cfn/broken.yaml is not valid YAML (line 3), so nothing was read from it",
+      "about": [],
+      "evidence": [
+        {
+          "path": "infra/cfn/broken.yaml",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "invalid YAML",
+          "detector": "cloudformation.template",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi",
+    "cloudformation"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi"
+  ]
+}

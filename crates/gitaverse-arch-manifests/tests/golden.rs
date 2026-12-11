@@ -236,7 +236,8 @@ fn every_detector_runs_and_says_what_it_did_not_find() {
             "kubernetes",
             "terraform",
             "helm",
-            "pulumi"
+            "pulumi",
+            "cloudformation"
         ]
     );
     assert_eq!(facts.not_found, facts.detectors);
@@ -293,6 +294,22 @@ fn kubernetes_and_cloudformation_are_found_by_what_their_files_hold() {
     let facts = detect(&tree, &[]);
     assert!(not_found(&facts, "kubernetes"));
     assert!(!not_found(&facts, "helm"));
+    // The same for CloudFormation templates.
+    let facts = detect(&tree_of(&["template.yaml"]), &[]);
+    assert!(!not_found(&facts, "cloudformation"));
+    let files = [read(
+        "cfn/settings.json",
+        "{ \"Resources\": { \"A\": 1 } }\n",
+    )];
+    let facts = detect(&tree_of(&["cfn/settings.json"]), &files);
+    assert!(not_found(&facts, "cloudformation"));
+    let files = [read(
+        "template.yaml",
+        "Resources:\n  Q:\n    Type: AWS::SQS::Queue\n",
+    )];
+    let facts = detect(&tree_of(&["template.yaml"]), &files);
+    assert!(!not_found(&facts, "cloudformation"));
+    assert!(not_found(&facts, "kubernetes"));
 }
 
 #[test]

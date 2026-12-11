@@ -1,0 +1,3 @@
+Resources:
+  Uploads:
+    Type: AWS::S3::Bucket

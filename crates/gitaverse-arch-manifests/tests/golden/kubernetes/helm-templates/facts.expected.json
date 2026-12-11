@@ -83,7 +83,8 @@
     "kubernetes",
     "terraform",
     "helm",
-    "pulumi"
+    "pulumi",
+    "cloudformation"
   ],
   "notFound": [
     "cargo",
@@ -98,6 +99,7 @@
     "jvm",
     "dotnet",
     "terraform",
-    "pulumi"
+    "pulumi",
+    "cloudformation"
   ]
 }
