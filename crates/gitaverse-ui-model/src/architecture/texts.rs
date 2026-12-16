@@ -648,8 +648,9 @@ pub const READ_BUTTON: &str = "Read the architecture";
 
 /// The card of a model with nothing in it.
 pub const NOTHING_FOUND_TEXT: &str = "Nothing recognisable was found here. Gitaverse looked for \
-     Cargo.toml, package.json, Dockerfiles, compose files, a Procfile, GitHub Actions workflows, \
-     Prisma schemas and SQL migrations.";
+     project manifests (Rust, JavaScript, Python, Go, Java, Kotlin, .NET), Dockerfiles, compose \
+     files, Kubernetes, Helm, Terraform, Pulumi and CloudFormation files, GitHub Actions and \
+     GitLab CI pipelines, and database schemas.";
 
 /// The line of a model read before the files changed.
 pub const STALE_TEXT: &str = "The files changed since this was read.";

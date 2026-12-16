@@ -25,9 +25,10 @@ fn the_whole_view_states_say_what_the_spec_says() {
     assert_eq!(READ_BUTTON, "Read the architecture");
     assert_eq!(
         NOTHING_FOUND_TEXT,
-        "Nothing recognisable was found here. Gitaverse looked for Cargo.toml, package.json, \
-         Dockerfiles, compose files, a Procfile, GitHub Actions workflows, Prisma schemas and SQL \
-         migrations."
+        "Nothing recognisable was found here. Gitaverse looked for project manifests (Rust, \
+         JavaScript, Python, Go, Java, Kotlin, .NET), Dockerfiles, compose files, Kubernetes, \
+         Helm, Terraform, Pulumi and CloudFormation files, GitHub Actions and GitLab CI \
+         pipelines, and database schemas."
     );
     assert_eq!(
         failed_text("permission denied"),

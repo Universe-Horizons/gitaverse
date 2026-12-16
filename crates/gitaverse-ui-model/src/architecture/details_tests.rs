@@ -315,6 +315,25 @@ fn the_overview_summarises_the_services() {
 }
 
 #[test]
+fn the_coverage_card_says_in_words_what_was_not_found() {
+    let m = model(|m| {
+        m.containers = vec![ctr("api", ContainerKind::Api)];
+        m.coverage.not_found = ["gitlab-ci", "kubernetes", "sea-orm", "future-detector"]
+            .into_iter()
+            .map(std::sync::Arc::from)
+            .collect();
+    });
+    let o = overview(&m, None);
+    assert_eq!(
+        o.coverage.get(1).map(String::as_str),
+        Some(
+            "Not found: future-detector, a GitLab CI pipeline, Kubernetes manifests, SeaORM \
+             entities."
+        )
+    );
+}
+
+#[test]
 fn an_overview_card_without_rows_is_not_drawn() {
     let m = model(|m| {
         m.containers = vec![ctr("api", ContainerKind::Api)];

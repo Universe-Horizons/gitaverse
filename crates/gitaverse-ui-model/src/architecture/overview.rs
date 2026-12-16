@@ -314,8 +314,8 @@ fn job_stages(p: &super::Pipeline) -> String {
     stages.join(" → ")
 }
 
-/// The Coverage card: what was read and by which detectors, what was not found, what a limit
-/// left out.
+/// The Coverage card: what was read and by which detectors, what was not found (in the words
+/// of what each detector looks for, as the export says it), what a limit left out.
 pub fn coverage_lines(model: &ArchModel) -> Vec<String> {
     let c = &model.coverage;
     let mut read = format!(
@@ -330,8 +330,12 @@ pub fn coverage_lines(model: &ArchModel) -> Vec<String> {
     }
     let mut out = vec![read];
     if !c.not_found.is_empty() {
-        let names: Vec<&str> = c.not_found.iter().map(AsRef::as_ref).collect();
-        out.push(format!("Not found: {}.", names.join(", ")));
+        let words: Vec<&str> = c
+            .not_found
+            .iter()
+            .map(|n| gitaverse_arch_model::looked_for(n))
+            .collect();
+        out.push(format!("Not found: {}.", words.join(", ")));
     }
     out.extend(cuts_text(model));
     out
