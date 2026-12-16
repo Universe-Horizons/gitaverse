@@ -104,6 +104,14 @@ fn check_truth(fixture: &str, m: &ArchModel, truth: &Value) {
         "{}",
         ctx("system")
     );
+    if let Some(description) = field(truth, "systemDescription") {
+        assert_eq!(
+            m.system.description.as_deref(),
+            Some(description),
+            "{}",
+            ctx("system description")
+        );
+    }
 
     for c in truth["containers"].as_array().unwrap() {
         let name = field(c, "name").unwrap();
@@ -368,6 +376,10 @@ fn check_truth(fixture: &str, m: &ArchModel, truth: &Value) {
     let json = serde_json::to_string(m).unwrap();
     for v in strs(&must_not["configValues"]) {
         assert!(!json.contains(v), "{}", ctx(v));
+    }
+    // A Secret's or a ConfigMap's name is where variables come from, never a config name.
+    for n in strs(&must_not["configNames"]) {
+        assert!(!m.config.iter().any(|k| &*k.name == n), "{}", ctx(n));
     }
 }
 

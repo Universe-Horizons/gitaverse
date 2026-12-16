@@ -12,7 +12,7 @@ use gitaverse_arch_model::{
 };
 use gitaverse_change_map::LayerMap;
 
-use super::{Builder, NOTE_WHERE_IT_RUNS, dir_of, last_segment, note, unscoped};
+use super::{Builder, NOTE_WHERE_IT_RUNS, dir_of, last_segment, note, package_name, unscoped};
 use crate::DiscoverOptions;
 
 /// The platform of what a base compose file runs.
@@ -20,6 +20,11 @@ const COMPOSE_PLATFORM: &str = "Docker Compose";
 
 /// The deployment definition of compose files.
 const COMPOSE: &str = "compose";
+
+/// The deployment definition of Helm charts. The kind of a chart's own workload is approximate
+/// (its templates, which say what it runs, are not read), and so is a link from it to a data
+/// store among the chart's dependencies.
+const HELM: &str = "helm";
 
 /// The platform of a deployment that a variant of another definition states (a kustomize
 /// overlay, a Helm values file): `None` for compose, whose variants name no platform.
@@ -33,11 +38,14 @@ fn variant_platform(definition: &str) -> Option<&'static str> {
 
 /// The kind of a container that a workload of an orchestrator or a template is, when nothing
 /// else gives one: a `CloudFormation` function is a function; a Kubernetes workload with a
-/// schedule, or a `Job`, is a job, one that serves ports an API, and any other a worker; a
-/// workload of any other definition (a compose service, a Helm chart) is `Other`.
+/// schedule, or a `Job`, is a job, one that serves ports an API, and any other a worker; a Helm
+/// chart whose values give its service a port is an API, and any other `Other` (its templates
+/// are not read, so both are approximate: see [`HELM`]); a workload of any other definition (a
+/// compose service) is `Other`.
 fn workload_kind(s: &ServiceFact) -> ContainerKind {
     match s.definition.as_ref() {
         "cloudformation" => ContainerKind::Function,
+        HELM if !s.ports.is_empty() => ContainerKind::Api,
         "k8s" => {
             let job = s.evidence.matched.split(' ').next() == Some("Job");
             if s.schedule.is_some() || job {
@@ -354,11 +362,15 @@ fn service_container(
         let kind = store.map_or_else(|| workload_kind(s), |(k, _)| k);
         container(&id, &s.name, kind, None, s.evidence.clone())
     });
+    let approximate = s.definition.as_ref() == HELM && store.is_none();
     if c.image.is_none() {
         c.image.clone_from(&s.image);
     }
     if let Some((_, p)) = store {
         c.product = Some(Arc::clone(&p.id));
+    }
+    if approximate {
+        b.fixed_confidence.insert(id.clone(), Confidence::Heuristic);
     }
     b.describe(&id, &described, ports);
     if let Some(image) = &s.image {
@@ -562,7 +574,7 @@ pub(crate) fn components(b: &mut Builder, facts: &Facts, options: &DiscoverOptio
             id.clone(),
             Component {
                 id: id.clone(),
-                name: Arc::from(unscoped(&first.name)),
+                name: Arc::from(unscoped(package_name(first))),
                 kind: ComponentKind::Package,
                 root: Arc::from(*root),
                 containers: part_of
@@ -661,7 +673,10 @@ impl<'a> Layers<'a> {
     }
 }
 
-/// A compose `depends_on` is a link when nothing else links the two containers already.
+/// A compose `depends_on` is a link when nothing else links the two containers already. So is
+/// a Helm chart's dependency on a data store chart, inferred: the chart deploys the store beside
+/// its own service, which is why it declares it, but no file read says the service uses it. Its
+/// evidence is the dependency's lines.
 pub(crate) fn depends_on(b: &mut Builder, facts: &Facts) {
     let mut by_service: BTreeMap<(&str, &str), ElementId> = BTreeMap::new();
     for s in facts.services.iter().filter(|s| s.variant.is_none()) {
@@ -685,15 +700,24 @@ pub(crate) fn depends_on(b: &mut Builder, facts: &Facts) {
             if from == to || linked.contains(&(from.clone(), to.clone())) {
                 continue;
             }
-            b.relate(
+            let helm = s.definition.as_ref() == HELM;
+            let evidence = facts
+                .services
+                .iter()
+                .find(|t| helm && t.variant.is_none() && t.file == s.file && t.name == *target)
+                .map_or_else(|| s.evidence.clone(), |t| t.evidence.clone());
+            let id = b.relate(
                 from,
                 to,
                 RelationKind::Uses,
                 None,
                 "depends on",
                 None,
-                s.evidence.clone(),
+                evidence,
             );
+            if helm {
+                b.fixed_confidence.insert(id, Confidence::Heuristic);
+            }
         }
     }
 }

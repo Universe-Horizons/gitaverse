@@ -1561,3 +1561,117 @@ Resources:
         ]
     );
 }
+
+#[test]
+fn a_go_module_is_named_after_the_last_segment_of_its_path_which_the_description_keeps() {
+    let go = |name: &str| PackageFact {
+        ecosystem: Ecosystem::Go,
+        manifest: Arc::from("go.mod"),
+        evidence: ev("go.mod", 1),
+        ..package("", name)
+    };
+    let m = build(Facts {
+        packages: vec![go("github.com/example/go-mini")],
+        ..Facts::default()
+    });
+    assert_eq!(&*m.system.name, "go-mini");
+    assert_eq!(
+        m.system.description.as_deref(),
+        Some("Go module github.com/example/go-mini")
+    );
+    let names: Vec<&str> = m.components.iter().map(|c| &*c.name).collect();
+    assert_eq!(names, ["go-mini"]);
+    // A major-version suffix is not the name.
+    let m = build(Facts {
+        packages: vec![go("github.com/example/shop/v2")],
+        ..Facts::default()
+    });
+    assert_eq!(&*m.system.name, "shop");
+    // A module path of one segment, and a package of another ecosystem, stay as they are.
+    let m = build(Facts {
+        packages: vec![go("shop")],
+        ..Facts::default()
+    });
+    assert_eq!(
+        (&*m.system.name, m.system.description.as_deref()),
+        ("shop", None)
+    );
+    let m = build(Facts {
+        packages: vec![package("", "@shop/web")],
+        ..Facts::default()
+    });
+    assert_eq!(
+        (&*m.system.name, m.system.description.as_deref()),
+        ("@shop/web", None)
+    );
+}
+
+fn helm(name: &str, ports: &[u16]) -> ServiceFact {
+    ServiceFact {
+        definition: Arc::from("helm"),
+        ports: ports.to_vec(),
+        ..service("charts/reports/Chart.yaml", name)
+    }
+}
+
+#[test]
+fn a_helm_charts_workload_is_an_api_when_its_values_give_a_port_else_other_both_approximate() {
+    let m = build(Facts {
+        services: vec![helm("reports", &[]), {
+            let mut s = helm("billing", &[8080]);
+            s.file = Arc::from("charts/billing/Chart.yaml");
+            s.evidence = ev("charts/billing/Chart.yaml", 2);
+            s
+        }],
+        ..Facts::default()
+    });
+    let kind = |name: &str| {
+        let c = m.containers.iter().find(|c| &*c.name == name).unwrap();
+        (c.kind, c.confidence)
+    };
+    assert_eq!(
+        kind("reports"),
+        (ContainerKind::Other, Confidence::Heuristic)
+    );
+    assert_eq!(kind("billing"), (ContainerKind::Api, Confidence::Heuristic));
+}
+
+#[test]
+fn a_helm_charts_data_store_dependency_is_an_inferred_link_from_its_workload() {
+    let mut chart = helm("reports", &[]);
+    chart.depends_on = vec![Arc::from("postgresql")];
+    let mut store = helm("postgresql", &[]);
+    store.image = Some(Arc::from("bitnami/postgresql"));
+    store.evidence = ev("charts/reports/Chart.yaml", 8);
+    let m = build(Facts {
+        services: vec![chart, store],
+        ..Facts::default()
+    });
+    let r = relation(&m, "ctr:helm#reports", "ctr:helm#postgresql").expect("a link");
+    assert_eq!(r.confidence, Confidence::Heuristic);
+    assert_eq!(&*r.label, "depends on");
+    assert_eq!(
+        r.evidence.first().and_then(|e| e.lines).map(|l| l.start),
+        Some(8)
+    );
+    let db = m
+        .containers
+        .iter()
+        .find(|c| &*c.name == "postgresql")
+        .unwrap();
+    assert_eq!(
+        (db.kind, db.confidence),
+        (ContainerKind::Database, Confidence::Exact)
+    );
+    // A compose `depends_on` stays exact.
+    let mut api = running("docker-compose.yml", "api", "api:1");
+    api.depends_on = vec![Arc::from("db")];
+    let mut db = running("docker-compose.yml", "db", "postgres:16");
+    db.evidence = ev("docker-compose.yml", 9);
+    let m = build(Facts {
+        services: vec![api, db],
+        ..Facts::default()
+    });
+    let r = relation(&m, "ctr:compose#api", "ctr:compose#db").expect("a link");
+    assert_eq!(r.confidence, Confidence::Exact);
+}

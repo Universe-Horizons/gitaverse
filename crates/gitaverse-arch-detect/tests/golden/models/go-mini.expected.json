@@ -2,7 +2,8 @@
   "detectors": 2,
   "system": {
     "id": "sys:system",
-    "name": "github.com/example/go-mini",
+    "name": "go-mini",
+    "description": "Go module github.com/example/go-mini",
     "evidence": [
       {
         "path": "go.mod",
@@ -227,7 +228,7 @@
   "components": [
     {
       "id": "cmp:.",
-      "name": "github.com/example/go-mini",
+      "name": "go-mini",
       "kind": "package",
       "root": "",
       "containers": [

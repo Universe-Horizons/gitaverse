@@ -29,10 +29,12 @@ flowchart LR
 
 ### System context
 
+**go-mini**: Go module github.com/example/go-mini
+
 ```mermaid
 flowchart LR
   act_user(["User<br/>≈ Actor · person"])
-  sys_system["github.com/example/go-mini<br/>Software system"]
+  sys_system["go-mini<br/>Software system"]
   ext_postgresql[("PostgreSQL<br/>External database")]
   classDef k_actor_approx fill:#FFAE93,stroke:#C2736E,stroke-width:1.5px,color:#0D0F13,stroke-dasharray:4 3;
   classDef k_database fill:#019A78,stroke:#015F4D,stroke-width:1.5px,color:#0D0F13;
@@ -49,7 +51,7 @@ flowchart LR
 
 | Element | Evidence | What matched | Confidence |
 | --- | --- | --- | --- |
-| github.com/example/go-mini | [go.mod:1](go.mod#L1) | module "github.com/example/go-mini" | exact |
+| go-mini | [go.mod:1](go.mod#L1) | module "github.com/example/go-mini" | exact |
 | User (guess) | — | A guess: a web app or an HTTP API suggests that people use it. | guess |
 | PostgreSQL | [go.mod:7](go.mod#L7) | require github.com/jackc/pgx/v5 | exact |
 |  | [internal/store/store.go:7](internal/store/store.go#L7) | import github.com/jackc/pgx/v5/pgxpool | approximate |
@@ -70,7 +72,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   act_user(["User<br/>≈ Actor · person"])
-  subgraph g_system["github.com/example/go-mini"]
+  subgraph g_system["go-mini"]
     ctr___cli["cli<br/>Command-line program · Cobra, Go"]
     ctr___server["server<br/>API · Gin, Go"]
   end
@@ -114,7 +116,7 @@ flowchart LR
 ```mermaid
 flowchart TB
   subgraph g_layer_other["Other"]
-    cmp__["github.com/example/go-mini<br/>Package · Cobra, Gin, Go"]
+    cmp__["go-mini<br/>Package · Cobra, Gin, Go"]
   end
   classDef k_neutral fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13;
   class cmp__ k_neutral;
@@ -125,7 +127,7 @@ flowchart TB
 ```mermaid
 flowchart TB
   subgraph g_layer_other["Other"]
-    cmp__["github.com/example/go-mini<br/>Package · Cobra, Gin, Go"]
+    cmp__["go-mini<br/>Package · Cobra, Gin, Go"]
   end
   classDef k_neutral fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13;
   class cmp__ k_neutral;
@@ -136,7 +138,7 @@ flowchart TB
 
 | Element | Evidence | What matched | Confidence |
 | --- | --- | --- | --- |
-| github.com/example/go-mini | [go.mod:1](go.mod#L1) | module "github.com/example/go-mini" | exact |
+| go-mini | [go.mod:1](go.mod#L1) | module "github.com/example/go-mini" | exact |
 
 </details>
 
@@ -154,7 +156,7 @@ No CI/CD workflows were found in this repository.
 
 ### What was read
 
-- Looked for and not found: Cargo manifests, cloudformation, compose files, diesel, django, dotnet, GitHub Actions workflows, gitlab-ci, helm, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), jvm, kubernetes, npm manifests, Prisma schemas, a Procfile, pulumi, python, sea-orm, SQL migrations, sqlalchemy, terraform, typeorm.
+- Looked for and not found: Cargo manifests, CloudFormation and SAM templates, compose files, Diesel schemas, Django models, .NET solutions and projects, GitHub Actions workflows, a GitLab CI pipeline, Helm charts, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), Maven and Gradle builds, Kubernetes manifests, npm manifests, Prisma schemas, a Procfile, Pulumi projects, Python projects, SeaORM entities, SQL migrations, SQLAlchemy models, Terraform files, TypeORM entities.
 - Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->

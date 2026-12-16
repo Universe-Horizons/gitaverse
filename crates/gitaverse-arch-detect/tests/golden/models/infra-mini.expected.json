@@ -164,7 +164,7 @@
           "confidence": "exact"
         }
       ],
-      "confidence": "exact"
+      "confidence": "heuristic"
     },
     {
       "id": "ctr:k8s#api",
@@ -177,8 +177,7 @@
       ],
       "config": [
         "DATABASE_URL",
-        "QUEUE_URL",
-        "api-secrets"
+        "QUEUE_URL"
       ],
       "entrypoints": [],
       "evidence": [
@@ -269,6 +268,26 @@
         }
       ],
       "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:helm#reports->ctr:helm#postgresql#uses",
+      "from": "ctr:helm#reports",
+      "to": "ctr:helm#postgresql",
+      "kind": "uses",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "charts/reports/Chart.yaml",
+          "lines": {
+            "start": 8,
+            "lines": 4
+          },
+          "matched": "dependency \"postgresql\"",
+          "detector": "helm.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "heuristic"
     },
     {
       "id": "rel:ctr:sam/functions/receipts#ReceiptsFunction->ext:aws-dynamodb#readsWrites",
@@ -886,46 +905,6 @@
           "confidence": "exact"
         }
       ]
-    },
-    {
-      "name": "api-secrets",
-      "secret": true,
-      "usedBy": [
-        "ctr:k8s#api"
-      ],
-      "hints": [],
-      "evidence": [
-        {
-          "path": "k8s/base/deployment.yaml",
-          "lines": {
-            "start": 1,
-            "lines": 29
-          },
-          "matched": "Deployment api",
-          "detector": "kubernetes.workload",
-          "confidence": "exact"
-        },
-        {
-          "path": "k8s/overlays/production/kustomization.yaml",
-          "lines": {
-            "start": 5,
-            "lines": 1
-          },
-          "matched": "overlay production builds on ../../base: Deployment api",
-          "detector": "kubernetes.kustomization",
-          "confidence": "exact"
-        },
-        {
-          "path": "k8s/overlays/staging/kustomization.yaml",
-          "lines": {
-            "start": 5,
-            "lines": 1
-          },
-          "matched": "overlay staging builds on ../../base: Deployment api",
-          "detector": "kubernetes.kustomization",
-          "confidence": "exact"
-        }
-      ]
     }
   ],
   "notes": [
@@ -1023,6 +1002,23 @@
           },
           "matched": "Ingress api hosts",
           "detector": "kubernetes.ingress",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "kind": "coverage",
+      "text": "api also takes variables from Secret api-secrets; their names are not in k8s/base/deployment.yaml.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "k8s/base/deployment.yaml",
+          "lines": {
+            "start": 28,
+            "lines": 2
+          },
+          "matched": "Deployment api envFrom",
+          "detector": "kubernetes.envFrom",
           "confidence": "exact"
         }
       ]

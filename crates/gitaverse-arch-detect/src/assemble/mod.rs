@@ -13,9 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use gitaverse_arch_model::{
-    Actor, ArchModel, Component, Confidence, ConfigKey, Container, Coverage, Deployment, ElementId,
-    Entity, Environment, Evidence, External, Facts, Flow, Note, NoteKind, Pipeline, Relation,
-    RelationKind, System, canonicalize, validate,
+    Actor, ArchModel, Component, Confidence, ConfigKey, Container, Coverage, Deployment, Ecosystem,
+    ElementId, Entity, Environment, Evidence, External, Facts, Flow, Note, NoteKind, PackageFact,
+    Pipeline, Relation, RelationKind, System, canonicalize, validate,
 };
 use gitaverse_kernel::Result;
 
@@ -114,13 +114,17 @@ pub(crate) fn assemble(facts: Facts, options: &DiscoverOptions) -> Result<ArchMo
 fn system(facts: &Facts, options: &DiscoverOptions) -> System {
     let root = facts.packages.iter().find(|p| p.root.is_empty());
     let name = root
-        .map(|p| Arc::clone(&p.name))
+        .map(|p| Arc::from(package_name(p)))
         .or_else(|| options.root_name.as_deref().map(Arc::from))
         .unwrap_or_else(|| Arc::from("system"));
+    // A name cut from a path keeps the path as the system's description.
+    let description = root
+        .filter(|p| package_name(p) != &*p.name)
+        .and_then(|p| path_words(p.ecosystem).map(|w| Arc::from(format!("{w} {}", p.name))));
     System {
         id: ElementId::system(),
         name,
-        description: None,
+        description,
         evidence: root.map(|p| vec![p.evidence.clone()]).unwrap_or_default(),
     }
 }
@@ -176,6 +180,38 @@ pub(crate) fn best_with_lifted(
         })
         .min()
         .unwrap_or(Confidence::Guess)
+}
+
+/// The name a part shows for a package: a Go module by the last segment of its path, without
+/// a major-version suffix (`github.com/shop/api/v2` is `api`); any other package by its name.
+/// Go is the one ecosystem whose package names are paths.
+pub(crate) fn package_name(p: &PackageFact) -> &str {
+    if p.ecosystem != Ecosystem::Go {
+        return &p.name;
+    }
+    let path = p.name.trim_end_matches('/');
+    let path = match path.rsplit_once('/') {
+        Some((base, last))
+            if last.len() > 1
+                && last.starts_with('v')
+                && last.bytes().skip(1).all(|b| b.is_ascii_digit()) =>
+        {
+            base
+        }
+        _ => path,
+    };
+    match path.rsplit('/').next() {
+        Some(last) if !last.is_empty() => last,
+        _ => &p.name,
+    }
+}
+
+/// The words before a package's full path where a shorter name stands for it.
+const fn path_words(ecosystem: Ecosystem) -> Option<&'static str> {
+    match ecosystem {
+        Ecosystem::Go => Some("Go module"),
+        _ => None,
+    }
 }
 
 /// `name` without its npm scope: `@shop/api` is `api`.

@@ -95,7 +95,7 @@ flowchart LR
 flowchart LR
   subgraph g_system["infra-mini"]
     ctr_helm_postgresql[("postgresql<br/>Database · bitnami/postgresql")]
-    ctr_helm_reports["reports<br/>Container · registry.gitlab.com/example/infra-mini/reports"]
+    ctr_helm_reports["reports<br/>≈ Container · registry.gitlab.com/example/infra-mini/reports"]
     ctr_k8s_api["api<br/>API · registry.gitlab.com/example/infra-mini/api:1.0.0"]
     ctr_k8s_cleanup["cleanup<br/>Job · registry.gitlab.com/example/infra-mini/cleanup:1.0.0"]
     ctr_sam_functions_receipts_ReceiptsFunction["ReceiptsFunction<br/>Function"]
@@ -106,13 +106,13 @@ flowchart LR
   ext_mysql[("MySQL<br/>≈ External database")]
   classDef k_database fill:#019A78,stroke:#015F4D,stroke-width:1.5px,color:#0D0F13;
   classDef k_database_approx fill:#019A78,stroke:#015F4D,stroke-width:1.5px,color:#0D0F13,stroke-dasharray:4 3;
-  classDef k_neutral fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13;
+  classDef k_neutral_approx fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13,stroke-dasharray:4 3;
   classDef k_queue_approx fill:#A959D4,stroke:#721D99,stroke-width:1.5px,color:#0D0F13,stroke-dasharray:4 3;
   classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
   classDef k_storage_approx fill:#48EDFF,stroke:#049A99,stroke-width:1.5px,color:#0D0F13,stroke-dasharray:4 3;
   classDef k_worker fill:#CB5A01,stroke:#8B3111,stroke-width:1.5px,color:#0D0F13;
   class ctr_helm_postgresql k_database;
-  class ctr_helm_reports k_neutral;
+  class ctr_helm_reports k_neutral_approx;
   class ctr_k8s_api k_service;
   class ctr_k8s_cleanup k_worker;
   class ctr_sam_functions_receipts_ReceiptsFunction k_service;
@@ -120,6 +120,7 @@ flowchart LR
   class ext_aws_s3 k_storage_approx;
   class ext_aws_sqs k_queue_approx;
   class ext_mysql k_database_approx;
+  ctr_helm_reports -.->|"depends on"| ctr_helm_postgresql
   ctr_sam_functions_receipts_ReceiptsFunction -.->|"HTTPS/JSON"| ext_aws_dynamodb
 ```
 
@@ -131,17 +132,17 @@ flowchart LR
     ctr_sam_functions_receipts_ReceiptsFunction["ReceiptsFunction<br/>Function"]
   end
   subgraph g_platform_1["Helm"]
-    ctr_helm_reports["reports<br/>Container · registry.gitlab.com/example/infra-mini/reports"]
+    ctr_helm_reports["reports<br/>≈ Container · registry.gitlab.com/example/infra-mini/reports"]
   end
   subgraph g_platform_2["Kubernetes"]
     ctr_k8s_api["api<br/>API · registry.gitlab.com/example/infra-mini/api:1.0.0"]
     ctr_k8s_cleanup["cleanup<br/>Job · registry.gitlab.com/example/infra-mini/cleanup:1.0.0"]
   end
-  classDef k_neutral fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13;
+  classDef k_neutral_approx fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13,stroke-dasharray:4 3;
   classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
   classDef k_worker fill:#CB5A01,stroke:#8B3111,stroke-width:1.5px,color:#0D0F13;
   class ctr_sam_functions_receipts_ReceiptsFunction k_service;
-  class ctr_helm_reports k_neutral;
+  class ctr_helm_reports k_neutral_approx;
   class ctr_k8s_api k_service;
   class ctr_k8s_cleanup k_worker;
 ```
@@ -173,10 +174,11 @@ What differs between environments:
 | Element | Evidence | What matched | Confidence |
 | --- | --- | --- | --- |
 | postgresql | [charts/reports/Chart.yaml:8-11](charts/reports/Chart.yaml#L8-L11) | dependency "postgresql" | exact |
-| reports | [charts/reports/Chart.yaml:2](charts/reports/Chart.yaml#L2) | chart "reports" | exact |
+| reports (approximate) | [charts/reports/Chart.yaml:2](charts/reports/Chart.yaml#L2) | chart "reports" | exact |
 | api | [k8s/base/deployment.yaml:1-29](k8s/base/deployment.yaml#L1-L29) | Deployment api | exact |
 | cleanup | [k8s/base/cronjob.yaml:1-17](k8s/base/cronjob.yaml#L1-L17) | CronJob cleanup | exact |
 | ReceiptsFunction | [sam/template.yaml:11-21](sam/template.yaml#L11-L21) | Resources.ReceiptsFunction (AWS::Serverless::Function) | exact |
+| reports → postgresql: depends on (approximate) | [charts/reports/Chart.yaml:8-11](charts/reports/Chart.yaml#L8-L11) | dependency "postgresql" | exact |
 | ReceiptsFunction → Amazon DynamoDB: HTTPS/JSON (approximate) | [sam/functions/receipts/app.py:6](sam/functions/receipts/app.py#L6) | boto3 resource "dynamodb" | approximate |
 | production | [.gitlab-ci.yml:22-29](.gitlab-ci.yml#L22-L29) | job "deploy-production" | exact |
 |  | [charts/reports/values-production.yaml:3](charts/reports/values-production.yaml#L3) | values-production.yaml image.repository | exact |
@@ -282,8 +284,9 @@ flowchart LR
 
 ### What was read
 
-- Looked for and not found: Cargo manifests, compose files, diesel, django, Dockerfiles, dotnet, HTTP routes and queue consumers, GitHub Actions workflows, go, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), jvm, npm manifests, Prisma schemas, a Procfile, pulumi, python, sea-orm, SQL migrations, sqlalchemy, typeorm.
+- Looked for and not found: Cargo manifests, compose files, Diesel schemas, Django models, Dockerfiles, .NET solutions and projects, HTTP routes and queue consumers, GitHub Actions workflows, Go modules, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), Maven and Gradle builds, npm manifests, Prisma schemas, a Procfile, Pulumi projects, Python projects, SeaORM entities, SQL migrations, SQLAlchemy models, TypeORM entities.
 - The ingress api in k8s/base/ingress.yaml serves the host names api.example.com.
+- api also takes variables from Secret api-secrets; their names are not in k8s/base/deployment.yaml.
 - charts/reports/templates holds 1 template of the chart reports, which is not read: Helm renders it from the values.
 - Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 

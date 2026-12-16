@@ -239,9 +239,11 @@ fn the_shop_names_its_layers_in_the_legend_and_says_what_was_read() {
     let read = section(&doc, "What was read");
     assert!(
         read.contains(
-            "- Looked for and not found: Cargo manifests, cloudformation, diesel, django, dotnet, \
-             gitlab-ci, go, helm, jvm, kubernetes, a Procfile, pulumi, python, sea-orm, \
-             SQL migrations, sqlalchemy, terraform, typeorm.\n"
+            "- Looked for and not found: Cargo manifests, CloudFormation and SAM templates, \
+             Diesel schemas, Django models, .NET solutions and projects, a GitLab CI pipeline, \
+             Go modules, Helm charts, Maven and Gradle builds, Kubernetes manifests, a Procfile, \
+             Pulumi projects, Python projects, SeaORM entities, SQL migrations, SQLAlchemy \
+             models, Terraform files, TypeORM entities.\n"
         ),
         "{read}"
     );
@@ -400,5 +402,19 @@ fn the_new_fixtures_wear_the_colours_of_their_kinds_and_the_legend_lists_what_is
             worn.iter().all(|c| kind_of_class(c) == Some(kind)),
             "{element} wears {worn:?}, not {kind}"
         );
+    }
+}
+
+#[test]
+fn every_detector_of_every_fixture_says_in_words_what_it_looked_for() {
+    for (name, dir) in FIXTURES {
+        let m = fixture_model(dir);
+        for d in &m.coverage.detectors {
+            assert_ne!(
+                gitaverse_arch_model::looked_for(d),
+                &**d,
+                "{name}: the detector {d} has no plain words"
+            );
+        }
     }
 }

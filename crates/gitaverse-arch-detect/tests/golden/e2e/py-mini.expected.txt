@@ -254,7 +254,7 @@ No CI/CD workflows were found in this repository.
 
 ### What was read
 
-- Looked for and not found: Cargo manifests, cloudformation, diesel, django, dotnet, GitHub Actions workflows, gitlab-ci, go, helm, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), jvm, kubernetes, npm manifests, Prisma schemas, a Procfile, pulumi, sea-orm, terraform, typeorm.
+- Looked for and not found: Cargo manifests, CloudFormation and SAM templates, Diesel schemas, Django models, .NET solutions and projects, GitHub Actions workflows, a GitLab CI pipeline, Go modules, Helm charts, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), Maven and Gradle builds, Kubernetes manifests, npm manifests, Prisma schemas, a Procfile, Pulumi projects, SeaORM entities, Terraform files, TypeORM entities.
 - Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->

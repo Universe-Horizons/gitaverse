@@ -100,6 +100,9 @@
     ],
     "configValues": [
       "placeholder-value"
+    ],
+    "configNames": [
+      "api-secrets"
     ]
   },
   "notes": "Hand written. No program source but one function: Kubernetes workloads (a Deployment served by a Service and an Ingress, a CronJob) with staging and production overlays, a Helm chart whose Bitnami postgresql dependency is a database, Terraform for two environments (MySQL, a bucket, a queue, an ECS service), a SAM function with its table, and a GitLab pipeline whose production deploy is started by hand. What the infrastructure code declares is a managed external system."

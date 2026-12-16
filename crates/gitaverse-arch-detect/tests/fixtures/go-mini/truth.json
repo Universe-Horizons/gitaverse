@@ -1,6 +1,7 @@
 {
   "fixture": "go-mini",
-  "system": "github.com/example/go-mini",
+  "system": "go-mini",
+  "systemDescription": "Go module github.com/example/go-mini",
   "containers": [
     {
       "name": "server",

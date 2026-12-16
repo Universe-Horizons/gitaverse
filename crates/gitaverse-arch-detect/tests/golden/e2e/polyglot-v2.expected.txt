@@ -380,7 +380,7 @@ flowchart LR
 
 ### What was read
 
-- Looked for and not found: Cargo manifests, cloudformation, diesel, django, dotnet, gitlab-ci, go, helm, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), jvm, kubernetes, a Procfile, pulumi, python, sea-orm, SQL migrations, sqlalchemy, terraform, typeorm.
+- Looked for and not found: Cargo manifests, CloudFormation and SAM templates, Diesel schemas, Django models, .NET solutions and projects, a GitLab CI pipeline, Go modules, Helm charts, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), Maven and Gradle builds, Kubernetes manifests, a Procfile, Pulumi projects, Python projects, SeaORM entities, SQL migrations, SQLAlchemy models, Terraform files, TypeORM entities.
 - Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->
