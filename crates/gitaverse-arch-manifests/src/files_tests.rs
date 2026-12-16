@@ -220,3 +220,25 @@ fn each_resources_rule_names_its_own_files() {
         assert!(!cloudformation_named(path), "{path}");
     }
 }
+
+#[test]
+fn infrastructure_under_a_test_folder_is_not_wanted_but_a_test_environment_is() {
+    for path in [
+        "tests/e2e/deployment.yaml",
+        "e2e/k8s/api.yaml",
+        "test/main.tf",
+        "services/api/__tests__/template.yaml",
+        "tests/charts/web/Chart.yaml",
+        "test/infra/Pulumi.yaml",
+    ] {
+        assert_eq!(role(path), None, "{path}");
+    }
+    for path in [
+        "k8s/overlays/test/kustomization.yaml",
+        "infra/environments/test/main.tf",
+        "deploy/test-deployment.yaml",
+        "testing/k8s/deployment.yaml",
+    ] {
+        assert!(role(path).is_some(), "{path}");
+    }
+}

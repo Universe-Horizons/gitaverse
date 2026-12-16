@@ -185,12 +185,15 @@ pub(crate) fn detect(input: &Input<'_>, facts: &mut Facts) {
         }
     }
 
-    // The packages of the tree: a declared name, else the folder's.
+    // The packages of the tree: a declared name, else the folder's. A folder under a test folder
+    // without a declared name holds what the tests need (`tests/requirements.txt`): no package.
     let mut named: BTreeMap<&str, String> = BTreeMap::new();
     for (dir, d) in &dirs {
         if let Some(declared) = &d.name {
             named.insert(dir, declared.name.clone());
-        } else if d.deps.iter().any(|r| r.kind != DepKind::Build) || !d.scripts.is_empty() {
+        } else if !in_test_folder(dir)
+            && (d.deps.iter().any(|r| r.kind != DepKind::Build) || !d.scripts.is_empty())
+        {
             named.insert(dir, folder_name(dir).to_owned());
         }
     }
@@ -440,6 +443,11 @@ pub(crate) fn requirement_name(text: &str) -> Option<&str> {
     let follows =
         rest.is_empty() || rest.starts_with(['[', '(', '<', '>', '=', '!', '~', ';', '@', ',']);
     follows.then_some(name)
+}
+
+/// Whether `dir` is a test folder (`tests`, `test`) or lies under one.
+fn in_test_folder(dir: &str) -> bool {
+    dir.split('/').any(|s| s == "tests" || s == "test")
 }
 
 /// The kind of what an extra, a group or a requirement file holds.

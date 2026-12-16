@@ -46,6 +46,16 @@ const DEFAULT_STAGE: &str = "test";
 /// How deep `extends` is followed.
 const MAX_EXTENDS: usize = 10;
 
+/// The most work spent applying templates in one pipeline: each template applied and each entry
+/// merged counts one. Templates that extend many templates each, or mappings shared through
+/// aliases, would otherwise make the work grow exponentially with the file.
+const MAX_TEMPLATE_WORK: u32 = 1_000_000;
+
+/// The most `needs` one pipeline gets from the order of its stages (a job without `needs` waits
+/// for every job of the nearest earlier stage): two large stages would otherwise give a number of
+/// links that grows with the square of the file.
+const MAX_STAGE_NEEDS: usize = 50_000;
+
 /// The tag of a reference to another job's key.
 const REFERENCE: &str = "!reference";
 
@@ -55,6 +65,31 @@ static INPUT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\$\[\[(.*?
 /// The input an interpolation reads.
 static INPUT_PATH: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\binputs(?:\.[A-Za-z_][A-Za-z0-9_-]*)+").ok());
+
+/// What is left of [`MAX_TEMPLATE_WORK`], and whether some work was refused.
+struct Work {
+    left: u32,
+    cut: bool,
+}
+
+impl Work {
+    fn new() -> Self {
+        Self {
+            left: MAX_TEMPLATE_WORK,
+            cut: false,
+        }
+    }
+
+    /// Spends one unit: `false` (and the cut recorded) when none is left.
+    fn spend(&mut self) -> bool {
+        if self.left == 0 {
+            self.cut = true;
+            return false;
+        }
+        self.left -= 1;
+        true
+    }
+}
 
 /// Text as people read it: each `$[[ inputs.x ]]` becomes `per inputs.x`.
 fn readable_text(text: &str) -> String {
@@ -90,6 +125,7 @@ fn pipeline(path: &str, root: &Node, facts: &mut Facts) {
         .and_then(|e| e.value.as_str())
         .map_or_else(|| ".gitlab-ci.yml".to_owned(), readable_text);
     let stages = stages(root);
+    let mut work = Work::new();
     // The jobs: top-level mappings that are neither keywords nor hidden.
     let jobs: Vec<(&Entry, &str, Arc<Node>)> = root
         .entries()
@@ -100,7 +136,7 @@ fn pipeline(path: &str, root: &Node, facts: &mut Facts) {
                 (
                     e,
                     key,
-                    resolved(root, &e.value, 0, &mut vec![key.to_owned()]),
+                    resolved(root, &e.value, 0, &mut vec![key.to_owned()], &mut work),
                 )
             })
         })
@@ -115,6 +151,7 @@ fn pipeline(path: &str, root: &Node, facts: &mut Facts) {
         rule_triggers(path, rules, &mut triggers);
     }
     let mut job_facts = Vec::new();
+    let (mut stage_needs, mut stage_needs_cut) = (0_usize, false);
     for (i, (entry, key, job)) in jobs.iter().enumerate() {
         if let Some(rules) = job.get("rules") {
             rule_triggers(path, rules, &mut triggers);
@@ -122,9 +159,17 @@ fn pipeline(path: &str, root: &Node, facts: &mut Facts) {
         if let Some(only) = job.get("only") {
             only_triggers(path, only, &mut triggers);
         }
-        let needs = match job.get("needs") {
-            Some(n) => needs_of(n),
-            None => earlier_stage_jobs(&jobs, &placed, placed.get(i).copied().flatten()),
+        let needs = if let Some(n) = job.get("needs") {
+            needs_of(n)
+        } else {
+            let earlier = earlier_stage_jobs(&jobs, &placed, placed.get(i).copied().flatten());
+            if stage_needs + earlier.len() > MAX_STAGE_NEEDS {
+                stage_needs_cut = true;
+                Vec::new()
+            } else {
+                stage_needs += earlier.len();
+                earlier
+            }
         };
         let environment = job
             .get("environment")
@@ -149,7 +194,7 @@ fn pipeline(path: &str, root: &Node, facts: &mut Facts) {
             needs,
             environment,
             manual,
-            steps: steps(path, root, &job_name, job),
+            steps: steps(path, root, &job_name, job, &mut work),
             evidence: evidence(
                 path,
                 entry.lines(),
@@ -171,6 +216,32 @@ fn pipeline(path: &str, root: &Node, facts: &mut Facts) {
     }
     if let Some(include) = root.entry("include") {
         facts.notes.push(include_note(path, include));
+    }
+    if work.cut {
+        facts.notes.push(limit_note(
+            path,
+            root,
+            "gitlab-ci.extends",
+            "extends",
+            format!(
+                "The templates of {path} (extends and !reference) were applied in part: \
+                 following all of them is more than the {MAX_TEMPLATE_WORK} steps the detector \
+                 takes, so some jobs may lack keys their templates set."
+            ),
+        ));
+    }
+    if stage_needs_cut {
+        facts.notes.push(limit_note(
+            path,
+            root,
+            "gitlab-ci.stages",
+            "stages",
+            format!(
+                "The order of the stages of {path} is drawn as {stage_needs} links between jobs: \
+                 more would pass the limit of {MAX_STAGE_NEEDS}, so some jobs show no job they \
+                 wait for."
+            ),
+        ));
     }
     let proof = match name_entry {
         Some(n) => evidence(
@@ -246,7 +317,13 @@ fn needs_of(needs: &Node) -> Vec<Arc<str>> {
 
 /// A job with its templates applied: its own keys first, then those of each name of `extends`,
 /// the last name listed first, each template read with its own `extends`.
-fn resolved(root: &Node, job: &Arc<Node>, depth: usize, chain: &mut Vec<String>) -> Arc<Node> {
+fn resolved(
+    root: &Node,
+    job: &Arc<Node>,
+    depth: usize,
+    chain: &mut Vec<String>,
+    work: &mut Work,
+) -> Arc<Node> {
     let names: Vec<String> = match job.get("extends") {
         Some(e) if e.is_seq() => e
             .items()
@@ -263,41 +340,45 @@ fn resolved(root: &Node, job: &Arc<Node>, depth: usize, chain: &mut Vec<String>)
     };
     let mut out = Arc::clone(job);
     for name in names.iter().rev() {
-        if depth >= MAX_EXTENDS || chain.contains(name) {
+        if depth >= MAX_EXTENDS || chain.contains(name) || !work.spend() {
             continue;
         }
         let Some(template) = root.get(name).filter(|t| t.is_map()) else {
             continue;
         };
         chain.push(name.clone());
-        let template = resolved(root, template, depth + 1, chain);
+        let template = resolved(root, template, depth + 1, chain, work);
         chain.pop();
-        out = merge(&out, &template);
+        out = merge(&out, &template, work);
     }
     out
 }
 
 /// `over` with the keys of `under` it does not set; two mappings merge key by key, anything else
-/// keeps `over`'s value.
-fn merge(over: &Arc<Node>, under: &Arc<Node>) -> Arc<Node> {
+/// keeps `over`'s value. Each entry of either mapping spends one unit of `work`; with none left,
+/// `over` stays as it is.
+fn merge(over: &Arc<Node>, under: &Arc<Node>, work: &mut Work) -> Arc<Node> {
     if !over.is_map() || !under.is_map() {
         return Arc::clone(over);
     }
-    let mut entries: Vec<Entry> = over
-        .entries()
-        .iter()
-        .map(|e| match (e.key_str(), e.value.is_map()) {
-            (Some(key), true) => match under.get(key) {
-                Some(below) => Entry {
-                    key: Arc::clone(&e.key),
-                    value: merge(&e.value, below),
-                },
-                None => e.clone(),
-            },
-            _ => e.clone(),
-        })
-        .collect();
+    let mut entries: Vec<Entry> = Vec::with_capacity(over.entries().len());
+    for e in over.entries() {
+        if !work.spend() {
+            return Arc::clone(over);
+        }
+        let merged = match (e.key_str(), e.value.is_map()) {
+            (Some(key), true) => under.get(key).map(|below| Entry {
+                key: Arc::clone(&e.key),
+                value: merge(&e.value, below, work),
+            }),
+            _ => None,
+        };
+        entries.push(merged.unwrap_or_else(|| e.clone()));
+    }
     for e in under.entries() {
+        if !work.spend() {
+            return Arc::clone(over);
+        }
         if e.key_str().is_some_and(|k| over.get(k).is_none()) {
             entries.push(e.clone());
         }
@@ -312,10 +393,10 @@ fn merge(over: &Arc<Node>, under: &Arc<Node>) -> Arc<Node> {
 
 /// What a `!reference [<job>, <key>, ...]` stands for: that key of that job (its templates
 /// applied), one hop deep.
-fn reference(root: &Node, node: &Node) -> Option<Arc<Node>> {
+fn reference(root: &Node, node: &Node, work: &mut Work) -> Option<Arc<Node>> {
     let mut path = node.items().iter().map(|i| i.as_str().map(str::trim));
     let job = path.next()??;
-    let mut target = resolved(root, root.get(job)?, 0, &mut vec![job.to_owned()]);
+    let mut target = resolved(root, root.get(job)?, 0, &mut vec![job.to_owned()], work);
     for key in path {
         let next = Arc::clone(target.get(key?)?);
         target = next;
@@ -330,9 +411,9 @@ fn is_reference(node: &Node) -> bool {
 /// The commands of a job's `script`, each with its node: a `!reference` stands for the list or
 /// the command it names (a reference inside it is not followed, and its own items are never
 /// commands).
-fn commands(root: &Node, script: &Arc<Node>) -> Vec<Arc<Node>> {
+fn commands(root: &Node, script: &Arc<Node>, work: &mut Work) -> Vec<Arc<Node>> {
     let script = if is_reference(script) {
-        match reference(root, script) {
+        match reference(root, script, work) {
             Some(target) if !is_reference(&target) => target,
             _ => return Vec::new(),
         }
@@ -349,7 +430,7 @@ fn commands(root: &Node, script: &Arc<Node>) -> Vec<Arc<Node>> {
             out.push(Arc::clone(item));
             continue;
         }
-        let Some(target) = reference(root, item).filter(|t| !is_reference(t)) else {
+        let Some(target) = reference(root, item, work).filter(|t| !is_reference(t)) else {
             continue;
         };
         if target.is_seq() {
@@ -362,11 +443,11 @@ fn commands(root: &Node, script: &Arc<Node>) -> Vec<Arc<Node>> {
 }
 
 /// The recognised steps of a job's `script`.
-fn steps(path: &str, root: &Node, job: &str, node: &Node) -> Vec<StepFact> {
+fn steps(path: &str, root: &Node, job: &str, node: &Node, work: &mut Work) -> Vec<StepFact> {
     let Some(script) = node.get("script") else {
         return Vec::new();
     };
-    commands(root, script)
+    commands(root, script, work)
         .iter()
         .enumerate()
         .filter_map(|(i, command)| {
@@ -507,6 +588,22 @@ fn trigger(
         kind,
         detail: detail.map(Arc::from),
         evidence: evidence(path, lines, "gitlab-ci.trigger", matched, Confidence::Exact),
+    }
+}
+
+/// A coverage note that a limit of the detector cut what it read of the pipeline.
+fn limit_note(path: &str, root: &Node, rule: &str, matched: &str, text: String) -> Note {
+    Note {
+        kind: NoteKind::Coverage,
+        text: Arc::from(text),
+        about: Vec::new(),
+        evidence: vec![evidence(
+            path,
+            (root.first, root.last),
+            rule,
+            matched,
+            Confidence::Exact,
+        )],
     }
 }
 

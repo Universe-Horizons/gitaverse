@@ -296,3 +296,32 @@ fn local_paths_and_workspace_sources_name_members() {
     assert_eq!(&*api.deps[0].name, "core");
     assert_eq!(api.deps[0].member_root.as_deref(), Some("libs/core"));
 }
+
+#[test]
+fn what_a_test_folder_needs_is_no_package() {
+    let facts = run(
+        &[
+            (
+                "pyproject.toml",
+                "[project]\nname = \"mylib\"\ndependencies = [\"requests\"]\n",
+            ),
+            ("tests/requirements.txt", "pytest\npsycopg2\n"),
+            ("services/api/test/requirements.txt", "redis\n"),
+            ("tests/tool/pyproject.toml", "[project]\nname = \"tool\"\n"),
+        ],
+        &[],
+    );
+    let names: Vec<&str> = facts.packages.iter().map(|p| &*p.name).collect();
+    assert_eq!(
+        names,
+        ["mylib", "tool"],
+        "a declared name is still a package"
+    );
+    assert!(
+        deps(&facts)
+            .iter()
+            .all(|(n, _)| n != "psycopg2" && n != "redis"),
+        "{:?}",
+        deps(&facts)
+    );
+}

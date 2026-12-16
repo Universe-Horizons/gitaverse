@@ -203,9 +203,10 @@ const KUBERNETES_WORDS: [&str; 5] = ["deployment", "statefulset", "cronjob", "se
 const CLOUDFORMATION_DIRS: [&str; 2] = ["cloudformation", "cfn"];
 
 /// The infrastructure and CI files, after every earlier arm: files that hold only values first
-/// (never read, in any folder), then rules on the file's name, then rules on a folder.
+/// (never read, in any folder) and files under a test folder (never read, see
+/// [`in_test_folder`]), then rules on the file's name, then rules on a folder.
 fn infrastructure(dir: &str, name: &str) -> Option<FileKind> {
-    if holds_values(name) {
+    if holds_values(name) || in_test_folder(dir) {
         return None;
     }
     let kind = match name {
@@ -219,6 +220,26 @@ fn infrastructure(dir: &str, name: &str) -> Option<FileKind> {
         _ => return None,
     };
     Some(kind)
+}
+
+/// Folders of tests: what they deploy is set up for a test, not the system's own.
+const TEST_DIRS: [&str; 3] = ["tests", "__tests__", "e2e"];
+
+/// Folders that name an environment by their child folder (`overlays/test`).
+const ENVIRONMENT_PARENTS: [&str; 4] = ["overlays", "environments", "envs", "env"];
+
+/// Whether `dir` is under a test folder: `tests`, `__tests__`, `e2e`, or `test` unless it names an
+/// environment (`overlays/test`, `environments/test`).
+fn in_test_folder(dir: &str) -> bool {
+    let segments: Vec<&str> = dir.split('/').collect();
+    segments.iter().enumerate().any(|(i, s)| {
+        TEST_DIRS.contains(s)
+            || (*s == "test"
+                && !i
+                    .checked_sub(1)
+                    .and_then(|p| segments.get(p))
+                    .is_some_and(|parent| ENVIRONMENT_PARENTS.contains(parent)))
+    })
 }
 
 /// `*.tfvars`, `*.tfvars.json` and `Pulumi.<stack>.yaml`: values, whose names in the tree say
