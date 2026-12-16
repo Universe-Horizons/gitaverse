@@ -26,7 +26,9 @@
 //! - `--out <folder>`: where the pictures and `index.html` go (created when missing).
 //! - `--model <architecture.json>`: adds the pictures of that saved model (for example the one
 //!   the `discover` example of `gitaverse-arch-detect` writes for this repository), served by a
-//!   fake bridge as the discovery of a repository named `gitaverse`.
+//!   fake bridge as the discovery of a repository named `gitaverse`. With another repository's
+//!   model, the states of Gitaverse's own parts that it does not have (a component to select,
+//!   the part `gitaverse`) are skipped, each said in one line.
 //! - `--root <source tree>`: where that model's cited lines are read (default: this workspace).
 //! - `--mock <folder>`: the approved mock's pictures, copied into `<out>/mock/` and shown beside
 //!   the captures of the same states.
@@ -72,6 +74,8 @@ mod run;
 mod scenes;
 #[cfg(target_os = "macos")]
 mod table;
+#[cfg(all(test, target_os = "macos"))]
+mod tests;
 
 #[cfg(not(target_os = "macos"))]
 fn main() {

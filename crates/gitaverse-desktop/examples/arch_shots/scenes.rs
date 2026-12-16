@@ -12,10 +12,10 @@ use gitaverse_ui_model::architecture::{
 use gitaverse_ui_model::test_support::FakeBridge;
 use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
 
-use crate::driver::{Driver, Open, card_selector, titles};
+use crate::driver::{Driver, Open, card_selector, part_in, titles};
 use crate::fixtures::{self, ExportCase};
 use crate::measure;
-use crate::run::Run;
+use crate::run::{Mode, Run};
 use crate::table::Scene;
 
 /// The two other themes and the words their pictures' names carry.
@@ -491,31 +491,67 @@ fn model<D: Driver>(run: &Rc<Run>, large: bool) {
         d.diagram(diagram);
         d.shot(name);
     }
+    // The two selections below are of Gitaverse's own parts: a model of another repository may
+    // have no component or no part named "gitaverse", and then the state is skipped, said on the
+    // terminal. Neither is set up when the run does not take its state.
+    //
     // In Components, the first card of the first band selected: its card leaves out the prefix
     // the crates share, Details gives its full name.
-    d.diagram(Diagram::Components);
-    let first = d
-        .store()
-        .state()
-        .active_architecture()
-        .and_then(|v| v.layout.as_deref())
-        .and_then(|l| {
-            let i = l.lanes.first()?.nodes.first()?;
-            l.nodes.get(*i)?.id.clone()
-        })
-        .unwrap_or_else(|| panic!("Components draws no part"));
-    give_first_lines(run, &bridge, &document, &first);
-    d.store().select_arch_element(Some(first));
-    d.rest();
-    d.shot("gitaverse-select-component-dark");
-    d.store().select_arch_element(None);
-    d.rest();
+    if wanted(run, COMPONENT) {
+        d.diagram(Diagram::Components);
+        let first = d
+            .store()
+            .state()
+            .active_architecture()
+            .and_then(|v| v.layout.as_deref())
+            .and_then(|l| {
+                let i = l.lanes.first()?.nodes.first()?;
+                l.nodes.get(*i)?.id.clone()
+            });
+        match first {
+            Some(first) => {
+                give_first_lines(run, &bridge, &document, &first);
+                d.store().select_arch_element(Some(first));
+                d.rest();
+                d.shot(COMPONENT);
+                d.store().select_arch_element(None);
+                d.rest();
+            }
+            None => skipped(COMPONENT, "Components draws no part"),
+        }
+    }
     // The desktop selected, its first evidence row open on the cited lines, read from the source
     // tree as the core reads them.
-    d.diagram(Diagram::Containers);
-    let desktop = d.part("gitaverse");
-    give_first_lines(run, &bridge, &document, &desktop);
-    d.store().select_arch_element(Some(desktop));
-    d.rest();
-    d.shot("gitaverse-select-desktop-evidence-dark");
+    if wanted(run, DESKTOP) {
+        d.diagram(Diagram::Containers);
+        match part_in(&d.st(), "gitaverse") {
+            Some(desktop) => {
+                give_first_lines(run, &bridge, &document, &desktop);
+                d.store().select_arch_element(Some(desktop));
+                d.rest();
+                d.shot(DESKTOP);
+            }
+            None => skipped(DESKTOP, "Containers has no part named gitaverse"),
+        }
+    }
+}
+
+/// The state of Gitaverse's first component selected.
+const COMPONENT: &str = "gitaverse-select-component-dark";
+
+/// The state of Gitaverse's desktop selected, its first evidence row open.
+const DESKTOP: &str = "gitaverse-select-desktop-evidence-dark";
+
+/// Whether `run` takes the state `name`: writes its picture, or measures in it.
+fn wanted(run: &Run, name: &str) -> bool {
+    let state = Run::state(name);
+    match &run.mode {
+        Mode::Capture(_) => run.cfg.wants(state),
+        Mode::Measure(target) => target.borrow().states.contains(&state.name),
+    }
+}
+
+/// Says on the terminal that the state `name` was skipped: what the model cannot draw.
+fn skipped(name: &str, why: &str) {
+    println!("skipped {name}: {why} in this model");
 }
