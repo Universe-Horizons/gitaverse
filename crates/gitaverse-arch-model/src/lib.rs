@@ -52,5 +52,5 @@ pub use crate::model::{
     NoteKind, Origin, Pipeline, PipelineSystem, Relation, RelationKind, SCHEMA, StepKind, System,
     Trigger, TriggerKind,
 };
-pub use crate::names::with_names;
+pub use crate::names::{looked_for, with_names};
 pub use crate::tone::{Tone, layer_tone, tone_of, tone_of_container, tone_of_external};

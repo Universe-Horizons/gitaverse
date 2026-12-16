@@ -1,4 +1,5 @@
-//! Unit tests of `names`: element ids in the values of the diff become names.
+//! Unit tests of `names`: element ids in the values of the diff become names, and detectors
+//! say in plain words what they looked for.
 
 use super::*;
 
@@ -52,4 +53,52 @@ fn an_unknown_id_is_left_alone() {
         "ctr:zz#queue on Docker Compose, api"
     );
     assert_eq!(with_names("", &names()), "");
+}
+
+/// Every detector of the manifest and code crates, as `Coverage::detectors` lists them.
+const DETECTORS: [&str; 27] = [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi",
+    "cloudformation",
+    "gitlab-ci",
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm",
+];
+
+#[test]
+fn every_detector_says_in_plain_words_what_it_looked_for() {
+    for name in DETECTORS {
+        let words = looked_for(name);
+        assert_ne!(words, name, "{name} has no plain words");
+        assert!(!words.is_empty(), "{name}");
+    }
+    assert_eq!(looked_for("sea-orm"), "SeaORM entities");
+    assert_eq!(looked_for("gitlab-ci"), "a GitLab CI pipeline");
+    assert_eq!(looked_for("kubernetes"), "Kubernetes manifests");
+}
+
+#[test]
+fn an_unknown_detector_stays_as_it_is() {
+    assert_eq!(looked_for("future-detector"), "future-detector");
 }
