@@ -539,7 +539,7 @@ flowchart LR
 
 ### What was read
 
-- Looked for and not found: Cargo manifests, kubernetes, a Procfile, SQL migrations.
+- Looked for and not found: Cargo manifests, Kubernetes manifests, a Procfile, SQL migrations.
 - Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->

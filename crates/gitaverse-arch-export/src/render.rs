@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use gitaverse_arch_model::{
     ArchModel, BranchKind, Confidence, ElementId, ElementKind, Evidence, ExportSections,
     ExternalCategory, Flow, FlowStep, Gate, Job, NoteKind, Origin, Pipeline, Relation,
-    RelationKind, StepKind, Tone, canonicalize, tone_of,
+    RelationKind, StepKind, Tone, canonicalize, looked_for, tone_of,
 };
 
 use crate::chart::{Flowchart, Link, MAX_BLOCK_CHARS, Node, Shape};
@@ -231,26 +231,6 @@ fn route_notes(model: &ArchModel, sections: ExportSections) -> Routed {
 /// The bullet of "What was read" that is always there: what discovery leaves out on purpose.
 const LEFT_OUT: &str = "Left out on purpose: test data folders (fixtures, testdata, golden, \
                         snapshots), test code, build scripts, benches and examples.";
-
-/// The words of a detector's name in "Looked for and not found"; a name the table does not know
-/// is its own words.
-fn looked_for(name: &str) -> &str {
-    match name {
-        "cargo" => "Cargo manifests",
-        "npm" => "npm manifests",
-        "dockerfile" => "Dockerfiles",
-        "compose" => "compose files",
-        "procfile" => "a Procfile",
-        "hosting" => "hosting files (fly.toml, vercel.json, netlify.toml, render.yaml)",
-        "github-actions" => "GitHub Actions workflows",
-        "env" => "configuration names",
-        "externals" => "external systems",
-        "entrypoints" => "HTTP routes and queue consumers",
-        "prisma" => "Prisma schemas",
-        "sql" => "SQL migrations",
-        other => other,
-    }
-}
 
 /// The last section, "What was read", in every document: one bullet per budget that was hit
 /// (its limit, never its detail, which holds counts), what was looked for and not found, the

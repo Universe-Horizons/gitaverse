@@ -120,9 +120,18 @@ fn a_model_with_a_cut_says_so() {
 fn not_found_gives_the_words_and_an_unknown_name_as_it_is() {
     let doc = rendered("shop");
     assert!(what_was_read(&doc).contains(
-        "- Looked for and not found: Cargo manifests, kubernetes, a Procfile, SQL migrations.\n"
+        "- Looked for and not found: Cargo manifests, Kubernetes manifests, a Procfile, SQL \
+         migrations.\n"
     ));
     let mut model = fixture("shop");
+    model.coverage.not_found = ["future-detector", "gitlab-ci", "sea-orm", "terraform"]
+        .into_iter()
+        .map(Arc::from)
+        .collect();
+    assert!(what_was_read(&render_all(&model)).contains(
+        "- Looked for and not found: future-detector, a GitLab CI pipeline, SeaORM entities, \
+         Terraform files.\n"
+    ));
     model.coverage.not_found.clear();
     assert!(!render_all(&model).contains("Looked for and not found"));
 }
