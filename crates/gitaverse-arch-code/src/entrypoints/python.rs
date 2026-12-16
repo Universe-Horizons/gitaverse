@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 use gitaverse_arch_model::{Confidence, EntrypointFact, EntrypointKind};
 use regex::Regex;
 
-use super::{Mount, RouteHit, matching_paren, push_route};
+use super::{Mount, RouteHit, call_end, push_route};
 use crate::catalogue::Catalogue;
 use crate::source::Source;
 use crate::text::{evidence, file_name};
@@ -101,7 +101,7 @@ pub(super) fn routes(
                 .get(class.end()..)
                 .and_then(|t| t.find('('))
                 .unwrap_or(0);
-        let close = matching_paren(code, open).unwrap_or(text.len());
+        let close = call_end(code, open);
         let args = text.get(open..close).unwrap_or("");
         let prefix = p
             .prefix
@@ -136,7 +136,7 @@ pub(super) fn routes(
                         .get(verb.end()..)
                         .and_then(|t| t.find('('))
                         .unwrap_or(0);
-                let close = matching_paren(code, open).unwrap_or(text.len());
+                let close = call_end(code, open);
                 let args = text.get(open..close).unwrap_or("");
                 let listed: Vec<Option<String>> = p
                     .methods
@@ -225,7 +225,7 @@ pub(super) fn tasks(src: &Source<'_>, out: &mut Vec<EntrypointFact>) {
         let lead = rest.len() - rest.trim_start_matches([' ', '\t']).len();
         let open = all.end() + lead;
         let (args, after) = if code.as_bytes().get(open) == Some(&b'(') {
-            let close = matching_paren(code.as_bytes(), open).unwrap_or(code.len());
+            let close = call_end(code.as_bytes(), open);
             (text.get(open..close).unwrap_or(""), close)
         } else {
             ("", all.end())

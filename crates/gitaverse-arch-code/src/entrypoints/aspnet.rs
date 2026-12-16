@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use gitaverse_arch_model::EntrypointFact;
 use regex::Regex;
 
-use super::{Mount, RouteHit, matching_paren, push_route, slashed};
+use super::{Mount, RouteHit, call_end, push_route, slashed};
 use crate::catalogue::Catalogue;
 use crate::source::Source;
 
@@ -119,12 +119,12 @@ fn controller_routes(
         let lead = rest.len() - rest.trim_start().len();
         let open = all.end() + lead;
         let (template, after) = if bytes.get(open) == Some(&b'(') {
-            let close = matching_paren(bytes, open).unwrap_or(code.len());
-            let first = src
-                .lexed
-                .strings
-                .iter()
-                .find(|(a, _)| *a > open && *a < close)
+            let close = call_end(bytes, open);
+            let strings = &src.lexed.strings;
+            // The literals are in the order of the text: the first after `open`.
+            let first = strings
+                .get(strings.partition_point(|&(a, _)| a <= open))
+                .filter(|(a, _)| *a < close)
                 .filter(|(a, _)| {
                     // Only a first, positional argument is the template.
                     code.get(open + 1..a.saturating_sub(1))

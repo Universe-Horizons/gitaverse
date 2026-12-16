@@ -15,7 +15,7 @@ use gitaverse_arch_model::{Confidence, EntityFact, EntitySource, FieldFact};
 use regex::Regex;
 
 use super::{Draft, Link, Target, finish, matching_brace, schema_root};
-use crate::entrypoints::matching_paren;
+use crate::entrypoints::call_end;
 use crate::lex::Lang;
 use crate::source::Source;
 use crate::text::{dir_of, evidence, is_ident_byte};
@@ -77,7 +77,7 @@ fn decorator_end(code: &[u8], end: usize) -> (usize, Option<(usize, usize)>) {
         i += 1;
     }
     if code.get(i) == Some(&b'(') {
-        let close = matching_paren(code, i).unwrap_or(code.len());
+        let close = call_end(code, i);
         (close + 1, Some((i + 1, close)))
     } else {
         (end, None)

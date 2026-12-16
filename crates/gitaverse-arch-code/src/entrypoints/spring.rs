@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use gitaverse_arch_model::EntrypointFact;
 use regex::Regex;
 
-use super::{Mount, RouteHit, matching_paren, push_route};
+use super::{Mount, RouteHit, call_end, push_route};
 use crate::catalogue::Catalogue;
 use crate::source::Source;
 
@@ -55,10 +55,14 @@ struct Mapping {
 
 /// The string literals of `src` that start inside `from..to`.
 fn strings_in<'s>(src: &'s Source<'_>, from: usize, to: usize) -> Vec<(&'s str, usize)> {
-    src.lexed
-        .strings
+    let strings = &src.lexed.strings;
+    // The literals are in the order of the text: start at the first after `from`, stop at `to`.
+    let first = strings.partition_point(|&(a, _)| a <= from);
+    strings
+        .get(first..)
+        .unwrap_or_default()
         .iter()
-        .filter(|(a, _)| *a > from && *a < to)
+        .take_while(|(a, _)| *a < to)
         .filter_map(|&(a, b)| src.lexed.no_comments.get(a..b).map(|t| (t, a)))
         .collect()
 }
@@ -67,15 +71,21 @@ fn strings_in<'s>(src: &'s Source<'_>, from: usize, to: usize) -> Vec<(&'s str, 
 fn mappings(src: &Source<'_>, p: &Patterns) -> Vec<Mapping> {
     let code = src.lexed.code.as_str();
     let mut out = Vec::new();
-    for c in p.mapping.captures_iter(code) {
+    let found: Vec<_> = p.mapping.captures_iter(code).collect();
+    for (k, c) in found.iter().enumerate() {
         let (Some(all), Some(name)) = (c.get(0), c.get(1)) else {
             continue;
         };
+        // A call left open ends at the next mapping annotation at the latest.
+        let next = found
+            .get(k + 1)
+            .and_then(|n| n.get(0))
+            .map_or(code.len(), |n| n.start());
         let rest = code.get(all.end()..).unwrap_or("");
         let lead = rest.len() - rest.trim_start().len();
         let open = all.end() + lead;
         let (paths, methods, end) = if code.as_bytes().get(open) == Some(&b'(') {
-            let close = matching_paren(code.as_bytes(), open).unwrap_or(code.len());
+            let close = call_end(code.as_bytes(), open).min(next.max(open));
             let args = code.get(open + 1..close).unwrap_or("");
             // The path is the first argument, or the value of `value =` or `path =`.
             let region = p.named.find(args).map_or(open + 1, |m| open + 1 + m.end());
@@ -83,11 +93,19 @@ fn mappings(src: &Source<'_>, p: &Patterns) -> Vec<Mapping> {
             let region = region + (code.get(region..close).unwrap_or("").len() - head.len());
             let strings = strings_in(src, region, close);
             let paths: Vec<(String, usize)> = if head.starts_with(['{', '[']) {
-                // An array of paths, up to its closing bracket.
+                // An array of paths, up to its closing bracket: literals one after the other,
+                // apart only by commas and spaces (an array left open ends at its last path).
                 let end = head.find(['}', ']']).map_or(close, |e| region + e);
+                let mut after = region + 1;
                 strings
                     .into_iter()
-                    .filter(|(_, a)| *a < end)
+                    .take_while(|&(t, a)| {
+                        let apart = code.get(after..a.saturating_sub(1)).is_some_and(|gap| {
+                            gap.trim_matches([',', ' ', '\t', '\r', '\n']).is_empty()
+                        });
+                        after = a + t.len() + 1;
+                        a < end && apart
+                    })
                     .map(|(t, a)| (t.to_owned(), a))
                     .collect()
             } else if head.starts_with('"') {

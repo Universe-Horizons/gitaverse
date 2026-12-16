@@ -361,3 +361,40 @@ fn aspnet_attributes_and_minimal_apis_are_routes() {
         ]
     );
 }
+
+#[test]
+fn a_call_left_open_is_read_only_to_the_bound() {
+    let far = format!("({})", "a".repeat(MAX_CALL_BYTES + 10));
+    assert_eq!(matching_paren(far.as_bytes(), 0), None);
+    assert_eq!(call_end(far.as_bytes(), 0), MAX_CALL_BYTES);
+    assert_eq!(matching_paren(b"(a(b)c)", 0), Some(6));
+    assert_eq!(call_end(b"(a(b", 0), 4);
+}
+
+#[test]
+fn many_annotations_left_open_are_read_in_time() {
+    // Each annotation opens a call no `)` closes: before the bound, each one was read to the end
+    // of the file (over a minute for this file); its routes are still found.
+    let text = format!(
+        "@RestController\nclass A {{\n{}}}\n",
+        "@GetMapping({\"/x\",\n".repeat(12_000)
+    );
+    let (eps, _) = run(&[("src/main/java/A.java", text.as_str())]);
+    let shown = shown(&eps);
+    assert_eq!(shown.len(), 12_000);
+    assert!(
+        shown.iter().all(|s| s == "Http GET /x"),
+        "{:?}",
+        shown.first()
+    );
+}
+
+#[test]
+fn an_array_of_paths_left_open_ends_at_its_last_path() {
+    // The `{` of the array and the `(` of the call are never closed: the strings after the array
+    // are code, not paths (before, each one became a route, and a file of such annotations took
+    // every string to the bound for each one).
+    let java = "@RestController\nclass A {\n  @GetMapping({\"/a\", \"/b\",\n  void x() { log(\"not a path\"); }\n  @PostMapping(\"/c\")\n  void y() {}\n}\n";
+    let (eps, _) = run(&[("src/A.java", java)]);
+    assert_eq!(shown(&eps), ["Http GET /a", "Http GET /b", "Http POST /c"]);
+}

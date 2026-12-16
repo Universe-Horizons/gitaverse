@@ -17,7 +17,7 @@ use super::{
     Draft, Link, PyClass, Target, finish, kwarg, py_classes, py_statements, schema_root,
     split_args, unquote,
 };
-use crate::entrypoints::matching_paren;
+use crate::entrypoints::call_end;
 use crate::externals::imports;
 use crate::lex::Lang;
 use crate::source::Source;
@@ -229,7 +229,7 @@ fn model(
             continue;
         };
         let open = at + all.end() - 1;
-        let close = matching_paren(code.as_bytes(), open).unwrap_or(code.len());
+        let close = call_end(code.as_bytes(), open);
         let args = split_args(code, text, open + 1, close);
         let flag = |key: &str| {
             args.iter()

@@ -15,7 +15,7 @@ use regex::Regex;
 use super::{
     Draft, Link, Target, finish, kwarg, py_classes, py_statements, schema_root, split_args, unquote,
 };
-use crate::entrypoints::matching_paren;
+use crate::entrypoints::call_end;
 use crate::externals::imports;
 use crate::lex::Lang;
 use crate::source::Source;
@@ -145,7 +145,7 @@ pub(crate) fn detect(sources: &[Source<'_>], roots: &[&str]) -> Vec<EntityFact> 
                 let (args, from_column) = match (call, caps.get(0)) {
                     (Some(_), Some(all)) => {
                         let open = at + all.end() - 1;
-                        let close = matching_paren(code.as_bytes(), open).unwrap_or(code.len());
+                        let close = call_end(code.as_bytes(), open);
                         (split_args(code, text, open + 1, close), true)
                     }
                     _ => (Vec::new(), false),

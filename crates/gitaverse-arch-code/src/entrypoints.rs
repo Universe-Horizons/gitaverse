@@ -143,10 +143,16 @@ fn last_argument(args: &str) -> &str {
     args.get(start..).unwrap_or("")
 }
 
-/// The index of the `)` that closes the `(` at `open`.
+/// The most bytes the arguments of one call, decorator or annotation are looked for in. A `(`
+/// that no `)` closes within them is not closed: without the bound, a file of many unclosed calls
+/// is read once per call to its end, which grows with the square of its size.
+pub(crate) const MAX_CALL_BYTES: usize = 16 * 1024;
+
+/// The index of the `)` that closes the `(` at `open`, within [`MAX_CALL_BYTES`] of it.
 pub(crate) fn matching_paren(code: &[u8], open: usize) -> Option<usize> {
     let mut depth = 0usize;
-    for (k, &b) in code.iter().enumerate().skip(open) {
+    let end = code.len().min(open.saturating_add(MAX_CALL_BYTES));
+    for (k, &b) in code.iter().enumerate().take(end).skip(open) {
         match b {
             b'(' => depth += 1,
             b')' => {
@@ -159,6 +165,13 @@ pub(crate) fn matching_paren(code: &[u8], open: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// Where the arguments of the call whose `(` is at `open` end: its closing `)`, else (a call left
+/// open) [`MAX_CALL_BYTES`] after it or the end of `code`, whichever comes first.
+pub(crate) fn call_end(code: &[u8], open: usize) -> usize {
+    matching_paren(code, open)
+        .unwrap_or_else(|| code.len().min(open.saturating_add(MAX_CALL_BYTES)))
 }
 
 /// `prefix` and `path` joined (`/webhooks` and `/stripe` give `/webhooks/stripe`; `/orders` and
