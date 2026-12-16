@@ -25,10 +25,23 @@ pub(crate) fn wanted_by_detectors(path: &str, size: Option<u64>) -> Option<Wante
     gitaverse_arch_manifests::wanted(path, size).or_else(|| gitaverse_arch_code::wanted(path, size))
 }
 
-/// A source file that the repository's own rule calls a test: test code says what the tests
-/// talk to, not what the program does.
+/// A source file that the repository's own rule calls a test, or that lies in the folder of a
+/// test project (see [`is_test_project_folder`]): test code says what the tests talk to, not
+/// what the program does.
 pub(crate) fn is_test_source(path: &str, role: FileRole) -> bool {
-    role == FileRole::Source && path_kind(path) == PathKind::Test
+    role == FileRole::Source
+        && (path_kind(path) == PathKind::Test
+            || path
+                .rsplit_once('/')
+                .is_some_and(|(dir, _)| dir.split('/').any(is_test_project_folder)))
+}
+
+/// Whether a folder is named as a test project or a test source set is: its last dot-separated
+/// part ends in `Test` or `Tests` with a capital T (`Shop.Web.Tests`, `Shop.UnitTests`,
+/// `IntegrationTests`, Gradle's `src/integrationTest`; not `contests`).
+fn is_test_project_folder(segment: &str) -> bool {
+    let last = segment.rsplit('.').next().unwrap_or(segment);
+    last.ends_with("Test") || last.ends_with("Tests")
 }
 
 /// The directories of `tree` that hold a `Cargo.toml` (`""` for the root).

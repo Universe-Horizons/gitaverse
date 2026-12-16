@@ -283,3 +283,29 @@ fn the_catalogue_names_the_product_an_image_runs_through_this_crate() {
         None
     );
 }
+
+#[test]
+fn the_code_of_a_test_project_is_test_code() {
+    assert_eq!(
+        chosen(&[
+            "src/Shop.Web.Tests/OrderApiTests.cs",
+            "src/Shop.UnitTests/Models/OrderTests.cs",
+            "tests/IntegrationTests/Api.cs",
+            "src/Shop.Test/A.cs",
+            "app/src/integrationTest/kotlin/ApiTest.kt",
+            "src/Shop.Web.Tests/Shop.Web.Tests.csproj",
+            "src/Shop.Web/Program.cs",
+            "src/contests/Contest.cs",
+            "src/Shop.Testing/Fake.cs",
+        ]),
+        [
+            (
+                "src/Shop.Web.Tests/Shop.Web.Tests.csproj".to_owned(),
+                FileRole::Manifest
+            ),
+            ("src/Shop.Testing/Fake.cs".to_owned(), FileRole::Source),
+            ("src/Shop.Web/Program.cs".to_owned(), FileRole::Source),
+            ("src/contests/Contest.cs".to_owned(), FileRole::Source),
+        ]
+    );
+}
