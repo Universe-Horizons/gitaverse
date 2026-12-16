@@ -15,8 +15,7 @@
       "dependsOn": [],
       "envNames": [
         "DATABASE_URL",
-        "LOG_LEVEL",
-        "api-secrets"
+        "LOG_LEVEL"
       ],
       "replicas": 1,
       "evidence": {
@@ -44,8 +43,7 @@
       "dependsOn": [],
       "envNames": [
         "DATABASE_URL",
-        "LOG_LEVEL",
-        "api-secrets"
+        "LOG_LEVEL"
       ],
       "replicas": 3,
       "evidence": {
@@ -73,8 +71,7 @@
       "dependsOn": [],
       "envNames": [
         "DATABASE_URL",
-        "LOG_LEVEL",
-        "api-secrets"
+        "LOG_LEVEL"
       ],
       "replicas": 1,
       "evidence": {
@@ -97,7 +94,25 @@
   "uses": [],
   "entrypoints": [],
   "entities": [],
-  "notes": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "api also takes variables from Secret api-secrets; their names are not in k8s/base/deployment.yaml.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "k8s/base/deployment.yaml",
+          "lines": {
+            "start": 32,
+            "lines": 2
+          },
+          "matched": "Deployment api envFrom",
+          "detector": "kubernetes.envFrom",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
   "cuts": [],
   "detectors": [
     "cargo",

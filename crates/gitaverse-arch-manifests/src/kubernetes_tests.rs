@@ -70,3 +70,55 @@ fn the_files_under_a_charts_templates_folder_are_helm_templates() {
     assert!(!helm_template(&input, "deploy/templates/deployment.yaml"));
     assert!(!helm_template(&input, "deploy/web/deployment.yaml"));
 }
+
+#[test]
+fn a_secret_or_config_map_is_where_variables_come_from_never_a_variable_name() {
+    let doc = yaml::parse(
+        "apiVersion: apps/v1\n\
+         kind: Deployment\n\
+         metadata:\n  name: api\n\
+         spec:\n  template:\n    spec:\n      containers:\n\
+         \x20       - name: api\n\
+         \x20         image: api:1\n\
+         \x20         env:\n\
+         \x20           - name: DATABASE_URL\n\
+         \x20             value: placeholder-value\n\
+         \x20           - name: DB_PASSWORD\n\
+         \x20             valueFrom:\n\
+         \x20               secretKeyRef:\n\
+         \x20                 name: db-credentials\n\
+         \x20                 key: password\n\
+         \x20           - name: LOG_LEVEL\n\
+         \x20             valueFrom:\n\
+         \x20               configMapKeyRef:\n\
+         \x20                 name: settings\n\
+         \x20                 key: level\n\
+         \x20         envFrom:\n\
+         \x20           - secretRef:\n\
+         \x20               name: api-secrets\n\
+         \x20           - configMapRef:\n\
+         \x20               name: api-config\n",
+    )
+    .unwrap()
+    .remove(0);
+    let w = workload("k8s/api.yaml", "Deployment", "api", None, &doc);
+    let names: Vec<&str> = w.fact.env_names.iter().map(AsRef::as_ref).collect();
+    assert_eq!(names, ["DATABASE_URL", "DB_PASSWORD", "LOG_LEVEL"]);
+    let note = sources_note(&w).expect("a note on where the variables come from");
+    assert_eq!(
+        &*note.text,
+        "api also takes variables from Secret api-secrets and ConfigMap api-config; their names \
+         are not in k8s/api.yaml."
+    );
+    assert_eq!(note.kind, NoteKind::Coverage);
+    let evidence = note.evidence.first().unwrap();
+    assert_eq!(&*evidence.matched, "Deployment api envFrom");
+    assert!(!note.text.contains("placeholder-value"));
+    // Without `envFrom`, no note.
+    let plain = yaml::parse(
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  template:\n    spec:\n      containers:\n        - name: web\n          image: web:1\n",
+    )
+    .unwrap()
+    .remove(0);
+    assert!(sources_note(&workload("k8s/web.yaml", "Deployment", "web", None, &plain)).is_none());
+}

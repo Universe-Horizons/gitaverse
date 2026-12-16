@@ -65,7 +65,11 @@
       "name": "shop",
       "image": "ghcr.io/shop/api",
       "ports": [],
-      "dependsOn": [],
+      "dependsOn": [
+        "postgresql",
+        "cache",
+        "kafka"
+      ],
       "envNames": [],
       "replicas": 2,
       "evidence": {

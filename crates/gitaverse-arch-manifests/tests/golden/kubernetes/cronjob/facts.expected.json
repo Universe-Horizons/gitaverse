@@ -11,8 +11,7 @@
       "ports": [],
       "dependsOn": [],
       "envNames": [
-        "BUCKET",
-        "backup-config"
+        "BUCKET"
       ],
       "schedule": "0 3 * * *",
       "evidence": {
@@ -55,7 +54,25 @@
   "uses": [],
   "entrypoints": [],
   "entities": [],
-  "notes": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "nightly-backup also takes variables from ConfigMap backup-config; their names are not in k8s/backup-cronjob.yaml.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "k8s/backup-cronjob.yaml",
+          "lines": {
+            "start": 20,
+            "lines": 2
+          },
+          "matched": "CronJob nightly-backup envFrom",
+          "detector": "kubernetes.envFrom",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
   "cuts": [],
   "detectors": [
     "cargo",

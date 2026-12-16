@@ -50,6 +50,10 @@ struct Workload {
     labels: Vec<(String, String)>,
     /// The kind (`Deployment`).
     kind: String,
+    /// Where its containers take more variables from (`Secret api-secrets`, `ConfigMap
+    /// settings`, from `envFrom`), and the lines that say so: the names of those variables
+    /// are not in the manifest, and the Secret's or `ConfigMap`'s name is not one.
+    sources: Vec<(String, (u32, u32))>,
 }
 
 /// A Service: its name, variant, selector and container ports by service port.
@@ -143,6 +147,9 @@ pub(crate) fn detect(input: &Input<'_>, facts: &mut Facts) {
     for (file, variant, doc) in &ingresses {
         ingress(file, variant.as_ref(), doc, &routes, &mut workloads, facts);
     }
+    facts
+        .notes
+        .extend(workloads.iter().filter_map(sources_note));
     let (built, patches) = overlay_services(&overlays, &workloads);
     facts.services.extend(
         workloads
@@ -230,6 +237,7 @@ fn workload(path: &str, kind: &str, name: &str, variant: Option<Arc<str>>, doc: 
         .map(|i| Arc::from(i.trim()));
     let mut ports = Vec::new();
     let mut env_names: Vec<Arc<str>> = Vec::new();
+    let mut sources: Vec<(String, (u32, u32))> = Vec::new();
     for container in containers {
         for port in container
             .get("ports")
@@ -253,14 +261,25 @@ fn workload(path: &str, kind: &str, name: &str, variant: Option<Arc<str>>, doc: 
                 push_unique(&mut env_names, Arc::from(n));
             }
         }
+        // `envFrom` names a Secret or a ConfigMap, never a variable: what it holds is not in
+        // the manifest. (A `valueFrom` reference sits under a variable's own `name`, which is
+        // the name kept above.)
         for from in container
             .get("envFrom")
             .map(|e| e.items())
             .unwrap_or_default()
         {
-            for reference in ["configMapRef", "secretRef"] {
-                if let Some(n) = from.get(reference).and_then(|r| r.get_str("name")) {
-                    push_unique(&mut env_names, Arc::from(n.trim()));
+            for (reference, word) in [("configMapRef", "ConfigMap"), ("secretRef", "Secret")] {
+                if let Some(n) = from
+                    .get(reference)
+                    .and_then(|r| r.get_str("name"))
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                {
+                    let source = format!("{word} {n}");
+                    if !sources.iter().any(|(s, _)| *s == source) {
+                        sources.push((source, (from.first, from.last)));
+                    }
                 }
             }
         }
@@ -303,7 +322,37 @@ fn workload(path: &str, kind: &str, name: &str, variant: Option<Arc<str>>, doc: 
         },
         labels,
         kind: kind.to_owned(),
+        sources,
     }
+}
+
+/// The note that `w` takes more variables from a Secret or a `ConfigMap`, whose variables are
+/// not in the manifest: none when it takes none.
+fn sources_note(w: &Workload) -> Option<Note> {
+    let (_, first) = w.sources.first()?;
+    let last = w.sources.last().map_or(*first, |(_, l)| *l);
+    let names: Vec<&str> = w.sources.iter().map(|(s, _)| s.as_str()).collect();
+    let list = match names.as_slice() {
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => return None,
+    };
+    let name = &w.fact.name;
+    let path = &w.fact.file;
+    Some(Note {
+        kind: NoteKind::Coverage,
+        text: Arc::from(format!(
+            "{name} also takes variables from {list}; their names are not in {path}."
+        )),
+        about: Vec::new(),
+        evidence: vec![evidence(
+            path,
+            (first.0, last.1),
+            "kubernetes.envFrom",
+            &format!("{} {name} envFrom", w.kind),
+            Confidence::Exact,
+        )],
+    })
 }
 
 /// The `key: value` pairs of a mapping of scalars.

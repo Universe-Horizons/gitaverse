@@ -1,6 +1,6 @@
-//! The Helm detector: a chart (`Chart.yaml`), the data stores among its dependencies, and the
-//! image and replicas of its values files (`values.yaml`, `values-<env>.yaml`,
-//! `values.<env>.yaml`) beside it.
+//! The Helm detector: a chart (`Chart.yaml`), the data stores among its dependencies (which the
+//! chart's own service depends on), and the image, replicas and service port of its values
+//! files (`values.yaml`, `values-<env>.yaml`, `values.<env>.yaml`) beside it.
 //!
 //! Templates are not parsed (Helm renders them from the values): one note per chart says so.
 
@@ -61,25 +61,35 @@ pub(crate) fn detect(input: &Input<'_>, facts: &mut Facts) {
         };
         let dir = dir_of(path);
         let chart_lines = name_entry.lines();
+        let mut stores: Vec<Arc<str>> = Vec::new();
         for dependency in root
             .get("dependencies")
             .map(|d| d.items())
             .unwrap_or_default()
         {
             if let Some(fact) = store(path, dependency) {
+                stores.push(Arc::clone(&fact.name));
                 facts.services.push(fact);
             }
         }
         if root.get_str("type") != Some("library") {
-            chart(path, name, chart_lines, &values, facts);
+            chart(path, name, chart_lines, &values, stores, facts);
         }
         templates_note(input, path, dir, name, chart_lines, facts);
     }
 }
 
-/// The service of a chart (its image and replicas from `values.yaml`), and one per environment
-/// values file.
-fn chart(path: &str, name: &str, lines: (u32, u32), values: &[&SourceFile], facts: &mut Facts) {
+/// The service of a chart (its image, replicas and the port of its `service` from
+/// `values.yaml`; the data stores among its dependencies, which it depends on), and one per
+/// environment values file.
+fn chart(
+    path: &str,
+    name: &str,
+    lines: (u32, u32),
+    values: &[&SourceFile],
+    stores: Vec<Arc<str>>,
+    facts: &mut Facts,
+) {
     let dir = dir_of(path);
     let mut base: Option<Arc<Node>> = None;
     let mut variants: Vec<(&SourceFile, String, Arc<Node>)> = Vec::new();
@@ -110,8 +120,8 @@ fn chart(path: &str, name: &str, lines: (u32, u32), values: &[&SourceFile], fact
         build_context: None,
         dockerfile: None,
         image: base_values.and_then(image),
-        ports: Vec::new(),
-        depends_on: Vec::new(),
+        ports: base_values.and_then(service_port).into_iter().collect(),
+        depends_on: stores,
         env_names: Vec::new(),
         command: None,
         replicas: base_values.and_then(replicas),
@@ -166,6 +176,15 @@ fn image(values: &Node) -> Option<Arc<str>> {
         .map(str::trim)
         .filter(|r| !r.is_empty())
         .map(Arc::from)
+}
+
+/// The container port of the chart's own Service, from `service.port` of a values file (the
+/// port the chart's scaffold, `helm create`, gives both its Service and its container), or from
+/// a numeric `service.targetPort`. Only the numbers are read.
+fn service_port(values: &Node) -> Option<u16> {
+    let service = values.get("service")?;
+    let number = |key: &str| service.get_str(key)?.trim().parse::<u16>().ok();
+    number("targetPort").or_else(|| number("port"))
 }
 
 /// `replicaCount` of a values file.

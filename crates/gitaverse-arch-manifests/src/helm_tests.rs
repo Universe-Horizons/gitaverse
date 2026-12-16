@@ -48,3 +48,56 @@ fn values_give_the_image_repository_and_replicas() {
     assert_eq!(image(&empty), None);
     assert_eq!(replicas(&empty), None);
 }
+
+#[test]
+fn a_charts_service_port_comes_from_its_values_and_only_as_a_number() {
+    assert_eq!(
+        service_port(&node("service:\n  type: ClusterIP\n  port: 80\n")),
+        Some(80)
+    );
+    assert_eq!(
+        service_port(&node("service:\n  port: 80\n  targetPort: 8080\n")),
+        Some(8080)
+    );
+    assert_eq!(
+        service_port(&node("service:\n  port: 80\n  targetPort: http\n")),
+        Some(80)
+    );
+    assert_eq!(service_port(&node("replicaCount: 1\n")), None);
+    assert_eq!(service_port(&node("service:\n  enabled: true\n")), None);
+}
+
+#[test]
+fn a_charts_service_depends_on_its_data_store_dependencies_and_serves_its_values_port() {
+    let chart_file = SourceFile {
+        path: Arc::from("charts/reports/Chart.yaml"),
+        role: gitaverse_arch_model::FileRole::Deployment,
+        text: Arc::from(
+            "apiVersion: v2\nname: reports\ntype: application\ndependencies:\n  - name: postgresql\n    repository: https://charts.bitnami.com/bitnami\n  - name: common\n    repository: https://charts.bitnami.com/bitnami\n",
+        ),
+    };
+    let values = SourceFile {
+        path: Arc::from("charts/reports/values.yaml"),
+        role: gitaverse_arch_model::FileRole::Deployment,
+        text: Arc::from("image:\n  repository: reports\nservice:\n  port: 8080\n"),
+    };
+    let files = [chart_file, values];
+    let tree: Vec<gitaverse_arch_model::TreeEntry> = files
+        .iter()
+        .map(|f| gitaverse_arch_model::TreeEntry {
+            path: Arc::clone(&f.path),
+            size: None,
+        })
+        .collect();
+    let input = Input::new(&tree, &files);
+    let mut facts = Facts::default();
+    detect(&input, &mut facts);
+    let service = facts
+        .services
+        .iter()
+        .find(|s| &*s.name == "reports")
+        .unwrap();
+    let depends: Vec<&str> = service.depends_on.iter().map(AsRef::as_ref).collect();
+    assert_eq!(depends, ["postgresql"]);
+    assert_eq!(service.ports, [8080]);
+}
