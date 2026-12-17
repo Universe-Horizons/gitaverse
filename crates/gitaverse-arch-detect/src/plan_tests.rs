@@ -200,6 +200,85 @@ fn manifests_under_examples_are_still_read() {
     );
 }
 
+/// The deployment files of examples that the tests below plan: each one a deployment file
+/// that the detectors want.
+const EXAMPLE_DEPLOYMENTS: [&str; 9] = [
+    "examples/k8s/deployment.yaml",
+    "examples/helm/Chart.yaml",
+    "examples/helm/values.yaml",
+    "examples/terraform/main.tf",
+    "examples/pulumi/Pulumi.yaml",
+    "examples/cfn/template.yaml",
+    "examples/demo/Dockerfile",
+    "examples/demo/docker-compose.yml",
+    "crates/x/examples/fly.toml",
+];
+
+#[test]
+fn deployment_files_under_examples_are_left_out() {
+    for path in EXAMPLE_DEPLOYMENTS {
+        assert_eq!(
+            super::wanted_by_detectors(path, None).map(|w| w.role),
+            Some(FileRole::Deployment),
+            "{path}"
+        );
+    }
+    let mut paths = EXAMPLE_DEPLOYMENTS.to_vec();
+    paths.extend(["k8s/deployment.yaml", "examples/demo/package.json"]);
+    assert_eq!(
+        chosen(&paths),
+        [
+            ("examples/demo/package.json".to_owned(), FileRole::Manifest),
+            ("k8s/deployment.yaml".to_owned(), FileRole::Deployment),
+        ]
+    );
+}
+
+#[test]
+fn near_misses_of_example_deployments_are_kept() {
+    let paths = [
+        "my-examples/k8s/deployment.yaml",
+        "k8s/examples.yaml",
+        "deploy/examples.tf",
+    ];
+    let wanted: Vec<(String, FileRole)> = chosen(&paths);
+    assert_eq!(
+        wanted,
+        [
+            ("deploy/examples.tf".to_owned(), FileRole::Deployment),
+            ("k8s/examples.yaml".to_owned(), FileRole::Deployment),
+            (
+                "my-examples/k8s/deployment.yaml".to_owned(),
+                FileRole::Deployment
+            ),
+        ]
+    );
+}
+
+#[test]
+fn deployment_files_under_examples_are_counted_once_each() {
+    let mut paths: Vec<(&str, u64)> = EXAMPLE_DEPLOYMENTS.iter().map(|p| (*p, 10)).collect();
+    paths.extend([
+        // Listed twice: counted once.
+        ("examples/k8s/deployment.yaml", 10),
+        // Test data first.
+        ("crates/x/tests/fixtures/examples/Dockerfile", 10),
+        // Read as now.
+        ("k8s/deployment.yaml", 10),
+        ("examples/demo/package.json", 10),
+        ("examples/.github/workflows/ci.yml", 10),
+    ]);
+    assert_eq!(
+        left_out_counts(&tree(&paths)),
+        LeftOut {
+            test_data: 1,
+            test_code: 0,
+            not_the_program: 0,
+            example_deployments: 9,
+        }
+    );
+}
+
 #[test]
 fn a_file_left_out_by_two_rules_counts_once_as_a_test() {
     let t = tree(&[
@@ -217,6 +296,7 @@ fn a_file_left_out_by_two_rules_counts_once_as_a_test() {
             test_data: 1,
             test_code: 2,
             not_the_program: 2,
+            example_deployments: 0,
         }
     );
 }

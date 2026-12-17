@@ -366,6 +366,53 @@ fn build_scripts_benches_and_examples_give_no_external_system_and_are_counted() 
 }
 
 #[test]
+fn deployment_files_under_examples_give_no_part_and_are_counted() {
+    let (tree, files) = files_of(&[
+        (
+            "k8s/deployment.yaml",
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  template:\n    spec:\n      containers:\n        - name: api\n          image: shop/api:1\n",
+        ),
+        (
+            "examples/k8s/deployment.yaml",
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: sample-app\nspec:\n  template:\n    spec:\n      containers:\n        - name: sample-app\n          image: sample/app:1\n",
+        ),
+        (
+            "examples/terraform/main.tf",
+            "resource \"aws_s3_bucket\" \"assets\" {}\n",
+        ),
+        (
+            "examples/helm/Chart.yaml",
+            "apiVersion: v2\nname: sample\nversion: 0.1.0\n",
+        ),
+    ]);
+    let planned = plan(&tree, &Budget::default());
+    let chosen: Vec<&str> = planned.wanted.iter().map(|w| &*w.path).collect();
+    assert_eq!(chosen, ["k8s/deployment.yaml"]);
+    let by_plan: Vec<SourceFile> = files
+        .iter()
+        .filter(|f| chosen.contains(&&*f.path))
+        .cloned()
+        .collect();
+    for given in [by_plan, files] {
+        let m = discover(&tree, &given, &DiscoverOptions::default()).unwrap();
+        let names: Vec<&str> = m.containers.iter().map(|c| &*c.name).collect();
+        assert!(names.contains(&"api"), "{names:?}");
+        let all = format!("{m:?}");
+        assert!(!all.contains("sample-app"), "{all}");
+        assert!(!all.contains("Amazon S3"), "{all}");
+        assert!(
+            m.coverage.not_found.iter().any(|d| &**d == "helm"),
+            "{:?}",
+            m.coverage.not_found
+        );
+        assert_eq!(
+            coverage_notes(&m),
+            ["3 deployment files under examples were not read."]
+        );
+    }
+}
+
+#[test]
 fn a_program_is_linked_as_inferred_to_what_its_packages_use() {
     let (tree, files) = files_of(&[
         (
