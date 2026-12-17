@@ -50,9 +50,9 @@ use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, PinchEvent, Pixels, Point, Render, Role, ScrollWheelEvent, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, WeakEntity, Window, canvas, div,
-    prelude::FluentBuilder as _, px,
+    ParentElement, PinchEvent, Pixels, Point, Render, Role, ScrollHandle, ScrollWheelEvent,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, WeakEntity, Window, canvas,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use crate::labels::{FIT, LABELS, ZOOM_GROUP, ZOOM_IN, ZOOM_OUT};
@@ -196,6 +196,8 @@ pub struct ArchDiagram {
     sequences_built: usize,
     /// Where the sequence's canvas was last painted, for the dots.
     sequence_place: PlaceCell,
+    /// How far the shown sequence is scrolled across, and the flow it is for.
+    sequence_scroll: (Option<ElementId>, ScrollHandle),
     renders: usize,
     revealed: (Option<ElementId>, Option<ElementId>),
     drawn: Drawn,
@@ -241,6 +243,7 @@ impl ArchDiagram {
             sequence: None,
             sequences_built: 0,
             sequence_place: Rc::new(Cell::new(None)),
+            sequence_scroll: (None, ScrollHandle::new()),
             renders: 0,
             revealed: (None, None),
             drawn: Drawn::default(),
@@ -263,6 +266,12 @@ impl ArchDiagram {
     /// hover, focus, selection and the keyboard never build them again).
     pub fn sequences_built(&self) -> usize {
         self.sequences_built
+    }
+
+    /// The scroll handle of the shown sequence: how far it is scrolled across and how far it
+    /// can be (its `max_offset` is zero while the whole sequence fits the pane).
+    pub fn sequence_scroll(&self) -> ScrollHandle {
+        self.sequence_scroll.1.clone()
     }
 
     /// The cell the sequence's canvas writes where it was painted into (the dots read it).

@@ -209,6 +209,13 @@ impl Win<'_> {
         (self.store.flow_layouts_built(), sequences)
     }
 
+    /// The sequence's scroll handle: how far it is scrolled across and how far it can be.
+    fn sequence_scroll(&mut self) -> gpui::ScrollHandle {
+        let view = self.view.clone();
+        self.window
+            .update(|_, cx| view.read(cx).diagram().read(cx).sequence_scroll())
+    }
+
     /// The message rows of the shown sequence, in order.
     fn messages(&self) -> Vec<usize> {
         self.seq().messages().collect()
@@ -741,6 +748,92 @@ fn keys_move_between_messages_and_participants_enter_selects_escape_clears(
     assert_eq!(w.v().flows.step, Some(at));
     w.keys("escape");
     assert_eq!(w.v().flows.step, None);
+}
+
+/// The demo's Checkout with only its first three participants and the messages between them.
+fn three_participants() -> gitaverse_ui_model::architecture::ArchFlows {
+    let mut r = fake_flows();
+    let mut checkout = r.flows.remove(0);
+    assert_eq!(&*checkout.title, "Checkout");
+    checkout.participants.truncate(3);
+    let keep = checkout.participants.clone();
+    checkout
+        .steps
+        .retain(|s| keep.contains(&s.from) && keep.contains(&s.to));
+    checkout.branches.clear();
+    assert!(!checkout.steps.is_empty());
+    r.flows = vec![checkout];
+    r
+}
+
+#[gpui::test]
+fn a_wide_sequence_scrolls_across_under_a_scrollbar_and_a_narrow_one_has_none(
+    cx: &mut TestAppContext,
+) {
+    // At 1440 x 900 the demo's Checkout (six participants) is wider than its pane.
+    let mut w = demo_found(cx);
+    let layout = w.seq();
+    assert_eq!(layout.title, "Checkout");
+    assert_eq!(layout.participants.len(), 6);
+    let frame = w.bounds(&format!("arch-flow-sequence-{}", layout.flow));
+    let pane = w.bounds("arch-flow-sequence-scroll");
+    let drawing = w.bounds("arch-flow-drawing");
+    assert!(inside(pane, frame));
+    assert!(
+        drawing.size.width > pane.size.width,
+        "{drawing:?} is wider than {pane:?}"
+    );
+    let scroll = w.sequence_scroll();
+    assert!(scroll.max_offset().x > px(0.0), "it scrolls across");
+    assert_eq!(scroll.offset().x, px(0.0), "from its left edge");
+    // The scrollbar lies over the pane: the library draws its thumb while the drawing is wider.
+    let bar = w.bounds("arch-flow-scrollbar");
+    assert!(inside(bar, frame) && bar.size.width > px(0.0));
+    // The last participant is cut; the keyboard reaches it and scrolls it into the pane.
+    let last = layout.participants.len() - 1;
+    assert!(
+        !inside(w.bounds(&card(&layout, last)), pane),
+        "cut at first"
+    );
+    w.focus_sequence();
+    for _ in 0..=last {
+        w.keys("right");
+    }
+    assert_eq!(w.v().cursor, Some(layout.participants[last].id.clone()));
+    assert!(scroll.offset().x < px(0.0), "scrolled across");
+    let pane = w.bounds("arch-flow-sequence-scroll");
+    assert!(
+        inside(w.bounds(&card(&layout, last)), pane),
+        "the last participant is in the pane"
+    );
+    // The frame, its focus ring and the steps list stay.
+    assert!(w.has("arch-flow-focus-frame"));
+    assert!(inside(w.bounds("arch-flow-focus-frame"), frame));
+    assert!(w.has("arch-flow-steps"));
+    // Back to the first: it scrolls back.
+    for _ in 0..=last {
+        w.keys("left");
+    }
+    assert_eq!(scroll.offset().x, px(0.0));
+
+    // Three participants fit: nothing to scroll, so no scrollbar.
+    let bridge = FakeBridge::new();
+    bridge.lock().architecture.flows.next_run = Some(Ok(three_participants()));
+    let mut w = shop(cx, bridge);
+    w.click("button-flows-find");
+    w.store.confirm_consent();
+    w.settle();
+    assert!(matches!(w.v().flows.status, FlowsStatus::Ready(_)));
+    let layout = w.seq();
+    assert_eq!(layout.participants.len(), 3);
+    let pane = w.bounds("arch-flow-sequence-scroll");
+    let drawing = w.bounds("arch-flow-drawing");
+    assert!(drawing.size.width <= pane.size.width, "it fits");
+    assert_eq!(
+        w.sequence_scroll().max_offset().x,
+        px(0.0),
+        "nothing to scroll: the scrollbar draws nothing"
+    );
 }
 
 #[gpui::test]

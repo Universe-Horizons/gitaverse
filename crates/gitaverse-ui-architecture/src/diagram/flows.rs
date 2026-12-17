@@ -16,8 +16,8 @@ use std::sync::Arc;
 use gitaverse_ui_model::analysis::{Move, Phase};
 use gitaverse_ui_model::architecture::{
     ArchFlows, ArchModel, ArchView, ElementId, ElementKind, FlowKind, FlowLayout, FlowRowKind,
-    FlowsAction, FlowsCard, flows_card, flows_footer_lines, flows_tab, result_lines,
-    sequence_highlight, tone_and_icon,
+    FlowsAction, FlowsCard, SEQUENCE_COLUMN_W, SEQUENCE_MARGIN, flows_card, flows_footer_lines,
+    flows_tab, result_lines, sequence_highlight, tone_and_icon,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
@@ -27,15 +27,16 @@ use gitaverse_ui_theme::widgets::{
 use gitaverse_ui_theme::{Icon, IconName, Theme, fonts, theme};
 use gpui::{
     AnyElement, Context, Div, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role,
-    SharedString, StatefulInteractiveElement as _, Styled, Window, div,
-    prelude::FluentBuilder as _,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
+use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 
 use super::ArchDiagram;
 use super::sequence::{OnPick, SequenceGeometry, SequenceSpec, sequence};
 use crate::labels::{DEPLOY, ENTRY_POINTS, FLOWS_FOOTER, SEQUENCE, STEPS, TO};
 use crate::paint::{chip, chip_shape};
-use crate::sizes::{FLOWS_CARD, SMALL_CHIP, SMALL_CHIP_ICON};
+use crate::sizes::{FLOWS_CARD, SMALL_CHIP, SMALL_CHIP_ICON, f32_of};
 
 /// The icon chip of the element `id` in its kind's colour (round for an actor); its marker
 /// `<selector>-tone-<tone>-<shape>` carries the tone, as a card's markers do.
@@ -292,6 +293,39 @@ impl ArchDiagram {
         g
     }
 
+    /// The scroll handle of the sequence of `flow`: another flow starts scrolled to its left
+    /// edge.
+    fn sequence_scroll_for(&mut self, flow: &ElementId) -> ScrollHandle {
+        if self.sequence_scroll.0.as_ref() != Some(flow) {
+            self.sequence_scroll = (Some(flow.clone()), ScrollHandle::new());
+        }
+        self.sequence_scroll.1.clone()
+    }
+
+    /// Scrolls the sequence across so that its span from `left` to `right` (layout units,
+    /// pixels at 100 %), with the sequence's margin around it, is in the pane; nothing moves
+    /// when it already is, or before the pane was laid out.
+    fn reveal_sequence_span(&self, left: f64, right: f64) {
+        let handle = &self.sequence_scroll.1;
+        let width = f64::from(f32::from(handle.bounds().size.width));
+        let max = f64::from(f32::from(handle.max_offset().x));
+        if width <= 0.0 || max <= 0.0 {
+            return;
+        }
+        let (left, right) = (left - SEQUENCE_MARGIN, right + SEQUENCE_MARGIN);
+        let mut offset = handle.offset();
+        let shown = -f64::from(f32::from(offset.x));
+        let to = if left < shown {
+            left
+        } else if right > shown + width {
+            right - width
+        } else {
+            return;
+        };
+        offset.x = px(-f32_of(to.clamp(0.0, max)));
+        handle.set_offset(offset);
+    }
+
     /// The Flows tab of `v`.
     pub(super) fn flows_tab(
         &mut self,
@@ -372,7 +406,8 @@ impl ArchDiagram {
     }
 
     /// The shown flow: its heading (the deploy word, its title, "AI, cited" for a flow from
-    /// Claude), the sequence in a pane that scrolls across, its note and its steps as a list.
+    /// Claude), the sequence in a pane that scrolls across under a scrollbar (the keyboard scrolls
+    /// the participant it reaches into the pane), its note and its steps as a list.
     fn flow_section(
         &mut self,
         v: &ArchView,
@@ -443,6 +478,22 @@ impl ArchDiagram {
         });
         let id = layout.flow.to_string();
         let debug = format!("arch-flow-sequence-{id}");
+        let scroll = self.sequence_scroll_for(&layout.flow);
+        // The drawing scrolls across inside the frame; the frame, its focus ring and the
+        // scrollbar stay put. The scrollbar always shows while the sequence is wider than the
+        // pane (the library hides it when everything fits): a cut column gives no other hint.
+        let viewport = div()
+            .id("arch-flow-sequence-scroll")
+            .debug_selector(|| "arch-flow-sequence-scroll".to_owned())
+            .max_w_full()
+            .overflow_x_scroll()
+            .track_scroll(&scroll)
+            .child(drawing);
+        let scrollbar = div()
+            .debug_selector(|| "arch-flow-scrollbar".to_owned())
+            .absolute()
+            .inset_0()
+            .child(Scrollbar::horizontal(&scroll).mode(ScrollbarMode::Always));
         let canvas = div()
             .id("arch-flow-sequence")
             .debug_selector(move || debug)
@@ -451,13 +502,13 @@ impl ArchDiagram {
             .aria_label(format!("{}, {SEQUENCE}", layout.title))
             .relative()
             .max_w_full()
-            .overflow_x_scroll()
             .rounded(radius::FIELD)
             .border_1()
             .border_color(t.line)
             .on_key_down(cx.listener(Self::on_flow_key))
-            .child(drawing)
+            .child(viewport)
             .child(steps_list(layout))
+            .child(scrollbar)
             .when(focus_visible, |d| {
                 d.child(
                     div()
@@ -532,6 +583,9 @@ impl ArchDiagram {
                     return;
                 };
                 store.set_arch_cursor(Some(p.id.clone()));
+                let half = SEQUENCE_COLUMN_W / 2.0;
+                self.reveal_sequence_span(p.x - half, p.x + half);
+                cx.notify();
             }
             "enter" | "space" => match (step_cursor, cursor) {
                 (Some(row), _) => store.select_flow_step(Some(row)),
