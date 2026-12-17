@@ -10,7 +10,9 @@
 //!
 //! Rust additions: "Analyse with Claude" (`gitaverse-api-analysis` over `AnalysisService`, with
 //! the Messages API client and the OS keychain; ADR-0007), the architecture of a repository or folder
-//! (`gitaverse-api-architecture` over `ArchitectureService`; ADR-0009), and the long-running loops of these services (auto-fetch, search index, author
+//! (`gitaverse-api-architecture` over `ArchitectureService`; ADR-0009; its flows with Claude send
+//! through the analysis' own model gateway, so they share its backends, key, consent rules and
+//! spending cap), and the long-running loops of these services (auto-fetch, search index, author
 //! index, settings, profiles and workspaces reloads) are spawned here on the core's spawner, each
 //! with a child of the core's cancellation token.
 

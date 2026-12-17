@@ -1,7 +1,7 @@
 //! The method and event markers of everything [`create_core`](crate::create_core) serves (port
 //! of `methods.ts`): the read and app-state groups (`gitaverse-api`), local operations
 //! (`gitaverse-api-local`), remotes (`-remote`), rewrites (`-rewrite`), hosting (`-hosting`),
-//! productivity (`-productivity`), "Analyse with Claude" (`-analysis`, Rust addition), the architecture of a repository or folder (`-architecture`, Rust
+//! productivity (`-productivity`), "Analyse with Claude" (`-analysis`, Rust addition), the architecture of a repository or folder, with its flows with Claude (`-architecture`, Rust
 //! addition) and
 //! maintenance (this crate). TS typed a client of every group
 //! as `ApiClient<HostMethods, HostEvents>`; in Rust a call is typed by its marker
