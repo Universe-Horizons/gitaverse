@@ -72,6 +72,7 @@ pub fn repo_generations(g: &Generations) -> RepoGenerations {
 
 mod analysis;
 mod architecture;
+mod architecture_flows;
 mod folder_repos;
 pub(crate) use folder_repos::to_repo as folder_repo;
 mod history;
@@ -86,6 +87,7 @@ pub use self::analysis::{
     ANALYSIS_MODEL, analysis_error, analysis_of, effort_of, key_status_of, phase_of, plan_of,
 };
 pub use self::architecture::phase_of as arch_phase_of;
+pub use self::architecture_flows::{cached_flows_of, flows_of, flows_plan_of};
 pub use self::session::{
     geometry_of, imagination_state_of, imagination_view_of, open_tabs_of, peek_session_window,
     session_layout_of, session_tabs_of, window_geometry_of, window_layout_of, writes_for,
@@ -1670,3 +1672,6 @@ mod folder_repos_tests;
 
 #[cfg(test)]
 mod architecture_tests;
+
+#[cfg(test)]
+mod architecture_flows_tests;

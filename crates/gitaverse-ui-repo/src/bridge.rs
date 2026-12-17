@@ -17,7 +17,7 @@ use async_channel::{Receiver, Sender};
 use gitaverse_api::ApiClient;
 use gitaverse_api::events::{RepoChanged, RepoDegraded};
 use gitaverse_api_analysis::events::{AnalysisCacheOffer, AnalysisProgress};
-use gitaverse_api_architecture::events::ArchitectureProgress;
+use gitaverse_api_architecture::events::{ArchitectureFlowsProgress, ArchitectureProgress};
 use gitaverse_api_productivity::events::{FoldersScanProgress, ProfileChanged};
 use gitaverse_api_remote::NetworkProgressPayload;
 use gitaverse_api_remote::events::{CredentialRequested, NetworkProgress};
@@ -39,8 +39,9 @@ use gitaverse_ui_model::analysis::{
 };
 
 use gitaverse_ui_model::architecture::{
-    ArchAges, ArchBaseline, ArchBaselines, ArchDiscovery, ArchDocument, ArchExportPlan,
-    ArchExportRequest, ArchModel, ArchRootSummary, Excerpt,
+    ArchAges, ArchBaseline, ArchBaselines, ArchCachedFlows, ArchDiscovery, ArchDocument,
+    ArchExportPlan, ArchExportRequest, ArchFlows, ArchFlowsPlan, ArchModel, ArchRootSummary,
+    Excerpt,
 };
 
 use crate::service::{
@@ -277,6 +278,15 @@ impl RepoBridge {
                     });
                 })
             };
+            let flows = {
+                let emit = emit.clone();
+                client.on::<ArchitectureFlowsProgress>(move |p| {
+                    emit(BridgeEvent::ArchitectureFlowsProgress {
+                        plan_id: p.plan_id.clone(),
+                        phase: phase_of(p.phase),
+                    });
+                })
+            };
             let profile = {
                 let emit = emit.clone();
                 client.on::<ProfileChanged>(move |_| emit(BridgeEvent::ProfileChanged))
@@ -303,6 +313,7 @@ impl RepoBridge {
                 analysis,
                 cache_offer,
                 architecture,
+                flows,
                 profile,
                 folder_scan,
                 progress,
@@ -1019,6 +1030,52 @@ impl GitBridge for RepoBridge {
         self.with_service(move |s| async move {
             s.architecture_excerpt_at(&repo_path, &rev, &path, start, lines, &opts)
                 .await
+        })
+    }
+
+    fn architecture_flows_prepare(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        excluded: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlowsPlan, AnalysisError>> {
+        self.with_analysis(move |s| async move {
+            s.architecture_flows_prepare(&repo_path, &model, excluded, &opts)
+                .await
+        })
+    }
+
+    fn architecture_flows_preview(
+        &self,
+        plan_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<str>>> {
+        self.with_service(
+            move |s| async move { s.architecture_flows_preview(&plan_id, &opts).await },
+        )
+    }
+
+    fn architecture_flows_run(
+        &self,
+        plan_id: String,
+        accept_consent: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlows, AnalysisError>> {
+        self.with_analysis(move |s| async move {
+            s.architecture_flows_run(&plan_id, accept_consent, &opts)
+                .await
+        })
+    }
+
+    fn architecture_flows_cached(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<ArchCachedFlows>>> {
+        self.with_service(move |s| async move {
+            s.architecture_flows_cached(&repo_path, &model, &opts).await
         })
     }
 
