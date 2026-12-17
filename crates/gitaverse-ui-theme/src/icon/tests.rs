@@ -81,7 +81,7 @@ const TS_ICON_NAMES: [&str; 70] = [
 ];
 
 /// Imagination's drawing and navigation tools (Rust addition): drawn for Gitaverse.
-const GITAVERSE_ICON_NAMES: [&str; 9] = [
+const GITAVERSE_ICON_NAMES: [&str; 13] = [
     "brush_airbrush",
     "brush_eraser",
     "brush_ink",
@@ -91,6 +91,10 @@ const GITAVERSE_ICON_NAMES: [&str; 9] = [
     "nav_pan",
     "nav_zoom",
     "nav_rotate",
+    "kind_database",
+    "kind_frontend",
+    "kind_storage",
+    "kind_worker",
 ];
 
 #[test]
@@ -134,6 +138,56 @@ fn every_icon_is_an_svg_path_in_the_material_em_box() {
     assert_ne!(IconName::Star.svg(false), IconName::Star.svg(true));
     // `star_outline` is the outlined star.
     assert_eq!(IconName::StarOutline.svg(false), IconName::Star.svg(false));
+}
+
+/// The numbers of an icon's path, as (x, y) pairs.
+fn points(svg: &str) -> Vec<(f64, f64)> {
+    let d = svg
+        .split("d=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap();
+    let numbers: Vec<f64> = d
+        .split(['M', 'L', 'Z', ' '])
+        .filter(|t| !t.is_empty())
+        .map(|t| t.parse().unwrap())
+        .collect();
+    numbers.chunks(2).map(|p| (p[0], p[1])).collect()
+}
+
+#[test]
+fn the_four_kind_icons_of_the_architecture_view_are_embedded_in_name_order_in_the_em_box() {
+    let kinds = [
+        (IconName::KindDatabase, "kind_database"),
+        (IconName::KindFrontend, "kind_frontend"),
+        (IconName::KindStorage, "kind_storage"),
+        (IconName::KindWorker, "kind_worker"),
+    ];
+    for (icon, name) in kinds {
+        assert_eq!(icon.as_str(), name);
+        assert_eq!(IconName::from_name(name), Some(icon));
+        for fill in [false, true] {
+            let svg = std::str::from_utf8(icon.svg(fill)).unwrap();
+            let points = points(svg);
+            assert!(points.len() >= 4, "{name} {fill}");
+            for (x, y) in points {
+                assert!((0.0..=960.0).contains(&x), "{name} {fill}: x {x}");
+                assert!((-960.0..=0.0).contains(&y), "{name} {fill}: y {y}");
+            }
+        }
+        // The outlined and the filled glyphs differ.
+        assert_ne!(icon.svg(false), icon.svg(true), "{name}");
+    }
+    let at = |icon: IconName| IconName::ALL.iter().position(|i| *i == icon).unwrap();
+    assert_eq!(
+        kinds.map(|(icon, _)| at(icon)),
+        [
+            at(IconName::Key) + 1,
+            at(IconName::Key) + 2,
+            at(IconName::Key) + 3,
+            at(IconName::Key) + 4
+        ]
+    );
 }
 
 #[test]

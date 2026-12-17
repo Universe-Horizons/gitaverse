@@ -1,6 +1,8 @@
 """Draws Imagination's tool icons (the Rust addition's pencil, ink pen, marker, airbrush, eraser,
 paint bucket and the hand, zoom and rotate navigation tools, which Material Symbols has no
-glyphs for) as one filled path each in the
+glyphs for) and four kinds of the architecture view (kind_frontend, kind_worker,
+kind_database, kind_storage: the mock's browser window, sun, cylinder and bucket) as one
+filled path each in the
 font's em box (viewBox "0 -960 960 960"): outlined, with 64-unit rings close to the font's
 weight 400, and filled (<name>-fill.svg).
 
@@ -129,7 +131,87 @@ ICONS.update({
                      (_end[0]-_nrm[0]*120, _end[1]-_nrm[1]*120)]]),
 })
 
+# The architecture view's kinds that Material Symbols draws otherwise (decision D4 of
+# 2026-12-17): the mock's frontend, worker, database and storage icons, whose stroked 16-unit
+# paths are scaled by 60 into the em box; each stroke is W wide and centred on the mock's path.
+K = 60
+HALF = W / 2
+
+def grow(poly, d):
+    """The convex polygon grown by d (mitred corners)."""
+    return inset(poly, -d)
+
+def ellipse(c, rx, ry, a0=0.0, a1=360.0, n=48):
+    """Points of an ellipse from angle a0 to a1 (degrees; y grows downwards, so 0 to 180 is
+    the lower half and 180 to 360 the upper half)."""
+    return [(c[0]+rx*math.cos(math.radians(a0+(a1-a0)*k/n)),
+             c[1]+ry*math.sin(math.radians(a0+(a1-a0)*k/n))) for k in range(n+1)]
+
+def stroked_arc(c, rx, ry, a0, a1):
+    """A half ellipse stroked W wide, as one polygon."""
+    return ellipse(c, rx+HALF, ry+HALF, a0, a1) + ellipse(c, rx-HALF, ry-HALF, a1, a0)
+
+def band(c, rx, ry, gap_top, gap_bottom):
+    """The slice of a solid cylinder between the lower halves of two ellipses."""
+    return (ellipse((c[0], gap_top), rx, ry, 180, 0) + ellipse((c[0], gap_bottom), rx, ry, 0, 180))
+
+def rect(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+# frontend: a browser window, a frame (2.2, 3.4)-(13.8, 12.6) with a bar across at 6.2.
+_win = grow(rect(2.2*K, 3.4*K, 13.8*K, 12.6*K), HALF)
+_bar_y = 6.2*K
+KIND_FRONTEND = (
+    ring(_win) + [orient(rect(_win[0][0], _bar_y-HALF, _win[1][0], _bar_y+HALF), 1)],
+    [orient(_win, 1), orient(rect(2.2*K+HALF, _bar_y+HALF, 13.8*K-HALF, 12.6*K-HALF), -1)],
+)
+# worker: the mock's sun, a ring of radius 2.4 and eight rays from 4.3 to 6.2 from the centre.
+_sun = (8*K, 8*K)
+_rays = [bar((_sun[0]+4.3*K*math.cos(math.radians(a)), _sun[1]+4.3*K*math.sin(math.radians(a))),
+             (_sun[0]+6.2*K*math.cos(math.radians(a)), _sun[1]+6.2*K*math.sin(math.radians(a))), W)
+         for a in range(0, 360, 45)]
+KIND_WORKER = (
+    ring(circle(_sun, 2.4*K+HALF, 48)) + [orient(r, 1) for r in _rays],
+    [orient(circle(_sun, 2.4*K+HALF, 48), 1)] + [orient(r, 1) for r in _rays],
+)
+# database: a cylinder, its top an ellipse of radii 5 and 1.8 at 4.2, its sides down to 11.8,
+# its bottom the lower half of that ellipse, and one band across at 8.
+_db_rx, _db_ry, _db_top, _db_mid, _db_bottom = 5*K, 1.8*K, 4.2*K, 8*K, 11.8*K
+_left, _right = 8*K-_db_rx, 8*K+_db_rx
+GAP = 40
+KIND_DATABASE = (
+    [orient(ellipse((8*K, _db_top), _db_rx+HALF, _db_ry+HALF)[:-1], 1),
+     orient(ellipse((8*K, _db_top), _db_rx-HALF, _db_ry-HALF)[:-1], -1),
+     orient(rect(_left-HALF, _db_top, _left+HALF, _db_bottom), 1),
+     orient(rect(_right-HALF, _db_top, _right+HALF, _db_bottom), 1),
+     orient(stroked_arc((8*K, _db_mid), _db_rx, _db_ry, 0, 180), 1),
+     orient(stroked_arc((8*K, _db_bottom), _db_rx, _db_ry, 0, 180), 1)],
+    [orient(ellipse((8*K, _db_top), _db_rx+HALF, _db_ry+HALF)[:-1], 1),
+     orient(band((8*K, 0), _db_rx+HALF, _db_ry+HALF, _db_top+GAP, _db_mid-GAP/2), 1),
+     orient(band((8*K, 0), _db_rx+HALF, _db_ry+HALF, _db_mid+GAP/2, _db_bottom), 1)],
+)
+# storage: a bucket, the trapezoid (2.8, 5)-(13.2, 5)-(11.9, 13.2)-(4.1, 13.2) under its rim,
+# the upper half of an ellipse of radii 5.2 and 1.8 at 5.
+_bucket = grow([(2.8*K, 5*K), (13.2*K, 5*K), (11.9*K, 13.2*K), (4.1*K, 13.2*K)], HALF)
+_rim = ((8*K, 5*K), 5.2*K, 1.8*K)
+KIND_STORAGE = (
+    ring(_bucket) + [orient(stroked_arc(_rim[0], _rim[1], _rim[2], 180, 360), 1)],
+    [orient(_bucket, 1),
+     orient(ellipse((_rim[0][0], _rim[0][1]-HALF-GAP), _rim[1]+HALF, _rim[2], 180, 360), 1)],
+)
+
+KINDS = {
+    "kind_frontend": KIND_FRONTEND,
+    "kind_worker": KIND_WORKER,
+    "kind_database": KIND_DATABASE,
+    "kind_storage": KIND_STORAGE,
+}
+
 out = pathlib.Path(sys.argv[1])
+for name, (outline, filled) in KINDS.items():
+    for fn, d in ((f"{name}.svg", path(outline)), (f"{name}-fill.svg", path(filled))):
+        (out / fn).write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="{d}"/></svg>\n')
+    print(name, len(path(outline)), len(path(filled)))
 for name, (rings, solids) in ICONS.items():
     o, f = icon(rings, solids)
     for fn, d in ((f"{name}.svg", o), (f"{name}-fill.svg", f)):
