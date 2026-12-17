@@ -13,21 +13,25 @@
 //! everywhere (the diagram scrolls to it when it draws it); a row's tooltip names the diagram
 //! that draws a part the current one does not. Pointing at a row, or moving the keyboard's row
 //! while the outline has the focus, lights the part's neighbourhood in the diagram.
+//!
+//! Curation (ui-spec.md section 11): the section "Hidden" (collapsed until opened) lists the
+//! hidden parts, each with **Show again**; "No longer found" lists the corrections whose part is
+//! gone, each with **Forget**. Enter on such a row presses its button.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchAges, ArchModel, ArchView, ElementKind, FILTER_PLACEHOLDER, ModelDiff, OutlineItem,
-    OutlineRow, OutlineSection, Status, StatusChip, StatusFilter, arch_outline, confidence_chip,
-    drawn_in_text, status_chips,
+    ArchAges, ArchModel, ArchView, ElementId, ElementKind, FILTER_PLACEHOLDER, FORGET_LABEL,
+    ModelDiff, OutlineAction, OutlineItem, OutlineRow, OutlineSection, Override, SHOW_AGAIN_LABEL,
+    Status, StatusChip, StatusFilter, arch_outline, confidence_chip, drawn_in_text, status_chips,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
-    FocusRing as _, TOOLTIP_DELAY, bare_input, eyebrow_heading, filter_box, focus_ring_shadows,
-    pane_head, static_text, tooltip,
+    Button, FocusRing as _, TOOLTIP_DELAY, bare_input, eyebrow_heading, filter_box,
+    focus_ring_shadows, pane_head, static_text, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, theme};
 use gpui::{
@@ -57,6 +61,8 @@ struct Listed {
     label: Option<String>,
     filter: String,
     collapsed: BTreeSet<String>,
+    /// The corrections: the curation's sections list them.
+    overrides: Arc<BTreeMap<ElementId, Override>>,
     rows: Vec<OutlineRow>,
     sizes: Rc<Vec<Size<Pixels>>>,
 }
@@ -188,6 +194,7 @@ impl ArchOutline {
             && r.label == v.diff_label
             && r.filter == v.filter
             && r.collapsed == v.collapsed
+            && Arc::ptr_eq(&r.overrides, &v.overrides)
         {
             return Rc::clone(r);
         }
@@ -211,6 +218,7 @@ impl ArchOutline {
             label: v.diff_label.clone(),
             filter: v.filter.clone(),
             collapsed: v.collapsed.clone(),
+            overrides: Arc::clone(&v.overrides),
             rows,
             sizes: Rc::new(sizes),
         });
@@ -310,7 +318,9 @@ impl ArchOutline {
             "enter" | "space" => match cur.and_then(|i| rows.rows.get(i)) {
                 Some(OutlineRow::Section(s)) => store.toggle_arch_section(s.name),
                 Some(OutlineRow::Item(item)) => {
-                    if let Some(id) = &item.id {
+                    if let Some(action) = &item.action {
+                        run_action(action, &store);
+                    } else if let Some(id) = &item.id {
                         store.select_arch_element(Some(id.clone()));
                     }
                 }
@@ -586,7 +596,42 @@ fn item_row(
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .child(div().absolute().size_0().debug_selector(move || debug))
         })
+        .children(item.action.as_ref().map(|a| action_button(a, store)))
         .on_click(click)
+        .into_any_element()
+}
+
+/// What the button of a curation row does: shows the part again, or forgets the correction.
+fn run_action(action: &OutlineAction, store: &AppStore) {
+    match action {
+        OutlineAction::ShowAgain(id) => store.show_arch_element(id),
+        OutlineAction::Forget(id) => store.reset_arch_override(id),
+    }
+}
+
+/// The button of a curation row: **Show again** or **Forget** (the row itself selects nothing).
+fn action_button(action: &OutlineAction, store: &Arc<AppStore>) -> AnyElement {
+    let (word, label, icon, id) = match action {
+        OutlineAction::ShowAgain(id) => ("show", SHOW_AGAIN_LABEL, IconName::Visibility, id),
+        OutlineAction::Forget(id) => ("forget", FORGET_LABEL, IconName::Close, id),
+    };
+    let store = Arc::clone(store);
+    let action = action.clone();
+    div()
+        .flex_none()
+        .child(
+            Button::new(
+                SharedString::from(format!("arch-outline-{word}-{id}")),
+                label,
+            )
+            .small()
+            .ghost()
+            .icon(icon)
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                run_action(&action, &store);
+            }),
+        )
         .into_any_element()
 }
 

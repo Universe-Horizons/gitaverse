@@ -12,6 +12,12 @@
 //!
 //! On the Flows tab a selected message shows instead: its number, its text, its two ends and its
 //! evidence (`step_details`, [`step`]).
+//!
+//! Curation (ui-spec.md section 11): a `MoreHoriz` menu on the header offers what
+//! `curation_menu` allows: **Rename…** puts a field in place of the name, **Add a note…** a field
+//! under the header (Enter applies, Escape cancels), **Hide (not part of the architecture)** and
+//! **Undo my changes to this part** call the store at once. The field is this view's own while it
+//! is open; what it applies is the store's.
 
 mod step;
 
@@ -21,20 +27,24 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchModel, DETAILS_HINT, DetailEvidence, DetailRelation, Details, Diagram, ElementId,
-    ElementKind, Excerpt, ExcerptState, ICON_NOTE, Status, arch_details, changes_list,
-    element_name, step_details,
+    ArchMenu, ArchModel, CurationAction, DETAILS_HINT, DetailEvidence, DetailRelation, Details,
+    Diagram, EDIT_HINT, ElementId, ElementKind, Excerpt, ExcerptState, ICON_NOTE, NOTE_FIELD,
+    PART_MENU_NAME, RENAME_FIELD, Status, arch_details, changes_list, curation_menu, curation_name,
+    curation_note, element_name, step_details,
 };
-use gitaverse_ui_theme::metrics::{font, icon, radius, space};
+use gitaverse_ui_theme::metrics::{control, font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, FocusRing as _, eyebrow_heading, heading, labelled, pane_head, static_text,
+    Button, FocusRing as _, IconButton, MenuItem, bare_input, eyebrow_heading, filter_box, heading,
+    labelled, menu, pane_head, static_text,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled, Subscription,
-    Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, deferred, div,
+    prelude::FluentBuilder as _,
 };
+use gpui_component::input::{InputEvent, InputState};
 
 use crate::changes::change_rows;
 use crate::labels::{
@@ -42,7 +52,30 @@ use crate::labels::{
     RELATIONS,
 };
 use crate::paint::{badge, chip, chip_shape, icon_of};
-use crate::sizes::{CHIP, DETAILS_KEY, EXCERPT_GUTTER, SMALL_CHIP, SMALL_CHIP_ICON};
+use crate::sizes::{CHIP, DETAILS_KEY, EXCERPT_GUTTER, MENU_WIDTH, SMALL_CHIP, SMALL_CHIP_ICON};
+
+/// Which curation field is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EditKind {
+    /// The rename field, in place of the name.
+    Rename,
+    /// The note field, under the header.
+    Note,
+}
+
+/// A curation field while it is open: the part, the field and its subscription.
+struct Editing {
+    id: ElementId,
+    kind: EditKind,
+    input: Entity<InputState>,
+    _subscription: Subscription,
+}
+
+/// What the header's curation menu offers for the shown part, and whether it is open.
+struct Curation {
+    items: Vec<CurationAction>,
+    open: bool,
+}
 
 /// The details of the active tab's selection.
 pub struct ArchDetails {
@@ -51,6 +84,8 @@ pub struct ArchDetails {
     /// The evidence rows shown open, for `open_for`.
     open: BTreeSet<usize>,
     open_for: Option<ElementId>,
+    /// The open curation field.
+    editing: Option<Editing>,
     renders: usize,
     _subscriptions: Vec<Subscription>,
 }
@@ -64,6 +99,7 @@ impl ArchDetails {
             focus: cx.focus_handle().tab_stop(true),
             open: BTreeSet::new(),
             open_for: None,
+            editing: None,
             renders: 0,
         }
     }
@@ -80,6 +116,216 @@ impl ArchDetails {
 
     fn app_store(&self, cx: &App) -> Arc<AppStore> {
         Arc::clone(self.store.read(cx).store())
+    }
+
+    /// Whether a curation field is open (tests).
+    pub fn editing(&self) -> bool {
+        self.editing.is_some()
+    }
+
+    /// Opens the rename or the note field of `id`, holding the shown name or the user's note,
+    /// and gives it the keyboard; the menu closes.
+    fn start_edit(
+        &mut self,
+        id: ElementId,
+        kind: EditKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let store = self.app_store(cx);
+        let initial = {
+            let s = store.state();
+            let Some(v) = s.active_architecture() else {
+                return;
+            };
+            match kind {
+                EditKind::Rename => curation_name(v, &id),
+                EditKind::Note => curation_note(v, &id),
+            }
+        };
+        store.close_arch_menu();
+        let label = match kind {
+            EditKind::Rename => RENAME_FIELD,
+            EditKind::Note => NOTE_FIELD,
+        };
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(label)
+                .default_value(initial)
+        });
+        let subscription = cx.subscribe_in(
+            &input,
+            window,
+            |this, input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let value = input.read(cx).value().to_string();
+                    this.finish_edit(&value, window, cx);
+                }
+            },
+        );
+        input.update(cx, |i, cx| i.focus(window, cx));
+        self.editing = Some(Editing {
+            id,
+            kind,
+            input,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Enter: the store applies what the field holds; the panel keeps the keyboard.
+    fn finish_edit(&mut self, value: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(e) = self.editing.take() else {
+            return;
+        };
+        let store = self.app_store(cx);
+        match e.kind {
+            EditKind::Rename => store.rename_arch_element(&e.id, value),
+            EditKind::Note => store.note_arch_element(&e.id, value),
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Escape: the field closes and nothing changes.
+    fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.editing.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The open field of `kind` for `id`: a bare input in a box, Escape closing it, and the line
+    /// that says how it applies.
+    fn edit_field(
+        &self,
+        id: &ElementId,
+        kind: EditKind,
+        t: &Theme,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        let e = self
+            .editing
+            .as_ref()
+            .filter(|e| &e.id == id && e.kind == kind)?;
+        let (name, label) = match kind {
+            EditKind::Rename => ("rename", RENAME_FIELD),
+            EditKind::Note => ("note", NOTE_FIELD),
+        };
+        let field = filter_box(
+            match kind {
+                EditKind::Rename => IconName::Edit,
+                EditKind::Note => icon_of(ICON_NOTE),
+            },
+            t,
+        )
+        .debug_selector(move || format!("arch-{name}-field"))
+        .child(bare_input(&e.input, label, t, window, cx));
+        Some(
+            div()
+                .id(SharedString::from(format!("arch-{name}-edit")))
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(space::PX2)
+                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                    if ev.keystroke.key == "escape" {
+                        this.cancel_edit(window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(field)
+                .child(
+                    static_text(SharedString::from(format!("arch-{name}-hint")), EDIT_HINT)
+                        .text_size(font::CAPTION)
+                        .text_color(t.faint),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The header's `MoreHoriz` button and, while it is open, its menu.
+    fn curation_control(
+        id: &ElementId,
+        c: &Curation,
+        store: &Arc<AppStore>,
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        if c.items.is_empty() {
+            return None;
+        }
+        let open = c.open;
+        let toggle = Arc::clone(store);
+        let button = IconButton::new("arch-part-more", IconName::MoreHoriz, PART_MENU_NAME)
+            .title(PART_MENU_NAME)
+            .on_click(move |_, _, _| {
+                if open {
+                    toggle.close_arch_menu();
+                } else {
+                    toggle.open_arch_menu(ArchMenu::Part);
+                }
+            });
+        let list = open.then(|| {
+            let close = Arc::clone(store);
+            let items: Vec<AnyElement> = c
+                .items
+                .iter()
+                .map(|a| {
+                    let action = *a;
+                    let entry = MenuItem::new(
+                        SharedString::from(format!("arch-part-{}", action.name())),
+                        action.label(),
+                    );
+                    let id = id.clone();
+                    let entry = match action {
+                        CurationAction::Rename | CurationAction::Note => {
+                            let kind = if action == CurationAction::Rename {
+                                EditKind::Rename
+                            } else {
+                                EditKind::Note
+                            };
+                            entry.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                this.start_edit(id.clone(), kind, window, cx);
+                            }))
+                        }
+                        CurationAction::Hide => {
+                            let store = Arc::clone(store);
+                            entry.on_click(move |_, _, _| store.hide_arch_element(&id))
+                        }
+                        CurationAction::Undo => {
+                            let store = Arc::clone(store);
+                            entry.on_click(move |_, _, _| store.reset_arch_override(&id))
+                        }
+                    };
+                    entry.into_any_element()
+                })
+                .collect();
+            deferred(
+                div()
+                    .absolute()
+                    .top(control::BUTTON_HEIGHT)
+                    .right_0()
+                    .child(
+                        menu("arch-part-menu", PART_MENU_NAME, t)
+                            .debug_selector(|| "arch-part-menu".to_owned())
+                            .w(MENU_WIDTH)
+                            .on_mouse_down_out(move |_, _, _| close.close_arch_menu())
+                            .children(items),
+                    ),
+            )
+            .with_priority(1)
+        });
+        Some(
+            div()
+                .relative()
+                .flex_none()
+                .child(button)
+                .children(list)
+                .into_any_element(),
+        )
     }
 
     /// Opens or closes the evidence row `index`; opening it reads its excerpt.
@@ -433,14 +679,32 @@ impl ArchDetails {
         d: &Details,
         model: &ArchModel,
         excerpts: &std::collections::BTreeMap<usize, ExcerptState>,
+        curation: &Curation,
         root: Option<&str>,
         store: &Arc<AppStore>,
         t: &Theme,
+        window: &Window,
         cx: &mut Context<'_, Self>,
     ) -> Vec<AnyElement> {
         let h = &d.header;
         let mut out = Vec::new();
         let round = d.id.kind() == ElementKind::Actor;
+        let title: AnyElement = self
+            .edit_field(&d.id, EditKind::Rename, t, window, cx)
+            .unwrap_or_else(|| {
+                heading("arch-details-name", h.name.clone(), 2)
+                    .debug_selector({
+                        let n = h.name.clone();
+                        move || format!("arch-details-name:{n}")
+                    })
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(font::BODY)
+                    .font_weight(font::SEMIBOLD)
+                    .child(h.name.clone())
+                    .into_any_element()
+            });
+        let more = Self::curation_control(&d.id, curation, store, t, cx);
         out.push(
             div()
                 .flex()
@@ -458,18 +722,7 @@ impl ArchDetails {
                     round,
                     t,
                 ))
-                .child(
-                    heading("arch-details-name", h.name.clone(), 2)
-                        .debug_selector({
-                            let n = h.name.clone();
-                            move || format!("arch-details-name:{n}")
-                        })
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(font::BODY)
-                        .font_weight(font::SEMIBOLD)
-                        .child(h.name.clone()),
-                )
+                .child(title)
                 .children(badge(h.status, 1.0, true, t).map(|b| {
                     let word = h
                         .status
@@ -477,6 +730,7 @@ impl ArchDetails {
                         .unwrap_or_default();
                     b.debug_selector(move || format!("arch-details-badge-{word}"))
                 }))
+                .children(more)
                 .into_any_element(),
         );
         out.push(
@@ -514,6 +768,9 @@ impl ArchDetails {
                     .text_color(t.warn)
                     .into_any_element(),
             );
+        }
+        if let Some(field) = self.edit_field(&d.id, EditKind::Note, t, window, cx) {
+            out.push(div().mt(space::PX8).child(field).into_any_element());
         }
         if let Some(ch) = &d.changes {
             out.push(section("arch-details-changes", &ch.heading, None, t));
@@ -663,7 +920,7 @@ fn unselected(
 }
 
 impl Render for ArchDetails {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.renders += 1;
         let s = self.store.read(cx).state();
         let t = *theme(cx);
@@ -679,11 +936,23 @@ impl Render for ArchDetails {
             }
             self.open_for.clone_from(&selection);
         }
+        // A field belongs to the part it was opened for.
+        if self
+            .editing
+            .as_ref()
+            .is_some_and(|e| selection.as_ref() != Some(&e.id))
+        {
+            self.editing = None;
+        }
         let now = store.now_ms();
         let shown = v.and_then(|v| {
             let model = v.merged.clone().or_else(|| v.model.clone())?;
             let id = v.selection.as_ref()?;
-            arch_details(v, id, now).map(|d| (d, model, v))
+            let curation = Curation {
+                items: curation_menu(v, id),
+                open: v.menu == Some(ArchMenu::Part),
+            };
+            arch_details(v, id, now).map(|d| (d, model, v, curation))
         });
         // On the Flows tab a selected message shows its own details.
         let message = v.filter(|v| v.diagram == Diagram::Flows).and_then(|v| {
@@ -693,8 +962,18 @@ impl Render for ArchDetails {
         });
         let content: Vec<AnyElement> = if let Some((d, layout, row)) = message {
             step::body(&d, layout, row, &t)
-        } else if let Some((d, model, v)) = shown {
-            self.body(&d, &model, &v.excerpts, root.as_deref(), &store, &t, cx)
+        } else if let Some((d, model, v, curation)) = shown {
+            self.body(
+                &d,
+                &model,
+                &v.excerpts,
+                &curation,
+                root.as_deref(),
+                &store,
+                &t,
+                window,
+                cx,
+            )
         } else {
             unselected(v, now, &store, &t)
         };
