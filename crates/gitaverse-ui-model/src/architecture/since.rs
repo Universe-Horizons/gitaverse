@@ -648,14 +648,15 @@ pub fn since_menu(view: &ArchView) -> Vec<SinceMenuItem> {
 /// Compares the baseline `base` with the `shown` model: the view's `overrides` are applied to
 /// the baseline too (so a part the user renamed is not "changed"), then the two are compared and
 /// the removed elements are added to the shown model for drawing. Returns the comparison and the
-/// model to draw.
+/// model to draw. The flows found by Claude are never new, changed or removed
+/// ([`gitaverse_arch_model::changes`]): the baseline is discovered without Claude.
 pub fn compare(
     base: &ArchModel,
     overrides: &BTreeMap<ElementId, Override>,
     shown: &ArchModel,
 ) -> (ModelDiff, ArchModel) {
     let (base, _) = gitaverse_arch_model::apply_overrides(base, overrides);
-    let d = gitaverse_arch_model::diff(&base, shown);
+    let d = gitaverse_arch_model::changes(&base, shown);
     let merged = gitaverse_arch_model::with_removed(&base, shown, &d);
     (d, merged)
 }

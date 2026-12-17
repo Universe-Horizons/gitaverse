@@ -895,3 +895,82 @@ fn the_demo_reads_a_removed_part_from_the_baselines_files() {
     assert!(cited.contains("mailgun.js"), "{cited}");
     assert!(!x.lines.iter().any(|l| l.contains("sendgrid")));
 }
+
+/// What the changes look like on the Containers diagram of `w`: the Since label, the changes
+/// list, the legend and its status counts.
+fn changes_shown(
+    w: &World,
+) -> (
+    String,
+    Option<crate::architecture::ChangesList>,
+    crate::architecture::ArchLegend,
+    crate::architecture::StatusCounts,
+) {
+    w.store.set_arch_diagram(Diagram::Containers);
+    w.ex.settle();
+    let v = w.view();
+    let layout = v.layout.clone().unwrap();
+    (
+        crate::architecture::since_label(&v),
+        crate::architecture::changes_list(&v, DEMO_NOW),
+        crate::architecture::arch_legend(&v, &layout, false),
+        crate::architecture::status_counts(&layout),
+    )
+}
+
+#[test]
+fn flows_found_by_claude_change_no_count_and_no_list_but_save_still_sees_them() {
+    use crate::architecture::{SavedState, saved_state};
+    let w = world(|b| {
+        history(b, &demo_baselines(DEMO_NOW));
+        let mut d = crate::test_support::fake_discovery();
+        d.saved = SavedFile::Present;
+        d.saved_document = Some(Arc::new(ArchDocument::new(demo_model())));
+        b.architecture.discoveries.insert(SHOP.to_owned(), Ok(d));
+    });
+    w.store.show_architecture();
+    w.ex.settle();
+    // A saved model is the default baseline; the demo's 30 days have its four changes.
+    w.store.set_arch_since(Since::DaysAgo(30));
+    w.ex.settle();
+    let before = changes_shown(&w);
+    assert_eq!(before.0, "Since: 30 days ago · 4 changes");
+    assert_eq!(saved_state(&w.view()), SavedState::Same);
+
+    w.store.set_arch_diagram(Diagram::Flows);
+    w.ex.settle();
+    w.store.find_flows();
+    w.ex.settle();
+    w.store.confirm_consent();
+    w.ex.settle();
+    let v = w.view();
+    let flows = &v.model.as_deref().unwrap().flows;
+    let checkout = ElementId::flow("checkout");
+    assert!(
+        flows
+            .iter()
+            .any(|f| f.id == checkout && f.origin == crate::architecture::Origin::Model),
+        "the flows from Claude are shown"
+    );
+    let d = v.diff.as_deref().unwrap();
+    assert_eq!(d.status_of(&checkout), Some(Status::Unchanged));
+
+    let after = changes_shown(&w);
+    assert_eq!(
+        after, before,
+        "no count, legend or row for a flow from Claude"
+    );
+    let list = after.1.unwrap();
+    assert!(
+        list.groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .all(|r| r.id.kind() != crate::architecture::ElementKind::Flow),
+        "{list:?}"
+    );
+    assert_eq!(
+        saved_state(&w.view()),
+        SavedState::Differs,
+        "Save still lights up"
+    );
+}

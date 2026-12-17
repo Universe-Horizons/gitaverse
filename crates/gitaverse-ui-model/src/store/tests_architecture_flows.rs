@@ -723,4 +723,9 @@ fn the_demo_shows_two_hand_written_flows_without_a_bridge() {
         layout.rows.iter().any(|r| r.text == "if payment fails"),
         "a failure branch"
     );
+    assert_eq!(
+        crate::architecture::since_label(v),
+        "Since: 30 days ago · 4 changes",
+        "the flows from Claude are no changes"
+    );
 }
