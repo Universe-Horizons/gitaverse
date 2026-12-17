@@ -24,7 +24,7 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ### New: The key flows of a repository, with Claude
 <!-- id: architecture-flows; show: analysis-settings; icon: auto_awesome -->
-On the Flows tab of Architecture, press **Find flows with Claude** to see how sign-in, payments and webhooks work, as sequence diagrams. You see the files and lines first and choose what goes; nothing is sent before you press **Send**.
+On the Flows tab of Architecture, press **Find flows with Claude** to see how sign-in, payments and webhooks work, as sequence diagrams. You see the files, the lines and the exact prompt first, every time, and choose what goes; nothing is sent before you press **Send**.
 
 ### Improved: Architecture reads more kinds of projects
 <!-- id: architecture-more-ecosystems; icon: account_tree -->
