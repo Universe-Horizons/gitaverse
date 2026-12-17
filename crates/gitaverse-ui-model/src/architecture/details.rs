@@ -248,6 +248,29 @@ pub(crate) fn holds(model: &ArchModel, id: &ElementId) -> bool {
     }
 }
 
+/// The evidence rows of `evidence`, in order: each with its index (the key of its excerpt), its
+/// place and what matched.
+pub(crate) fn evidence_rows(evidence: &[Evidence]) -> Vec<DetailEvidence> {
+    evidence
+        .iter()
+        .enumerate()
+        .map(|(index, e)| {
+            let (place_dir, place_file) = evidence_place_parts(e);
+            DetailEvidence {
+                index,
+                path: e.path.to_string(),
+                lines: e.lines,
+                place: evidence_place(e),
+                place_dir,
+                place_file,
+                matched: e.matched.to_string(),
+                confidence: e.confidence,
+                confidence_word: evidence_confidence(e.confidence),
+            }
+        })
+        .collect()
+}
+
 /// Details of the element or relation `id` of `model`; `None` when the model does not hold it.
 pub fn details(model: &ArchModel, diff: Option<&ModelDiff>, id: &ElementId) -> Option<Details> {
     if !holds(model, id) {
@@ -265,24 +288,7 @@ pub fn details(model: &ArchModel, diff: Option<&ModelDiff>, id: &ElementId) -> O
         confidence_text: confidence_text(confidence),
         status: super::shown_status(diff, id),
     };
-    let evidence = evidence_of(model, id)
-        .iter()
-        .enumerate()
-        .map(|(index, e)| {
-            let (place_dir, place_file) = evidence_place_parts(e);
-            DetailEvidence {
-                index,
-                path: e.path.to_string(),
-                lines: e.lines,
-                place: evidence_place(e),
-                place_dir,
-                place_file,
-                matched: e.matched.to_string(),
-                confidence: e.confidence,
-                confidence_word: evidence_confidence(e.confidence),
-            }
-        })
-        .collect();
+    let evidence = evidence_rows(&evidence_of(model, id));
     let mut relations: Vec<DetailRelation> = Vec::new();
     if id.kind() != ElementKind::Relation {
         for outgoing in [true, false] {

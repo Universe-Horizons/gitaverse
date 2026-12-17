@@ -21,8 +21,9 @@ use crate::analysis::{
     CliStatus, KeyStatus, Mark, Phase,
 };
 use crate::architecture::{
-    ArchAges, ArchBaseline, ArchBaselines, ArchDiscovery, ArchDocument, ArchExportPlan,
-    ArchExportRequest, ArchModel, ArchPhase, ArchRootSummary, Excerpt,
+    ArchAges, ArchBaseline, ArchBaselines, ArchCachedFlows, ArchDiscovery, ArchDocument,
+    ArchExportPlan, ArchExportRequest, ArchFlows, ArchFlowsPlan, ArchModel, ArchPhase,
+    ArchRootSummary, Excerpt,
 };
 use crate::fold::Fold;
 use crate::folder_repos::{FolderRepo, FolderRepoSummaries, FolderScan};
@@ -734,6 +735,14 @@ pub enum BridgeEvent {
         phase: ArchPhase,
         /// Files listed or read so far.
         files: u32,
+    },
+    /// A running flows run reached a phase (Rust addition, F-200): the core's
+    /// `architecture.flows.progress`. The phase is the analysis run's, not discovery's.
+    ArchitectureFlowsProgress {
+        /// The plan being run, as [`GitBridge::architecture_flows_run`] was given it.
+        plan_id: String,
+        /// The phase.
+        phase: Phase,
     },
 }
 
@@ -1518,6 +1527,56 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
         let _ = (repo_path, rev, path, start, lines, opts);
         Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// Flows with Claude (Rust addition, F-200; ADR-0009), step one: the evidence windows of
+    /// the repository at `repo_path` a flows prompt about `model` would send, with the user's
+    /// `excluded` flips, what is never sent and what it may cost
+    /// (`architecture.flows.prepare`). Local only: nothing leaves the machine. The default
+    /// answers the analysis's "unsupported" error.
+    fn architecture_flows_prepare(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        excluded: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlowsPlan, AnalysisError>> {
+        let _ = (repo_path, model, excluded, opts);
+        Box::pin(std::future::ready(Err(analysis_unsupported())))
+    }
+    /// The exact prompt of a prepared flows plan (`architecture.flows.preview`; local). The
+    /// default answers unsupported.
+    fn architecture_flows_preview(
+        &self,
+        plan_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<str>>> {
+        let _ = (plan_id, opts);
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
+    }
+    /// Sends a prepared flows plan (`accept_consent` records the user's confirmation) and
+    /// returns the flows, verified against the model (`architecture.flows.run`). Progress
+    /// arrives as [`BridgeEvent::ArchitectureFlowsProgress`]. The default answers the
+    /// analysis's "unsupported" error.
+    fn architecture_flows_run(
+        &self,
+        plan_id: String,
+        accept_consent: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlows, AnalysisError>> {
+        let _ = (plan_id, accept_consent, opts);
+        Box::pin(std::future::ready(Err(analysis_unsupported())))
+    }
+    /// The newest flows result stored for the repository at `repo_path`, checked again against
+    /// `model` (`architecture.flows.cached`): nothing is sent and no file is read. The default
+    /// answers unsupported.
+    fn architecture_flows_cached(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<ArchCachedFlows>>> {
+        let _ = (repo_path, model, opts);
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
     }
     /// Subscribes to backend events; dropping the guard unsubscribes (TS returned an
     /// unsubscribe function per event kind).

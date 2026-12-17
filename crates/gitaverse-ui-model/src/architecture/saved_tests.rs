@@ -66,7 +66,7 @@ fn a_rename_and_a_hidden_part_reach_the_shown_model_and_never_raw() {
     ]
     .into_iter()
     .collect();
-    let (shown, orphans) = shown_model(&raw, None, &overrides);
+    let (shown, orphans) = shown_model(&raw, None, &[], &overrides);
     assert_eq!(raw, before, "raw is untouched");
     assert!(orphans.is_empty());
     assert!(
@@ -91,7 +91,7 @@ fn an_override_whose_part_is_gone_is_an_orphan() {
     let overrides: BTreeMap<ElementId, Override> = [(id("ctr:services/gone#gone"), rename("x"))]
         .into_iter()
         .collect();
-    let (shown, orphans) = shown_model(&demo_model(), None, &overrides);
+    let (shown, orphans) = shown_model(&demo_model(), None, &[], &overrides);
     assert_eq!(orphans, [id("ctr:services/gone#gone")]);
     assert_eq!(shown, demo_model());
 }
@@ -102,7 +102,7 @@ fn a_cited_flow_of_the_saved_model_is_carried_when_its_parts_exist() {
     let mut saved = raw.clone();
     saved.flows.push(cited_flow());
     gitaverse_arch_model::canonicalize(&mut saved);
-    let (shown, _) = shown_model(&raw, Some(&saved), &BTreeMap::new());
+    let (shown, _) = shown_model(&raw, Some(&saved), &[], &BTreeMap::new());
     assert!(
         shown
             .flows
@@ -117,7 +117,7 @@ fn a_cited_flow_of_the_saved_model_is_carried_when_its_parts_exist() {
     without_db.relations.retain(|r| {
         r.from != id("ctr:docker-compose.yml#db") && r.to != id("ctr:docker-compose.yml#db")
     });
-    let (shown, _) = shown_model(&without_db, Some(&saved), &BTreeMap::new());
+    let (shown, _) = shown_model(&without_db, Some(&saved), &[], &BTreeMap::new());
     assert!(
         !shown
             .flows

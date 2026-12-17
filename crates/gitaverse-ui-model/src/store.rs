@@ -51,6 +51,7 @@ mod actions;
 mod analysis;
 mod architecture;
 mod architecture_export;
+mod architecture_flows;
 mod architecture_since;
 mod branches;
 mod changes;
@@ -961,6 +962,9 @@ impl AppStore {
             BridgeEvent::ArchitectureProgress { root, phase, files } => {
                 self.architecture_progress(root, *phase, *files);
             }
+            BridgeEvent::ArchitectureFlowsProgress { plan_id, phase } => {
+                self.architecture_flows_progress(plan_id, *phase);
+            }
             BridgeEvent::Progress {
                 repo_id,
                 label,
@@ -1115,6 +1119,8 @@ mod tests_arch_motion;
 mod tests_architecture;
 #[cfg(test)]
 mod tests_architecture_export;
+#[cfg(test)]
+mod tests_architecture_flows;
 #[cfg(test)]
 mod tests_architecture_since;
 #[cfg(test)]

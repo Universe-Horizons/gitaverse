@@ -33,6 +33,7 @@ mod changes;
 mod demo;
 mod demo_files;
 mod details;
+mod flows;
 mod highlight;
 mod labels;
 mod layout;
@@ -43,6 +44,7 @@ mod overview;
 mod pins;
 mod routes;
 mod saved;
+mod sequence;
 mod since;
 mod texts;
 
@@ -54,12 +56,24 @@ pub use self::changes::{
     ChangeGroup, ChangeRow, ChangesList, arch_details, arch_outline, arch_overview, attr_line,
     changes_list, id_names,
 };
-pub use self::demo::{demo_ages, demo_baseline, demo_baselines, demo_head_model, demo_model};
+pub use self::demo::{
+    demo_ages, demo_baseline, demo_baselines, demo_flows, demo_head_model, demo_model,
+};
 pub use self::demo_files::{DEMO_ENV_FILE, demo_excerpt, demo_file};
 pub use self::details::{
     DetailAttr, DetailChanges, DetailEvidence, DetailHeader, DetailRelation, Details, ENTRY_GROUPS,
     EntryGroup, EntryRow, FlowRows, FlowStepRow, FlowsTab, details, evidence_copy_text,
     evidence_of, evidence_place, evidence_place_parts, flows_tab,
+};
+pub(crate) use self::flows::flows_turned_off;
+pub use self::flows::{
+    AI_CITED_TEXT, ArchCachedFlows, ArchFlows, ArchFlowsPlan, CANCELLED_SENT_TEXT,
+    CANCELLED_UNSENT_TEXT, FIND_FLOWS_AGAIN_LABEL, FIND_FLOWS_LABEL, FLOWS_CONSENT_TITLE,
+    FLOWS_NEEDS_GIT_TEXT, FLOWS_PREPARING_TEXT, FLOWS_REVIEW_TEXT, FLOWS_STATUS_TEXT, FLOWS_TITLE,
+    FlowWindow, FlowsAction, FlowsCard, FlowsDropped, FlowsState, FlowsStatus, MAY_BE_CHARGED_TEXT,
+    NO_FAILURE_NOTE, NOT_CHARGED_TEXT, ONE_CONSENT_TEXT, block_title, charged_text, failure_title,
+    flow_marker, flows_card, flows_footer_lines, flows_left_out_text, flows_phase_label,
+    found_flows, found_on_text, result_lines, shown_flow, tab_flows,
 };
 pub use self::highlight::{
     ArchFade, EDGE_LIT_WIDTH, EDGE_STEPPED, EDGE_WIDTH, Highlight, HighlightFrame, HighlightSource,
@@ -113,6 +127,12 @@ pub use self::routes::{
 };
 pub(crate) use self::saved::saved_choices;
 pub use self::saved::{carried_model, document_of, saved_state, shown_model};
+pub use self::sequence::{
+    FlowLayout, FlowParticipant, FlowRow, FlowRowKind, SEQUENCE_COLUMN_W, SEQUENCE_HEAD_H,
+    SEQUENCE_MARGIN, SEQUENCE_ROW_H, SEQUENCE_STEP_MS, SequenceHighlight, StepDetails, flow_layout,
+    sequence_highlight, sequence_marks, sequence_participant_strength, sequence_row_strength,
+    step_details, step_kind_word,
+};
 pub use self::since::{
     AUTO_DAYS, ArchAges, ArchBaseline, ArchBaselines, ArchCommit, ArchDrift, ArchFirstSeen,
     ArchRootSummary, ArchSource, ArchTag, BASELINE_EVIDENCE_TEXT, BaselineState, CHANGES_HIDDEN,
@@ -571,6 +591,9 @@ pub struct ArchView {
     pub head_model: Option<Arc<ArchModel>>,
     /// When the young parts of HEAD's model first appear ("fairly new").
     pub ages: Option<Arc<ArchAges>>,
+    /// The Flows tab: the run with Claude, the flow shown, the selected and the keyboard's
+    /// message, and the sequence's layout.
+    pub flows: FlowsState,
 }
 
 impl Default for ArchView {
@@ -628,6 +651,7 @@ impl Default for ArchView {
             show_removed: true,
             head_model: None,
             ages: None,
+            flows: FlowsState::default(),
         }
     }
 }

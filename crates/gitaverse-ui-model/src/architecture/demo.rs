@@ -986,6 +986,208 @@ pub fn demo_model() -> ArchModel {
     model
 }
 
+/// A step of a demo flow from Claude, citing `lines` lines of `path` from `start`.
+fn cited(
+    from: &ElementId,
+    to: &ElementId,
+    message: &str,
+    kind: StepKind,
+    (path, start, lines): (&str, u32, u32),
+) -> FlowStep {
+    FlowStep {
+        from: from.clone(),
+        to: to.clone(),
+        message: s(message),
+        kind,
+        evidence: vec![exact(path, start, lines, message)],
+    }
+}
+
+/// The flows the demo "finds with Claude" without a bridge call (nothing is sent): a checkout
+/// with a failure branch and the order emails with a retry branch, over the parts of
+/// [`demo_model`].
+pub fn demo_flows() -> super::ArchFlows {
+    const ORDERS: &str = "services/api/src/routes/orders.ts";
+    const WORKER: &str = "services/worker/src/index.ts";
+    let user = ElementId::actor("user");
+    let web = ElementId::container("apps/web", "web");
+    let api = ElementId::container("services/api", "api");
+    let worker = ElementId::container("services/worker", "worker");
+    let db = ElementId::container(COMPOSE, "db");
+    let redis = ElementId::container(COMPOSE, "redis");
+    let mq = ElementId::container(COMPOSE, "mq");
+    let stripe = ElementId::external_product("stripe");
+    let sendgrid = ElementId::external_product("sendgrid");
+    let checkout = Flow {
+        id: ElementId::flow("checkout"),
+        title: s("Checkout"),
+        kind: FlowKind::Payment,
+        participants: vec![
+            user.clone(),
+            web.clone(),
+            api.clone(),
+            db.clone(),
+            stripe.clone(),
+            mq.clone(),
+        ],
+        steps: vec![
+            cited(
+                &user,
+                &web,
+                "place the order",
+                StepKind::Request,
+                (ORDERS, 13, 1),
+            ),
+            cited(
+                &web,
+                &api,
+                "POST /checkout",
+                StepKind::Request,
+                (ORDERS, 14, 1),
+            ),
+            cited(
+                &api,
+                &db,
+                "store the order",
+                StepKind::Store,
+                (ORDERS, 15, 1),
+            ),
+            cited(
+                &api,
+                &stripe,
+                "create the payment",
+                StepKind::Request,
+                (ORDERS, 15, 1),
+            ),
+            cited(
+                &api,
+                &mq,
+                "queue order.paid",
+                StepKind::Publish,
+                (ORDERS, 10, 2),
+            ),
+            cited(
+                &api,
+                &web,
+                "201 with the new order",
+                StepKind::Response,
+                (ORDERS, 16, 1),
+            ),
+            cited(
+                &web,
+                &user,
+                "show the confirmation",
+                StepKind::Response,
+                (ORDERS, 12, 1),
+            ),
+        ],
+        branches: vec![super::FlowBranch {
+            after_step: 3,
+            kind: super::BranchKind::Failure,
+            condition: s("payment fails"),
+            steps: vec![
+                cited(
+                    &api,
+                    &db,
+                    "mark the order failed",
+                    StepKind::Store,
+                    (ORDERS, 15, 1),
+                ),
+                cited(
+                    &api,
+                    &web,
+                    "402 payment failed",
+                    StepKind::Response,
+                    (ORDERS, 16, 1),
+                ),
+            ],
+            evidence: vec![exact(ORDERS, 14, 4, "checkout handler")],
+        }],
+        origin: Origin::Model,
+        confidence: Confidence::Heuristic,
+        note: None,
+    };
+    let emails = Flow {
+        id: ElementId::flow("order-emails"),
+        title: s("Order emails"),
+        kind: FlowKind::BackgroundJob,
+        participants: vec![
+            mq.clone(),
+            worker.clone(),
+            db.clone(),
+            sendgrid.clone(),
+            redis.clone(),
+        ],
+        steps: vec![
+            cited(
+                &mq,
+                &worker,
+                "deliver order-events",
+                StepKind::Consume,
+                (WORKER, 5, 1),
+            ),
+            cited(
+                &worker,
+                &db,
+                "read the order",
+                StepKind::Request,
+                (WORKER, 3, 1),
+            ),
+            cited(
+                &worker,
+                &sendgrid,
+                "send the receipt",
+                StepKind::Request,
+                (WORKER, 3, 1),
+            ),
+            cited(
+                &worker,
+                &redis,
+                "note the email as sent",
+                StepKind::Store,
+                (WORKER, 2, 1),
+            ),
+        ],
+        branches: vec![super::FlowBranch {
+            after_step: 2,
+            kind: super::BranchKind::Retry,
+            condition: s("3 times"),
+            steps: vec![cited(
+                &worker,
+                &sendgrid,
+                "send again after a back-off",
+                StepKind::Request,
+                (WORKER, 5, 1),
+            )],
+            evidence: vec![exact(WORKER, 5, 1, "queue worker")],
+        }],
+        origin: Origin::Model,
+        confidence: Confidence::Heuristic,
+        note: None,
+    };
+    super::ArchFlows {
+        flows: vec![checkout, emails],
+        descriptions: Vec::new(),
+        dropped: super::FlowsDropped {
+            steps: 3,
+            flows: 0,
+            descriptions: 0,
+        },
+        notes: Vec::new(),
+        usage: crate::analysis::Usage {
+            input: 18_400,
+            output: 2_100,
+            cache_creation: 0,
+            cache_read: 0,
+        },
+        cost_usd: Some(0.21),
+        cost_reported: true,
+        served_model: s(crate::analysis::DEFAULT_MODEL),
+        backend: crate::analysis::Backend::ClaudeCode,
+        result_key: s("demo-flows"),
+    }
+}
+
 /// The demo's queue, which HEAD's model lacks: it is not committed yet.
 fn demo_mq() -> ElementId {
     ElementId::container(COMPOSE, "mq")

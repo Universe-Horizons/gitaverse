@@ -33,6 +33,7 @@
 //! | (new) folders without git: the folder tab, its home and "Initialize git repository" (F-028) | [`init`], [`AppStore::open_init`] |
 //! | (new) the repositories below a folder tab's folder: the scan, each one's branch, changes and last commit, opening one or many (F-195) | [`folder_repos`], [`AppStore::scan_folder_repos`], [`AppStore::open_folder_repos`] |
 //! | (new) Architecture, a second view of a repository or folder tab: the model, the diagrams, the evidence, the saved model and the export (F-197, F-198; ADR-0009) | [`architecture`], [`ArchView`], [`AppState::architecture`] |
+//! | (new) Flows with Claude on the Architecture view's Flows tab: the run, the sequence diagrams, and one consent dialog for two purposes (F-200; ADR-0009) | [`architecture::FlowsState`], [`architecture::flow_layout`], [`consent`], [`AppStore::find_flows`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
 //! | (new) reopening where you left off (F-020): the saved tabs, views, layout and window | [`session`], [`AppStore::start`], [`AppStore::flush_session`] |
 //! | (new) "What's new in Gitaverse" after an update (F-148): the release notes built in, in plain language, read and compared with what was seen, with "Show me" | [`whats_new`], [`AppStore::set_release_notes`], [`AppStore::open_whats_new`], [`AppStore::whats_new_show_me`] |
@@ -41,6 +42,7 @@ pub mod analysis;
 pub mod architecture;
 pub mod bridge;
 pub mod composition;
+pub mod consent;
 pub mod demo;
 pub mod diff;
 pub mod file_tree;
@@ -65,9 +67,10 @@ pub mod whats_new;
 pub mod test_support;
 
 pub use crate::architecture::{
-    ArchDiscovery, ArchEdge, ArchExportPlan, ArchExportRequest, ArchLayout, ArchLegend, ArchMenu,
-    ArchNode, ArchPhase, ArchStatus, ArchView, ArchitectureState, Diagram, ExcerptState,
-    ExportDialog, LayoutOptions, LegendKey, SavedState,
+    ArchCachedFlows, ArchDiscovery, ArchEdge, ArchExportPlan, ArchExportRequest, ArchFlows,
+    ArchFlowsPlan, ArchLayout, ArchLegend, ArchMenu, ArchNode, ArchPhase, ArchStatus, ArchView,
+    ArchitectureState, Diagram, ExcerptState, ExportDialog, FlowLayout, FlowsState, FlowsStatus,
+    LayoutOptions, LegendKey, SavedState,
 };
 pub use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CheckoutPolicy,
@@ -77,6 +80,7 @@ pub use crate::bridge::{
     PullStrategy, RecentRepository, Remember, RemoteBranches, RepoGenerations, RepoOp,
     RepoOperation, RepoSnapshot, ResetMode, SetUpstream, StatusSnapshot,
 };
+pub use crate::consent::{ConsentPurpose, ConsentRequest, consent_request};
 pub use crate::fold::Fold;
 pub use crate::folder_repos::{
     FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepoSummaries, FolderRepoSummary, FolderRepos,

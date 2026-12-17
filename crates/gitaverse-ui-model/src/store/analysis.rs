@@ -7,6 +7,9 @@
 //! A second Analyse while one runs does nothing. In the demo every board comes from
 //! [`crate::demo::analysis_for`] and the store never calls the bridge for analysis.
 //!
+//! The consent dialog serves flows too ([`crate::consent`]): its actions here (confirm, toggle,
+//! preview, close the preview) act on the purpose shown, and only one consent waits at a time.
+//!
 //! A commit's cached result is looked up when it is selected (a pointer read, no git work); the
 //! working copy's only when a board tab opens or Analyse is pressed, debounced, never on
 //! watcher events. The API key never enters the state: the settings dialog passes it straight
@@ -25,6 +28,7 @@ use crate::analysis::{
     KeyStatus, Mark, Phase, Side, TourPos, claim_target, pr_notes, tour_flat, tour_next, tour_prev,
     tour_step,
 };
+use crate::architecture::{FlowsStatus, ONE_CONSENT_TEXT};
 use crate::demo::{analysis_for, files_for};
 use crate::state::{
     AnalysisStatus, AppState, Board, FileArea, FileSource, Modal, Reveal, Selection, ToastOptions,
@@ -221,6 +225,16 @@ impl AppStore {
         if s.analysis.busy() {
             return;
         }
+        let flows_waiting = s
+            .architecture
+            .views
+            .values()
+            .any(|v| matches!(v.flows.status, FlowsStatus::Review(_)));
+        if flows_waiting {
+            drop(s);
+            self.toast(ONE_CONSENT_TEXT, ToastOptions::with_icon("block"));
+            return;
+        }
         let Some(target) = analysis_target(&s) else {
             self.toast(
                 "Select a commit or the working changes to analyse.",
@@ -380,8 +394,13 @@ impl AppStore {
         });
     }
 
-    /// "Analyse" in the consent dialog: records the consent and sends the previewed plan.
+    /// "Analyse" in the consent dialog: records the consent and sends the previewed plan. With
+    /// the flows consent open, "Send" there ([`confirm_flows_consent`](Self::confirm_flows_consent)).
     pub fn confirm_consent(&self) {
+        if self.state().modal == Some(Modal::FlowsConsent) {
+            self.confirm_flows_consent();
+            return;
+        }
         let s = self.state();
         let (AnalysisStatus::Consent(plan), Some(key)) =
             (&s.analysis.status, s.analysis.target_key.clone())
@@ -393,8 +412,13 @@ impl AppStore {
     }
 
     /// Flips whether `path` is sent, and prepares again (local). The dialog keeps showing the
-    /// previous plan until the new one arrives.
+    /// previous plan until the new one arrives. With the flows consent open, it flips the path
+    /// there ([`toggle_flows_exclude`](Self::toggle_flows_exclude)).
     pub fn toggle_exclude(&self, path: &str) {
+        if self.state().modal == Some(Modal::FlowsConsent) {
+            self.toggle_flows_exclude(path);
+            return;
+        }
         let Some((real, bridge)) = self.real_bridge() else {
             return;
         };
@@ -446,8 +470,13 @@ impl AppStore {
         });
     }
 
-    /// "Preview exact prompt": loads the prepared prompt's text (local).
+    /// "Preview exact prompt": loads the prepared prompt's text (local), of the flows' plan
+    /// while their consent is open.
     pub fn preview_prompt(&self) {
+        if self.state().modal == Some(Modal::FlowsConsent) {
+            self.preview_flows_prompt();
+            return;
+        }
         let Some((_, bridge)) = self.real_bridge() else {
             return;
         };
@@ -476,8 +505,12 @@ impl AppStore {
         });
     }
 
-    /// Closes the prompt preview.
+    /// Closes the prompt preview (the flows' while their consent is open).
     pub fn close_preview(&self) {
+        if self.state().modal == Some(Modal::FlowsConsent) {
+            self.close_flows_preview();
+            return;
+        }
         self.update(|s| s.analysis.preview.take().is_some());
     }
 

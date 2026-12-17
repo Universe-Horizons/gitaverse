@@ -37,8 +37,8 @@ use crate::architecture::{
     ExportPrefs, LayoutOptions, LegendKey, ModelDiff, NEEDS_A_FOLDER, ONLY_SAVED_TEXT,
     SAVE_REFUSED_TEXT, SAVED_TEXT, SavedFile, Status, TRANSITION_MS, arch_layout_of, arch_move,
     demo_excerpt, demo_model, diagram_of, document_of, evidence_copy_text, evidence_of,
-    export_changes_choice, exported_text, failed_text, is_canvas, is_drawn, is_drawn_part,
-    phase_text, ready_text, shown_model, shown_status, touch,
+    export_changes_choice, exported_text, failed_text, found_flows, is_canvas, is_drawn,
+    is_drawn_part, phase_text, ready_text, shown_model, shown_status, touch,
 };
 use crate::bridge::{BridgeResult, ChangedAreas};
 use crate::state::{Modal, TabKind, ToastAction, ToastOptions};
@@ -155,6 +155,15 @@ pub(super) struct ArchInner {
     pub(super) baseline: HashMap<String, CancellationToken>,
     /// What each tab key's comparison was computed from.
     pub(super) compared: HashMap<String, super::architecture_since::CompareInputs>,
+    /// The running flows work of each tab key: a prepare, a send or the cached lookup (a newer
+    /// one supersedes it).
+    pub(super) flows: HashMap<String, CancellationToken>,
+    /// The tab keys whose result found earlier was looked up.
+    pub(super) flows_looked: HashSet<String>,
+    /// What each tab key's sequence was laid out from.
+    pub(super) flow_inputs: HashMap<String, super::architecture_flows::FlowInputs>,
+    /// Sequences laid out so far.
+    pub(super) flows_built: usize,
 }
 
 impl ArchInner {
@@ -165,6 +174,7 @@ impl ArchInner {
         out.extend(self.excerpt.drain().map(|(_, t)| t));
         out.extend(self.history.drain().map(|(_, t)| t));
         out.extend(self.baseline.drain().map(|(_, t)| t));
+        out.extend(self.flows.drain().map(|(_, t)| t));
         out
     }
 
@@ -209,6 +219,24 @@ fn cursor_step(layout: &ArchLayout, from: usize, dir: Move) -> Option<ElementId>
         }
     }
     None
+}
+
+/// Whether `view` draws `id`: on the Flows tab, as a participant of its sequence; elsewhere as a
+/// part of its layout or, unless `part_only`, as a relation's link.
+fn draws(view: &ArchView, id: &ElementId, part_only: bool) -> bool {
+    if view.diagram == Diagram::Flows {
+        return view
+            .flows
+            .layout
+            .as_ref()
+            .is_some_and(|l| l.participant_of(id).is_some());
+    }
+    let layout = view.layout.as_deref();
+    if part_only {
+        is_drawn_part(layout, id)
+    } else {
+        is_drawn(layout, id)
+    }
 }
 
 /// How a relayout went.
@@ -302,7 +330,17 @@ impl AppStore {
     /// arrives from an empty layout. A change of diagram moves nothing. The parts that have just
     /// become new pulse once ([`ArchTransition::pulses`]); the transition then lasts until the
     /// pulse is over.
+    ///
+    /// The Flows tab has no canvas layout: its sequence is laid out by [`AppStore::reflow`],
+    /// which this calls last, and its hover and keyboard part are kept while they are
+    /// participants of the sequence it draws.
     pub(super) fn relayout(&self, key: &str) {
+        self.relayout_canvas(key);
+        self.reflow(key);
+    }
+
+    /// The canvas half of [`relayout`](Self::relayout).
+    fn relayout_canvas(&self, key: &str) {
         for _ in 0..3 {
             let s = self.state();
             let Some(view) = s.architecture.views.get(key) else {
@@ -380,10 +418,12 @@ impl AppStore {
                 }
                 view.transition = transition;
                 let lay = layout.as_deref();
-                if view.hover.as_ref().is_some_and(|h| !is_drawn(lay, h)) {
+                // On the Flows tab the sequence decides what is drawn (`reflow`).
+                let canvas = view.diagram != Diagram::Flows;
+                if canvas && view.hover.as_ref().is_some_and(|h| !is_drawn(lay, h)) {
                     view.hover = None;
                 }
-                if view.cursor.as_ref().is_some_and(|c| !is_drawn_part(lay, c)) {
+                if canvas && view.cursor.as_ref().is_some_and(|c| !is_drawn_part(lay, c)) {
                     view.cursor = None;
                 }
                 view.layout = layout;
@@ -733,6 +773,7 @@ impl AppStore {
             let (m, orphans) = shown_model(
                 &raw,
                 saved_document.as_ref().map(|doc| &doc.model),
+                found_flows(v),
                 &overrides,
             );
             let m = match &v.model {
@@ -769,6 +810,7 @@ impl AppStore {
         self.arch_recompare(key);
         self.relayout(key);
         self.arch_after_discovery(key);
+        self.lookup_arch_flows(key);
     }
 
     /// A running discovery of `root` got further.
@@ -883,6 +925,8 @@ impl AppStore {
             inner.arch.refresh_armed.remove(key);
             inner.arch.seen.remove(key);
             inner.arch.compared.remove(key);
+            inner.arch.flows_looked.remove(key);
+            inner.arch.flow_inputs.remove(key);
             (
                 [
                     inner.arch.discover.remove(key),
@@ -890,6 +934,7 @@ impl AppStore {
                     inner.arch.excerpt.remove(key),
                     inner.arch.history.remove(key),
                     inner.arch.baseline.remove(key),
+                    inner.arch.flows.remove(key),
                 ],
                 inner.arch.transitions.remove(key),
             )
@@ -906,7 +951,9 @@ impl AppStore {
     // ------------------------------------------------------------------ what is shown
 
     /// Shows the diagram tab `diagram`, at the zoom the user chose for it when there is one
-    /// ([`ArchView::user_zoom`]); without one the view fits it to its canvas.
+    /// ([`ArchView::user_zoom`]); without one the view fits it to its canvas. The Flows tab,
+    /// shown for the first time on a repository, looks up the flows found earlier (nothing is
+    /// sent).
     pub fn set_arch_diagram(&self, diagram: Diagram) {
         let changed = self.touch_active_arch(|v| {
             if v.diagram == diagram {
@@ -919,6 +966,7 @@ impl AppStore {
         });
         if let Some(key) = changed {
             self.relayout(&key);
+            self.lookup_arch_flows(&key);
         }
     }
 
@@ -1144,10 +1192,11 @@ impl AppStore {
     // ------------------------------------------------------------------ highlight and motion
 
     /// What the pointer is on: a part (on the canvas or through its outline row) or a relation
-    /// (through a relation row of Details), or nothing. Only what the diagram draws is kept.
+    /// (through a relation row of Details), or nothing. Only what the diagram draws is kept: on
+    /// the Flows tab a participant of the sequence it draws.
     pub fn set_arch_hover(&self, id: Option<ElementId>) {
         self.touch_active_arch(|v| {
-            let id = id.filter(|id| is_drawn(v.layout.as_deref(), id));
+            let id = id.filter(|id| draws(v, id, false));
             if v.hover == id {
                 return false;
             }
@@ -1156,12 +1205,17 @@ impl AppStore {
         });
     }
 
-    /// The keyboard's part on the canvas, or none. Only a drawn part is kept.
+    /// The keyboard's part on the canvas, or none. Only a drawn part is kept: on the Flows tab a
+    /// participant of the sequence it draws, and then the keyboard's message is let go of (one
+    /// keyboard place at a time).
     pub fn set_arch_cursor(&self, id: Option<ElementId>) {
         self.touch_active_arch(|v| {
-            let id = id.filter(|id| is_drawn_part(v.layout.as_deref(), id));
+            let id = id.filter(|id| draws(v, id, true));
             if v.cursor == id {
                 return false;
+            }
+            if id.is_some() {
+                v.flows.step_cursor = None;
             }
             v.cursor = id;
             true

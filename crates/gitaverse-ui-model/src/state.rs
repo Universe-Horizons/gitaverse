@@ -154,6 +154,10 @@ pub enum Modal {
     /// "Export architecture diagrams": the active tab's Architecture export (Rust addition,
     /// F-198; [`ArchView::export`](crate::architecture::ArchView::export)).
     ArchExport,
+    /// "Send these lines to Claude?": the consent of the active tab's flows (Rust addition,
+    /// F-200; [`FlowsState`](crate::architecture::FlowsState)). The analysis keeps
+    /// [`AnalysisConsent`](Self::AnalysisConsent).
+    FlowsConsent,
 }
 
 /// What the command palette lists (Rust addition).

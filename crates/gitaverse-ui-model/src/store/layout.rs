@@ -74,6 +74,9 @@ impl AppStore {
         if self.state().modal == Some(Modal::AnalysisConsent) {
             self.cancel_consent();
         }
+        if self.state().modal == Some(Modal::FlowsConsent) {
+            self.cancel_flows_consent();
+        }
         if self.state().modal == Some(Modal::ArchExport) {
             self.cancel_arch_export();
         }
@@ -126,6 +129,9 @@ impl AppStore {
         }
         if s.modal == Some(Modal::AnalysisConsent) {
             self.cancel_consent();
+        }
+        if s.modal == Some(Modal::FlowsConsent) {
+            self.cancel_flows_consent();
         }
         if s.modal == Some(Modal::ArchExport) {
             self.cancel_arch_export();

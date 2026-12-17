@@ -23,8 +23,9 @@ use crate::analysis::{
 };
 
 use crate::architecture::{
-    ArchAges, ArchBaseline, ArchBaselines, ArchDiscovery, ArchDocument, ArchExportPlan,
-    ArchExportRequest, ArchModel, ArchPhase, ArchRootSummary, Excerpt,
+    ArchAges, ArchBaseline, ArchBaselines, ArchCachedFlows, ArchDiscovery, ArchDocument,
+    ArchExportPlan, ArchExportRequest, ArchFlows, ArchFlowsPlan, ArchModel, ArchPhase,
+    ArchRootSummary, Excerpt, FlowWindow,
 };
 use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CommitDetail,
@@ -388,6 +389,110 @@ pub struct FakeArchitecture {
     pub excerpt_at_result: BridgeResult<Excerpt>,
     /// `architecture_excerpt_at` calls: repository, revision, path, first line and lines.
     pub excerpts_at: Vec<(String, String, String, u32, u32)>,
+    /// Flows with Claude (F-200): answers and calls.
+    pub flows: FakeFlows,
+}
+
+/// The flows half of a [`FakeBridge`]'s Architecture: what its four methods answer and the
+/// calls they received. Nothing is ever sent anywhere.
+#[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of a test fake"
+)]
+pub struct FakeFlows {
+    /// Every flows call, by method name (`prepare`, `preview`, `run`, `cached`), in order.
+    pub calls: Vec<&'static str>,
+    /// `architecture_flows_prepare` calls: repository path and the user's exclusions.
+    pub prepares: Vec<(String, Vec<String>)>,
+    /// `architecture_flows_preview` calls: plan id.
+    pub previews: Vec<String>,
+    /// `architecture_flows_run` calls: plan id and whether consent was accepted.
+    pub runs: Vec<(String, bool)>,
+    /// `architecture_flows_cached` calls: repository path.
+    pub cached_calls: Vec<String>,
+    /// The next `prepare` answer (default: [`fake_flows_plan`], consent asked the first time).
+    pub next_prepare: Option<Result<ArchFlowsPlan, AnalysisError>>,
+    /// The next `run` answer (default: [`fake_flows`]).
+    pub next_run: Option<Result<ArchFlows, AnalysisError>>,
+    /// What `architecture_flows_cached` answers (default: nothing found).
+    pub cached: Option<ArchCachedFlows>,
+    /// While true, `run` answers only once its gate in `held` is opened
+    /// ([`FakeBridge::release_flows_run`]).
+    pub hold_run: bool,
+    /// The gates of held runs.
+    pub held: Vec<Gate>,
+    /// While true, `prepare` answers only once its gate in `prepare_held` is opened
+    /// ([`FakeBridge::release_flows_prepare`]).
+    pub hold_prepare: bool,
+    /// The gates of held prepares.
+    pub prepare_held: Vec<Gate>,
+    /// Consent was given once (later plans need none, unless `always_ask`).
+    pub consented: bool,
+    /// Plans always ask for consent.
+    pub always_ask: bool,
+}
+
+/// The flows plan a [`FakeBridge`] prepares: the windows of two source files of the demo
+/// model, the `.env.example` file never sent, with the API key backend.
+pub fn fake_flows_plan(consent: ConsentAsk) -> ArchFlowsPlan {
+    let window = |id: &str, path: &str, start: u32, lines: u32| FlowWindow {
+        id: id.into(),
+        path: path.into(),
+        start,
+        lines,
+    };
+    ArchFlowsPlan {
+        plan_id: "f1a2b3".into(),
+        included: vec![
+            PlannedFile {
+                path: "services/api/src/routes/orders.ts".into(),
+                bytes: 900,
+                est_tokens: 260,
+                layer: "Other".into(),
+            },
+            PlannedFile {
+                path: "services/worker/src/index.ts".into(),
+                bytes: 300,
+                est_tokens: 90,
+                layer: "Other".into(),
+            },
+        ],
+        excluded: vec![ExcludedFile {
+            path: ".env.example".into(),
+            reason: ExcludeReason::SecretPath,
+            rule: Some("secret-path".into()),
+            line: None,
+            overridable: false,
+        }],
+        windows: vec![
+            window("W1", "services/api/src/routes/orders.ts", 5, 4),
+            window("W2", "services/api/src/routes/orders.ts", 10, 8),
+            window("W3", "services/worker/src/index.ts", 5, 1),
+        ],
+        bytes: 6_400,
+        est_input_tokens: 1_900,
+        est_output_tokens: (2_000, 12_000),
+        est_cost_usd: Some((0.052, 0.27)),
+        model: "claude-opus-5-5".into(),
+        effort: Effort::Medium,
+        max_tokens: 12_000,
+        backend: Backend::ApiKey,
+        budget_usd: None,
+        consent,
+        enabled: Enabled::On,
+    }
+}
+
+/// The flows a [`FakeBridge`] answers: the demo's two flows over the demo model
+/// ([`demo_flows`](crate::architecture::demo_flows)), with the API key backend.
+pub fn fake_flows() -> ArchFlows {
+    ArchFlows {
+        backend: Backend::ApiKey,
+        cost_reported: false,
+        result_key: "fake-flows".into(),
+        ..crate::architecture::demo_flows()
+    }
 }
 
 /// What a [`FakeBridge`] discovers in a folder without a scripted answer: the demo model,
@@ -477,6 +582,7 @@ impl Default for FakeArchitecture {
                 masked: false,
             }),
             excerpts_at: Vec::new(),
+            flows: FakeFlows::default(),
         }
     }
 }
@@ -1075,6 +1181,30 @@ impl FakeBridge {
     /// git asks for a credential (TS `emitCredential`).
     pub fn emit_credential(&self, prompt: CredentialPrompt) {
         self.events.emit(&BridgeEvent::Credential(prompt));
+    }
+
+    /// A running flows run reached `phase` (the core's `architecture.flows.progress`).
+    pub fn emit_flows_progress(&self, plan_id: &str, phase: Phase) {
+        self.events.emit(&BridgeEvent::ArchitectureFlowsProgress {
+            plan_id: plan_id.to_owned(),
+            phase,
+        });
+    }
+
+    /// Lets the `i`-th held flows run answer.
+    pub fn release_flows_run(&self, i: usize) {
+        let gate = self.lock().architecture.flows.held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// Lets the `i`-th held flows prepare answer.
+    pub fn release_flows_prepare(&self, i: usize) {
+        let gate = self.lock().architecture.flows.prepare_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
     }
 
     /// A running analysis reached `phase`.
@@ -2172,6 +2302,91 @@ impl GitBridge for FakeBridge {
             .excerpts_at
             .push((repo_path, rev, path, start, lines));
         ready(s.architecture.excerpt_at_result.clone())
+    }
+
+    fn architecture_flows_prepare(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        excluded: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlowsPlan, AnalysisError>> {
+        let _ = model;
+        let mut s = self.lock();
+        s.token("architecture_flows_prepare", &opts);
+        let f = &mut s.architecture.flows;
+        f.calls.push("prepare");
+        f.prepares.push((repo_path, excluded.clone()));
+        let result = f.next_prepare.take().unwrap_or_else(|| {
+            let consent = if f.always_ask {
+                ConsentAsk {
+                    reasons: vec![ConsentReason::AlwaysConfirm],
+                    new_paths: 0,
+                }
+            } else if f.consented {
+                ConsentAsk::default()
+            } else {
+                ConsentAsk {
+                    reasons: vec![ConsentReason::First],
+                    new_paths: 0,
+                }
+            };
+            let mut plan = fake_flows_plan(consent);
+            plan.included
+                .retain(|x| !excluded.iter().any(|e| **e == *x.path));
+            plan.windows
+                .retain(|w| !excluded.iter().any(|e| **e == *w.path));
+            Ok(plan)
+        });
+        answer(f.hold_prepare, &mut f.prepare_held, result)
+    }
+
+    fn architecture_flows_preview(
+        &self,
+        plan_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<str>>> {
+        let mut s = self.lock();
+        s.token("architecture_flows_preview", &opts);
+        let f = &mut s.architecture.flows;
+        f.calls.push("preview");
+        f.previews.push(plan_id.clone());
+        ready(Ok(Arc::from(
+            format!("<gitaverse-data id=\"gv-{plan_id}\">\n# windows\n").as_str(),
+        )))
+    }
+
+    fn architecture_flows_run(
+        &self,
+        plan_id: String,
+        accept_consent: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlows, AnalysisError>> {
+        let mut s = self.lock();
+        s.token("architecture_flows_run", &opts);
+        let f = &mut s.architecture.flows;
+        f.calls.push("run");
+        f.runs.push((plan_id, accept_consent));
+        if accept_consent {
+            f.consented = true;
+        }
+        let result = f.next_run.take().unwrap_or_else(|| Ok(fake_flows()));
+        answer(f.hold_run, &mut f.held, result)
+    }
+
+    fn architecture_flows_cached(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<ArchCachedFlows>>> {
+        let _ = model;
+        let mut s = self.lock();
+        s.token("architecture_flows_cached", &opts);
+        let f = &mut s.architecture.flows;
+        f.calls.push("cached");
+        f.cached_calls.push(repo_path);
+        ready(Ok(f.cached.clone()))
     }
 
     fn subscribe(&self, listener: BridgeListener) -> Release {

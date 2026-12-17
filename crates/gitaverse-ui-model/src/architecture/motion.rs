@@ -565,12 +565,14 @@ pub fn flow_level(state: &AppState, view: &ArchView, now_ms: i64) -> f32 {
     1.0 - unit(idle - full, FLOW_REST_FADE_MS)
 }
 
-/// A dot on a link at a moment.
+/// A dot on a link, or on a message of a sequence, at a moment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FlowMark {
-    /// The link (an index of [`ArchLayout::edges`]).
+    /// The link: an index of [`ArchLayout::edges`]. In a sequence mark
+    /// ([`sequence_marks`](super::sequence_marks)), the index of the message's row in
+    /// [`FlowLayout::rows`](super::FlowLayout::rows).
     pub edge: usize,
-    /// Where it is.
+    /// Where it is (in a sequence mark, on the message's row in the sequence's layout units).
     pub at: Point,
     /// Its radius in pixels at 100 %.
     pub radius: f32,
