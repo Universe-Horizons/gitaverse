@@ -22,6 +22,22 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### New: The key flows of a repository, with Claude
+<!-- id: architecture-flows; show: analysis-settings; icon: auto_awesome -->
+On the Flows tab of Architecture, press **Find flows with Claude** to see how sign-in, payments and webhooks work, as sequence diagrams. You see the files and lines first and choose what goes; nothing is sent before you press **Send**.
+
+### Improved: Architecture reads more kinds of projects
+<!-- id: architecture-more-ecosystems; icon: account_tree -->
+Architecture now understands Python, Go, Java, Kotlin and .NET projects, Kubernetes, Helm, Terraform, Pulumi and CloudFormation, GitLab pipelines and more database models. Deployment files in examples folders are left out, as example code is.
+
+### New: Correct what the architecture shows
+<!-- id: architecture-curation; icon: edit -->
+Select a part and open its menu to rename it, add a note or hide it when it is not part of your architecture. Hidden parts are listed in the outline, where you can show them again, and **Save** keeps your changes with the repository.
+
+### Improved: A larger, calmer architecture view
+<!-- id: architecture-view-decisions; icon: account_tree -->
+The diagram now opens larger, with the outline one key away: **Ctrl+J**. Big diagrams stay readable, with quieter links and names that never get too small, and a removed part says which commit removed it.
+
 ### New: See what changed in the architecture
 <!-- id: architecture-changes; icon: history -->
 In the Architecture view, press **Since** to compare with the saved model, a commit, a tag or a few days ago. New, changed and removed parts say so with a badge, and parts added in the last 90 days glow and show their age.
