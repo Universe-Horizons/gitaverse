@@ -21,7 +21,7 @@ use gitaverse_ui_model::architecture::{
     SAVE_TOOLTIP, SINCE_HEADING, STALE_TEXT, SavedFile, Since, SinceMenuItem, Status, StatusFilter,
     TABS_NAME, TRY_AGAIN, Tone, arch_legend, cuts_text, element_name, failed_text, is_canvas,
     left_out_text, motion_chip, motion_on, nothing_found, phase_text, save_label, saved_state,
-    since_label, since_menu, since_parts, status_word,
+    since_label, since_menu, since_parts, status_word, tab_flows,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, frame, icon, layout, radius, space};
@@ -43,8 +43,8 @@ use crate::details::ArchDetails;
 use crate::diagram::{ArchDiagram, tab_group};
 use crate::dots::ArchDots;
 use crate::labels::{
-    ALL, CUTS_DETAILS, DISMISS, ENVIRONMENT, EXPORT, LEGEND, MOTION, NOT_AVAILABLE, OF,
-    SHOW_REMOVED, STOP, TESTS_AND_DEV,
+    ALL, CUTS_DETAILS, DISMISS, ENVIRONMENT, EXPORT, FLOW_PICKER, LEGEND, MOTION, NOT_AVAILABLE,
+    OF, SHOW_REMOVED, STOP, TESTS_AND_DEV,
 };
 use crate::outline::ArchOutline;
 use crate::paint::{alpha, badge, chip, chip_shape, no_blur};
@@ -555,6 +555,7 @@ impl ArchitectureView {
                 )
             }
             Diagram::Components => Some(Self::components_bar(v, model, store, t)),
+            Diagram::Flows => Self::flow_picker(v, model, store),
             _ => None,
         };
         div()
@@ -573,6 +574,28 @@ impl ArchitectureView {
             .child(div().flex_1())
             .child(motion)
             .into_any_element()
+    }
+
+    /// The Flows bar: the flow picker (ui-spec.md section 10), a segment per flow of the tab
+    /// in the picker's order, when there is more than one.
+    fn flow_picker(v: &ArchView, model: &ArchModel, store: &Arc<AppStore>) -> Option<AnyElement> {
+        let flows = tab_flows(model);
+        if flows.len() < 2 {
+            return None;
+        }
+        Some(
+            gitaverse_ui_theme::widgets::Seg::new("arch-flow-picker", FLOW_PICKER)
+                .children(flows.iter().enumerate().map(|(i, f)| {
+                    let store = Arc::clone(store);
+                    SegButton::new(
+                        SharedString::from(format!("arch-flow-pick-{i}")),
+                        f.title.to_string(),
+                    )
+                    .on(v.flows.flow == i)
+                    .on_click(move |_, _, _| store.set_arch_flow(i))
+                }))
+                .into_any_element(),
+        )
     }
 
     /// The Components bar: the Of menu and the "Tests and dev dependencies" chip.
@@ -1265,6 +1288,8 @@ impl Render for ArchitectureView {
                 .into_any_element();
         }
         let canvas = is_canvas(v.diagram);
+        // The Flows tab has the thin bar (the flow picker, Motion) and the dots of its sequence.
+        let flows = v.diagram == Diagram::Flows;
         let cached = || StyleRefinement::default().size_full();
         let area = div()
             .id("arch-area")
@@ -1273,7 +1298,7 @@ impl Render for ArchitectureView {
             .flex_1()
             .min_h_0()
             .child(self.diagram.clone().cached(cached()))
-            .when(canvas, |d| d.child(self.dots.clone()));
+            .when(canvas || flows, |d| d.child(self.dots.clone()));
         let left_out = v
             .layout
             .as_deref()
@@ -1317,7 +1342,9 @@ impl Render for ArchitectureView {
                     .flex_none()
                     .child(self.head(v, &store, &t, window, cx))
                     .children(Self::lines(v, &model, &store, &t))
-                    .when(canvas, |d| d.child(Self::bar(&s, v, &model, &store, &t))),
+                    .when(canvas || flows, |d| {
+                        d.child(Self::bar(&s, v, &model, &store, &t))
+                    }),
             )
             .child(area)
             .children(left_out)

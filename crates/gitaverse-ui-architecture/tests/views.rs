@@ -1,7 +1,7 @@
 //! The Architecture view on GPUI's headless test platform (ui-spec.md sections 2 to 7 and 15):
 //! the whole-view states, the tabs and the canvas at the layout's rectangles, selection and
 //! evidence, the highlight and its fade, the legend, the dots and their rest, what a tick
-//! redraws, the glide, a transition, the outline, the canvas keys, the Flows tab, the limits,
+//! redraws, the glide, a transition, the outline, the canvas keys, the limits,
 //! Save and Export, and the three themes.
 //!
 //! The test platform has no text system and records no accessibility tree, so the tests find
@@ -26,7 +26,6 @@ use gitaverse_ui_model::architecture::{
     Diagram, ElementId, ElementKind, GLIDE_MS, HIGHLIGHT_MS, INVALID_TEXT, LegendKey, Lod,
     MAX_PARTS, NEWER_TEXT, NODE_STEPPED, STALE_TEXT, SavedFile, Shape, TRANSITION_MS, Tone,
     arch_move, cuts_text, demo_model, is_canvas, left_out_text, level_of_detail, placeholder_text,
-    tone_and_icon,
 };
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
@@ -1348,31 +1347,6 @@ fn the_environment_segments_choose_an_environment(cx: &mut TestAppContext) {
     assert_eq!(w.v().environment, None);
 }
 
-// ------------------------------------------------------------------ the Flows tab
-
-#[gpui::test]
-fn the_flows_tab_lists_the_deploy_steps_and_the_entry_points(cx: &mut TestAppContext) {
-    let mut w = demo_on(cx, Diagram::Flows);
-    let tab = gitaverse_ui_model::architecture::flows_tab(&w.v().model.unwrap());
-    assert!(!tab.deploy.is_empty());
-    let mut last_y = None;
-    for f in &tab.deploy {
-        for s in &f.steps {
-            let b = w.bounds(&format!("arch-flow-step-{}-{}", f.id, s.number));
-            if let Some(y) = last_y {
-                assert!(b.origin.y > y, "the steps are in order");
-            }
-            last_y = Some(b.origin.y);
-        }
-    }
-    assert!(!tab.groups.is_empty());
-    for g in &tab.groups {
-        for i in 0..g.rows.len() {
-            assert!(w.has(&format!("arch-entry-{}-{i}", g.title)));
-        }
-    }
-}
-
 // ------------------------------------------------------------------ limits
 
 #[gpui::test]
@@ -2050,7 +2024,7 @@ fn the_end_of_a_drag_neither_selects_nor_clears(cx: &mut TestAppContext) {
     assert_eq!(w.v().cursor, Some(api_id));
 }
 
-// ------------------------------------------------------------------ chips, Flows, Details
+// ------------------------------------------------------------------ chips, Details
 
 #[gpui::test]
 fn an_actors_chip_is_round_wherever_it_is_drawn(cx: &mut TestAppContext) {
@@ -2093,43 +2067,6 @@ fn an_actors_chip_is_round_wherever_it_is_drawn(cx: &mut TestAppContext) {
     w.click("tab-arch-tab-overview");
     let api = model.containers.iter().find(|c| &*c.name == "api").unwrap();
     assert!(w.has(&format!("arch-overview-row-{}-chip-square", api.id)));
-}
-
-#[gpui::test]
-fn the_flows_rows_carry_the_chips_of_their_parts(cx: &mut TestAppContext) {
-    let mut w = demo_on(cx, Diagram::Flows);
-    let model = w.v().model.unwrap();
-    let tab = gitaverse_ui_model::architecture::flows_tab(&model);
-    let shape = |id: &ElementId| {
-        if id.kind() == ElementKind::Actor {
-            "round"
-        } else {
-            "square"
-        }
-    };
-    for f in &tab.deploy {
-        for s in &f.steps {
-            let row = format!("arch-flow-step-{}-{}", f.id, s.number);
-            for (end, id) in [("from", &s.from), ("to", &s.to)] {
-                let tone = tone_and_icon(&model, id).0;
-                let marker = format!("{row}-{end}-tone-{}-{}", tone.name(), shape(id));
-                assert!(w.has(&marker), "{marker}");
-                assert!(inside(w.bounds(&marker), w.bounds(&row)));
-            }
-        }
-    }
-    for g in &tab.groups {
-        for (i, r) in g.rows.iter().enumerate() {
-            let tone = tone_and_icon(&model, &r.container).0;
-            let marker = format!(
-                "arch-entry-{}-{i}-chip-tone-{}-{}",
-                g.title,
-                tone.name(),
-                shape(&r.container)
-            );
-            assert!(w.has(&marker), "{marker}");
-        }
-    }
 }
 
 #[gpui::test]

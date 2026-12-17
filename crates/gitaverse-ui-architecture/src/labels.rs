@@ -60,9 +60,20 @@ pub(crate) const READING_EXCERPT: &str = "Reading…";
 pub(crate) const DEPLOY: &str = "Deploy";
 /// The Flows tab's entry points heading (section 10).
 pub(crate) const ENTRY_POINTS: &str = "Entry points found";
-/// The Flows tab's sentence while flows with Claude are not built yet (wave 5, section 10).
-pub(crate) const FLOWS_LATER: &str = "Key flows put in order with Claude come in a later \
-     version. Shown here: the deploy flows and the entry points read from your files.";
+/// The Flows tab's flow picker (section 10), and the thin bar's name for it.
+pub(crate) const FLOW_PICKER: &str = "Flow";
+/// What a flow's drawing is, after its title in its accessible name ("Checkout, sequence
+/// diagram").
+pub(crate) const SEQUENCE: &str = "sequence diagram";
+/// The heading of a flow's steps as a numbered list, for screen readers (canvas lines are
+/// invisible to them).
+pub(crate) const STEPS: &str = "Steps";
+/// The footer of a result of flows with Claude: who answered, the tokens, the cost, what was
+/// dropped (the analysis boards' "Analysis details").
+pub(crate) const FLOWS_FOOTER: &str = "Flows details";
+/// The word between a message's sender and its receiver in its accessible name ("3. api to db:
+/// store the order").
+pub(crate) const TO: &str = "to";
 /// The outline's filter box name.
 pub(crate) const FILTER_NAME: &str = "Filter the outline";
 /// The outline when nothing matches its filter.

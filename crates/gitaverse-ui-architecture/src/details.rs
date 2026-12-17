@@ -9,6 +9,11 @@
 //! the store: an evidence row loads its excerpt, Copy copies "path:line", a relation row
 //! selects the other part, its label the relation itself, and Open file asks the system to open
 //! the file.
+//!
+//! On the Flows tab a selected message shows instead: its number, its text, its two ends and its
+//! evidence (`step_details`, [`step`]).
+
+mod step;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -16,8 +21,9 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchModel, DETAILS_HINT, DetailEvidence, DetailRelation, Details, ElementId, ElementKind,
-    Excerpt, ExcerptState, ICON_NOTE, Status, arch_details, changes_list, element_name,
+    ArchModel, DETAILS_HINT, DetailEvidence, DetailRelation, Details, Diagram, ElementId,
+    ElementKind, Excerpt, ExcerptState, ICON_NOTE, Status, arch_details, changes_list,
+    element_name, step_details,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
@@ -679,7 +685,15 @@ impl Render for ArchDetails {
             let id = v.selection.as_ref()?;
             arch_details(v, id, now).map(|d| (d, model, v))
         });
-        let content: Vec<AnyElement> = if let Some((d, model, v)) = shown {
+        // On the Flows tab a selected message shows its own details.
+        let message = v.filter(|v| v.diagram == Diagram::Flows).and_then(|v| {
+            let layout = v.flows.layout.as_ref()?;
+            let row = v.flows.step?;
+            step_details(v, layout, row).map(|d| (d, layout, row))
+        });
+        let content: Vec<AnyElement> = if let Some((d, layout, row)) = message {
+            step::body(&d, layout, row, &t)
+        } else if let Some((d, model, v)) = shown {
             self.body(&d, &model, &v.excerpts, root.as_deref(), &store, &t, cx)
         } else {
             unselected(v, now, &store, &t)

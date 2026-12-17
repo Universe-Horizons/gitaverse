@@ -237,3 +237,25 @@ pub(crate) const STATUS_SQUARE: Pixels = px(8.0);
 pub(crate) const GLOW_SWATCH: Pixels = px(14.0);
 /// The blur of a glow swatch (the mock's `box-shadow: 0 0 7px`).
 pub(crate) const GLOW_SWATCH_BLUR: Pixels = px(7.0);
+
+// ------------------------------------------------------------------ the sequence of a flow (10)
+
+/// A participant's head: a part's card without its path line, in a column of
+/// `SEQUENCE_COLUMN_W` (the view model's), with room on each side.
+pub(crate) const PARTICIPANT_W: f32 = 176.0;
+/// A participant's head's height: the name row and the kind line with the card's chrome.
+pub(crate) const PARTICIPANT_H: f32 = 48.0;
+/// A lifeline's width (section 10: 2 px in the kind's colour).
+pub(crate) const LIFELINE_W: f32 = 2.0;
+/// A lifeline's strength (section 10: the kind's colour at 40 %).
+pub(crate) const LIFELINE_ALPHA: f32 = 0.4;
+/// How far a failure or retry block's frame reaches beyond the lifelines of its messages.
+pub(crate) const BLOCK_PAD: f32 = 36.0;
+/// How far a message to its own sender loops out to the right of its lifeline.
+pub(crate) const SELF_LOOP_W: f32 = 28.0;
+/// How far apart the two legs of such a loop are.
+pub(crate) const SELF_LOOP_H: f32 = 12.0;
+/// How far below a message's line its button reaches (its text stands above the line).
+pub(crate) const MESSAGE_BELOW: f32 = 6.0;
+/// The width of a status card of the Flows tab (the analysis boards' cards: 460 px).
+pub(crate) const FLOWS_CARD: Pixels = px(460.0);

@@ -11,6 +11,11 @@
 //! pointer reaches the cards under it. The dots pass under the labels: none is painted inside a
 //! shown label's box (`shown_label_boxes`). A dot is drawn at its radius times the zoom, never
 //! under [`DOT_MIN_SCALE`] of it.
+//!
+//! On the Flows tab the dots are `sequence_marks`: one dot along the lit messages of the
+//! sequence, in the sequence's own coordinates (layout units are pixels at 100 %), mapped onto
+//! the bounds its canvas was painted at, with no viewport and no zoom; none is painted outside
+//! the part of the sequence that is on screen.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -19,8 +24,8 @@ use std::time::Duration;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    FLOW_FPS, Status, flow_level, flow_marks, flow_running, highlight, is_canvas, outside_labels,
-    shown_label_boxes,
+    Diagram, FLOW_FPS, FlowMark, Status, Viewport, flow_level, flow_marks, flow_running, highlight,
+    is_canvas, outside_labels, sequence_highlight, sequence_marks, shown_label_boxes,
 };
 use gitaverse_ui_theme::{StoreHandle, theme};
 use gpui::{
@@ -28,7 +33,7 @@ use gpui::{
     Subscription, Task, Window, canvas, div, fill, point, px, size,
 };
 
-use crate::diagram::ArchDiagram;
+use crate::diagram::{ArchDiagram, PlaceCell};
 use crate::labels::color_tag;
 use crate::paint::{Mapping, alpha};
 use crate::sizes::{DOT_MIN_SCALE, f32_of};
@@ -52,10 +57,22 @@ struct Timer {
     live: Rc<Cell<bool>>,
 }
 
+/// Where the marks of one frame are painted.
+#[derive(Clone, Copy)]
+enum Place {
+    /// Nowhere: no dot.
+    None,
+    /// On a canvas diagram, through its viewport.
+    Canvas(Viewport),
+    /// On the Flows tab's sequence, where its canvas was painted.
+    Sequence,
+}
+
 /// The dots over the diagram of the active tab's Architecture.
 pub struct ArchDots {
     store: Entity<StoreHandle>,
     diagram: Entity<ArchDiagram>,
+    sequence: PlaceCell,
     timer: Option<Timer>,
     renders: usize,
     painted: Rc<RefCell<Vec<PaintedDot>>>,
@@ -82,9 +99,11 @@ impl ArchDots {
                 cx.notify();
             }),
         ];
+        let sequence = diagram.read(cx).sequence_place();
         Self {
             store,
             diagram,
+            sequence,
             timer: None,
             renders: 0,
             painted: Rc::new(RefCell::new(Vec::new())),
@@ -144,18 +163,35 @@ impl Render for ArchDots {
         let shown = s
             .active_architecture()
             .filter(|v| v.shown && is_canvas(v.diagram) && !reduce && drawn);
-        let (marks, running, vp) = match shown.and_then(|v| v.layout.clone().map(|l| (v, l))) {
-            Some((v, layout)) => {
-                let hl = highlight(v, &layout);
-                let level = flow_level(&s, v, now);
-                let running = flow_running(&layout, &hl, level) && window.is_window_active();
-                let vp = self.diagram.read(cx).viewport(v.zoom, now);
-                // The dots pass under the labels: none is painted inside a shown label.
-                let boxes = shown_label_boxes(v, &layout, &hl, vp.zoom);
-                let marks = outside_labels(flow_marks(&layout, &hl, level, now), &boxes);
-                (marks, running, Some(vp))
+        let flows = s
+            .active_architecture()
+            .filter(|v| v.shown && v.diagram == Diagram::Flows && !reduce);
+        let (marks, running, place): (Vec<FlowMark>, bool, Place) = if let Some((v, layout)) =
+            shown.and_then(|v| v.layout.clone().map(|l| (v, l)))
+        {
+            let hl = highlight(v, &layout);
+            let level = flow_level(&s, v, now);
+            let running = flow_running(&layout, &hl, level) && window.is_window_active();
+            let vp = self.diagram.read(cx).viewport(v.zoom, now);
+            // The dots pass under the labels: none is painted inside a shown label.
+            let boxes = shown_label_boxes(v, &layout, &hl, vp.zoom);
+            let marks = outside_labels(flow_marks(&layout, &hl, level, now), &boxes);
+            (marks, running, Place::Canvas(vp))
+        } else if let Some((v, layout)) = flows.and_then(|v| v.flows.layout.clone().map(|l| (v, l)))
+        {
+            // The sequence's dot runs while a participant or a message is lit; between two
+            // runs it rests for a step, and the timer keeps running then.
+            let level = flow_level(&s, v, now);
+            match sequence_highlight(v, &layout).filter(|h| !h.lit.is_empty()) {
+                Some(hl) if level > 0.0 => (
+                    sequence_marks(&layout, &hl, level, v.flow_since_ms, now),
+                    window.is_window_active(),
+                    Place::Sequence,
+                ),
+                _ => (Vec::new(), false, Place::None),
             }
-            None => (Vec::new(), false, None),
+        } else {
+            (Vec::new(), false, Place::None)
         };
         if running {
             self.start_timer(cx);
@@ -177,20 +213,36 @@ impl Render for ArchDots {
             .collect();
         let count = dots.len();
         let painted = Rc::clone(&self.painted);
+        let sequence = Rc::clone(&self.sequence);
         let layer = canvas(
             |_, _, _| {},
             move |bounds: Bounds<gpui::Pixels>, (), window, _cx| {
                 let mut out = painted.borrow_mut();
                 out.clear();
-                let Some(vp) = vp else {
-                    return;
+                // A canvas diagram maps through its viewport; the sequence is drawn at 100 %
+                // where its canvas was painted (in this frame: the diagram paints first), and a
+                // dot outside what is on screen of it is not painted.
+                let (map, grow, clip) = match place {
+                    Place::None => return,
+                    Place::Canvas(vp) => {
+                        let map = Mapping::new(bounds, vp.x, vp.y, vp.zoom);
+                        // A dot never goes under three quarters of its size, so that at a small
+                        // zoom it stays larger than the background's stars.
+                        (map, map.zoom.max(DOT_MIN_SCALE), None)
+                    }
+                    Place::Sequence => {
+                        let Some(at) = sequence.get() else {
+                            return;
+                        };
+                        let map = Mapping::new(at.bounds, 0.0, 0.0, 1.0);
+                        (map, 1.0, Some(at.visible.intersect(&bounds)))
+                    }
                 };
-                let map = Mapping::new(bounds, vp.x, vp.y, vp.zoom);
-                // A dot never goes under three quarters of its size, so that at a small zoom it
-                // stays larger than the background's stars.
-                let grow = map.zoom.max(DOT_MIN_SCALE);
                 for (at, radius, opacity, color) in &dots {
                     let c = map.at((f32_of(at.x), f32_of(at.y)));
+                    if clip.is_some_and(|b| !b.contains(&c)) {
+                        continue;
+                    }
                     let r = radius * grow;
                     window.paint_quad(
                         fill(

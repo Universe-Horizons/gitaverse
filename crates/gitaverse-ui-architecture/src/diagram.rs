@@ -25,6 +25,7 @@
 mod card;
 mod flows;
 mod overview;
+mod sequence;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -34,11 +35,11 @@ use std::sync::Arc;
 use gitaverse_ui_model::analysis::Move;
 use gitaverse_ui_model::architecture::{
     AgeStep, ArchEdge, ArchLayout, ArchModel, ArchNode, ArchView, Diagram, EDGE_LIT_WIDTH,
-    EDGE_WIDTH, ElementId, FrameRef, LABEL_H, LABELS_TOOLTIP, LANE_GAP, LinkMark, NODE_STEPPED,
-    Rect, Shape, Status, StatusFilter, Strength, Viewport, arch_frame, badge_fade, canvas_name,
-    draws_label, edge_strength, frame_label_point, frame_link_marks, glide_frame, highlight,
-    highlight_frame, is_canvas, label_point, label_scale, label_text, level_of_detail, link_marks,
-    motion_on, node_strength, placeholder_text, pulse_glow, status_word,
+    EDGE_WIDTH, ElementId, FlowLayout, FrameRef, LABEL_H, LABELS_TOOLTIP, LANE_GAP, LinkMark,
+    NODE_STEPPED, Rect, Shape, Status, StatusFilter, Strength, Viewport, arch_frame, badge_fade,
+    canvas_name, draws_label, edge_strength, frame_label_point, frame_link_marks, glide_frame,
+    highlight, highlight_frame, is_canvas, label_point, label_scale, label_text, level_of_detail,
+    link_marks, motion_on, node_strength, placeholder_text, pulse_glow, status_word,
 };
 use gitaverse_ui_model::{ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, radius, space};
@@ -64,6 +65,8 @@ use crate::sizes::{
 };
 
 use self::card::{CardSpec, card};
+pub(crate) use self::sequence::PlaceCell;
+use self::sequence::SequenceGeometry;
 
 /// The largest zoom Fit chooses (the mock's `fitView`): a small diagram is not blown up.
 const FIT_MAX: f64 = 1.25;
@@ -182,6 +185,12 @@ pub struct ArchDiagram {
     showing: bool,
     paths: Option<(Arc<ArchLayout>, Rc<Vec<EdgePath>>)>,
     paths_built: usize,
+    /// The Flows tab: the shapes of the shown sequence's lines, built once per laid-out
+    /// sequence.
+    sequence: Option<(Arc<FlowLayout>, Rc<SequenceGeometry>)>,
+    sequences_built: usize,
+    /// Where the sequence's canvas was last painted, for the dots.
+    sequence_place: PlaceCell,
     renders: usize,
     revealed: (Option<ElementId>, Option<ElementId>),
     drawn: Drawn,
@@ -224,6 +233,9 @@ impl ArchDiagram {
             showing: false,
             paths: None,
             paths_built: 0,
+            sequence: None,
+            sequences_built: 0,
+            sequence_place: Rc::new(Cell::new(None)),
             renders: 0,
             revealed: (None, None),
             drawn: Drawn::default(),
@@ -240,6 +252,17 @@ impl ArchDiagram {
     /// hover, selection and zoom never build them again).
     pub fn paths_built(&self) -> usize {
         self.paths_built
+    }
+
+    /// How many times the shapes of a sequence's lines were built (once per laid-out sequence:
+    /// hover, focus, selection and the keyboard never build them again).
+    pub fn sequences_built(&self) -> usize {
+        self.sequences_built
+    }
+
+    /// The cell the sequence's canvas writes where it was painted into (the dots read it).
+    pub(crate) fn sequence_place(&self) -> PlaceCell {
+        Rc::clone(&self.sequence_place)
     }
 
     /// The canvas's focus handle (the keyboard's part is its active descendant).
@@ -1662,9 +1685,16 @@ impl Render for ArchDiagram {
             self.measured_for = None;
             self.showing = false;
         }
+        if v.diagram != Diagram::Flows {
+            // No sequence: the dots paint none.
+            self.sequence_place.set(None);
+        }
         let body = match v.diagram {
             Diagram::Overview => first(overview::overview_tab(v, store.now_ms(), &store, &t)),
-            Diagram::Flows => first(flows::flows(&model, &t)),
+            Diagram::Flows => {
+                let tab = self.flows_tab(&s, v, &model, window, cx);
+                first(tab)
+            }
             d => match v.layout.clone() {
                 Some(layout) if !layout.nodes.is_empty() => self.canvas(&s, v, &layout, window, cx),
                 layout => {
