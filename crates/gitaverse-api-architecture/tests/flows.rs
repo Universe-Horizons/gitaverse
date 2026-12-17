@@ -370,7 +370,7 @@ fn the_flows_methods_and_event_are_pinned_after_the_others() {
     let names: Vec<&str> = r.methods.iter().map(MethodSpec::name).collect();
     assert_eq!(names, ARCHITECTURE_METHOD_NAMES);
     assert_eq!(
-        ARCHITECTURE_METHOD_NAMES[12..],
+        ARCHITECTURE_METHOD_NAMES[12..16],
         [
             "architecture.flows.prepare",
             "architecture.flows.preview",

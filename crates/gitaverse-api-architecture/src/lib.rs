@@ -8,7 +8,7 @@
 //! `architecture.baselines`, `architecture.ages`, `architecture.summary`,
 //! `architecture.excerptAt` and `architecture.cache.clear`; from wave 5 the flows with Claude:
 //! `architecture.flows.prepare`, `architecture.flows.preview`, `architecture.flows.run` and
-//! `architecture.flows.cached`) and its events (`architecture.progress`, and
+//! `architecture.flows.cached`, then `architecture.removals`) and its events (`architecture.progress`, and
 //! `architecture.flows.progress`, whose phase is the analysis run's) return the application layer's records as they are, the model
 //! included, named through the facade (`gitaverse_application::architecture`); the baselines,
 //! which the service answers as pairs, are served as plain records. `ElementId` is

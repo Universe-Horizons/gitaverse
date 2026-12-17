@@ -4,6 +4,7 @@ use gitaverse_api::{EmptyParams, NoParams, api_method};
 use gitaverse_application::architecture::model::ArchDocument;
 use gitaverse_application::architecture::{
     Ages, CachedFlows, Discovered, DiscoveredAt, Excerpt, ExportPlan, FlowsPlan, FlowsResult,
+    Removals,
 };
 
 use crate::schemas::{
@@ -11,8 +12,8 @@ use crate::schemas::{
     ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportParams,
     ArchitectureExportWritten, ArchitectureFlowsCachedParams, ArchitectureFlowsPrepareParams,
     ArchitectureFlowsPreviewParams, ArchitectureFlowsPreviewResult, ArchitectureFlowsRunParams,
-    ArchitectureRepoParams, ArchitectureRootParams, ArchitectureSavedWriteParams,
-    ArchitectureSummaries, ArchitectureSummaryParams,
+    ArchitectureRemovalsParams, ArchitectureRepoParams, ArchitectureRootParams,
+    ArchitectureSavedWriteParams, ArchitectureSummaries, ArchitectureSummaryParams,
 };
 
 api_method! {
@@ -53,4 +54,7 @@ api_method! {
     /// `architecture.flows.cached`: the newest stored flows of the repository, checked against
     /// the current model; reads no repository file and sends nothing.
     pub ArchitectureFlowsCached = "architecture.flows.cached" (ArchitectureFlowsCachedParams) -> Option<CachedFlows>;
+    /// `architecture.removals`: the commit that removed each of the baseline's parts that
+    /// HEAD's model lacks, from the repository's own history.
+    pub ArchitectureRemovals = "architecture.removals" (ArchitectureRemovalsParams) -> Removals;
 }

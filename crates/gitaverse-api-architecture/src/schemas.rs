@@ -1,12 +1,14 @@
 //! Parameters and event payloads of the `architecture` group. Results are the application's own
 //! records (`Discovered`, `ExportPlan`, `Excerpt`, the saved `ArchDocument`, `DiscoveredAt`,
-//! `Ages`, `RootSummary`), which serialise with camelCase names; the baselines, which the
+//! `Ages`, `RootSummary`, `Removals`), which serialise with camelCase names; the baselines, which the
 //! service answers as pairs, are served as the plain records of
 //! [`ArchitectureBaselineRevisions`].
 
 use gitaverse_api::{Issues, Validate, check};
 use gitaverse_application::analysis::Phase as RunPhase;
-use gitaverse_application::architecture::model::{ArchDocument, ArchModel, ExportSections};
+use gitaverse_application::architecture::model::{
+    ArchDocument, ArchModel, ElementId, ExportSections,
+};
 use gitaverse_application::architecture::{
     Baselines, ExportChoice, MAX_SINCE_CHARS, Phase, RevInfo, RootSummary,
 };
@@ -183,6 +185,31 @@ impl Validate for ArchitectureDiscoverAtParams {
     fn validate(&self, issues: &mut Issues) {
         issues.field("repoId", |i| check::repo_id(i, &self.repo_id));
         issues.field("rev", |i| check::revspec(i, &self.rev));
+    }
+}
+
+/// The most element ids of one `architecture.removals`.
+pub const MAX_REMOVAL_IDS: usize = 2_000;
+
+/// `architecture.removals`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureRemovalsParams {
+    /// The open repository.
+    pub repo_id: String,
+    /// The baseline's revision (a commit, a tag, `HEAD~10`, ...).
+    pub base: String,
+    /// The parts of the baseline to search, at most [`MAX_REMOVAL_IDS`].
+    pub ids: Vec<ElementId>,
+}
+
+impl Validate for ArchitectureRemovalsParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("repoId", |i| check::repo_id(i, &self.repo_id));
+        issues.field("base", |i| check::revspec(i, &self.base));
+        issues.field("ids", |i| {
+            check::max_items(i, self.ids.len(), MAX_REMOVAL_IDS);
+        });
     }
 }
 

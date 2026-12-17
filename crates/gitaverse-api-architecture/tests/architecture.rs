@@ -19,24 +19,26 @@ use gitaverse_api_architecture::{
     ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
     ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportChanges,
     ArchitectureExportParams, ArchitectureExportWritten, ArchitectureProgressPayload,
-    ArchitectureRepoParams, ArchitectureSavedWriteParams, ArchitectureSummaries,
-    ArchitectureSummaryParams, architecture_methods,
+    ArchitectureRemovalsParams, ArchitectureRepoParams, ArchitectureSavedWriteParams,
+    ArchitectureSummaries, ArchitectureSummaryParams, MAX_REMOVAL_IDS, architecture_methods,
 };
 use gitaverse_application::analysis::{
     AnalysisSettings, AnalysisSettingsSource, InlinePool, RepoResolver,
 };
 use gitaverse_application::architecture::model::{
-    ArchDocument, ArchModel, ArchSummary, ExportSections,
+    ArchDocument, ArchModel, ArchSummary, ElementId, ExportSections,
 };
 use gitaverse_application::architecture::{
     Ages, ArchitectureDeps, ArchitectureService, Baselines, Discovered, DiscoveredAt, Excerpt,
-    ExportChoice, ExportPlan, Phase, RevInfo, RootSummary, SavedFile, SummarySource,
+    ExportChoice, ExportPlan, Phase, Removals, RevInfo, RootSummary, SavedFile, SummarySource,
 };
 use gitaverse_application::{SettingsService, SettingsServiceDeps};
 use gitaverse_domain::{RepoId, RepositoryInfo};
 use gitaverse_kernel::{CallOptions, ErrorCode, Result as KResult};
 use gitaverse_ports::{GitEngine, Platform, SecureRandomPort};
-use gitaverse_testing::read_model::{InMemoryReadModel, ScenarioBuilder, ScenarioCommit};
+use gitaverse_testing::read_model::{
+    InMemoryReadModel, ScenarioBuilder, ScenarioCommit, ScenarioData,
+};
 use gitaverse_testing::{FakeClock, InMemoryDocumentStore, InMemoryFileSystem};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -208,6 +210,7 @@ fn registers_every_method_and_event_in_order() {
             "architecture.flows.preview",
             "architecture.flows.run",
             "architecture.flows.cached",
+            "architecture.removals",
         ]
     );
     let group = architecture_methods(ArchitectureApiDeps { service: service() });
@@ -248,6 +251,10 @@ fn every_method_refuses_a_non_object_and_an_unknown_key() {
             json!({ "repoId": "r-1", "rev": "HEAD", "path": "a.rs", "start": 1, "lines": 3 }),
         ),
         ("architecture.cache.clear", json!({})),
+        (
+            "architecture.removals",
+            json!({ "repoId": "r-1", "base": "v1", "ids": ["ctr:services/mailer#mailer"] }),
+        ),
     ];
     for (name, params) in good {
         assert!(r.valid(name, params.clone()), "{name} accepts its params");
@@ -363,6 +370,30 @@ fn validates_each_rule() {
         assert!(!r.valid(name, json!({ "repoId": "" })));
         assert!(!r.valid(name, json!({})));
     }
+    // Removals: a repository id, a baseline that could be a revision, at most 2,000 ids.
+    let removals = |repo: &str, base: &str, ids: usize| {
+        let ids: Vec<String> = (0..ids).map(|i| format!("cfg:KEY_{i}")).collect();
+        r.valid(
+            "architecture.removals",
+            json!({ "repoId": repo, "base": base, "ids": ids }),
+        )
+    };
+    assert_eq!(MAX_REMOVAL_IDS, 2_000);
+    assert!(removals("r-1", "HEAD~10", 0));
+    assert!(removals("r-1", "v1.2.0", 2_000));
+    assert!(!removals("r-1", "v1", 2_001));
+    assert!(!removals("", "v1", 1));
+    assert!(!removals("r-1", "", 1));
+    assert!(!removals("r-1", "-x", 1));
+    assert!(!removals("r-1", "a\nb", 1));
+    assert!(!r.valid(
+        "architecture.removals",
+        json!({ "repoId": "r-1", "base": "v1" })
+    ));
+    assert!(!r.valid(
+        "architecture.removals",
+        json!({ "repoId": "r-1", "ids": [] })
+    ));
     // Summaries: 1 to 64 folders, each a path.
     let roots = |n: usize| (0..n).map(|i| format!("/r{i}")).collect::<Vec<_>>();
     assert!(r.valid("architecture.summary", json!({ "roots": roots(1) })));
@@ -462,6 +493,15 @@ fn parameter_and_result_types_survive_a_json_round_trip() {
         repo_id: "r-1".into(),
     };
     assert_eq!(round_trip(&repo), json!({ "repoId": "r-1" }));
+    let removals = ArchitectureRemovalsParams {
+        repo_id: "r-1".into(),
+        base: "v1".into(),
+        ids: vec![ElementId::container("services/mailer", "mailer")],
+    };
+    assert_eq!(
+        round_trip(&removals),
+        json!({ "repoId": "r-1", "base": "v1", "ids": ["ctr:services/mailer#mailer"] })
+    );
     let summary = ArchitectureSummaryParams {
         roots: vec!["/a".into(), "/b".into()],
     };
@@ -829,7 +869,16 @@ fn history_rig() -> (Rig, String, String) {
                 .message("Second"),
         );
     let data = b.build();
-    let git = InMemoryReadModel::new(&data);
+    (
+        rig_over(&data),
+        data.repo.id.as_str().to_owned(),
+        b.oid("c1").as_str().to_owned(),
+    )
+}
+
+/// The group over the scripted repository `data` and the in-memory folder `/repo`.
+fn rig_over(data: &ScenarioData) -> Rig {
+    let git = InMemoryReadModel::new(data);
     let fs = InMemoryFileSystem::default();
     fs.seed([(
         "/repo/docker-compose.yml",
@@ -857,14 +906,10 @@ fn history_rig() -> (Rig, String, String) {
     let methods = architecture_methods(ArchitectureApiDeps { service })
         .methods()
         .to_vec();
-    (
-        Rig {
-            methods,
-            events: Arc::new(Recorder::default()),
-        },
-        data.repo.id.as_str().to_owned(),
-        b.oid("c1").as_str().to_owned(),
-    )
+    Rig {
+        methods,
+        events: Arc::new(Recorder::default()),
+    }
 }
 
 fn keys(v: &Value) -> Vec<&str> {
@@ -1015,5 +1060,87 @@ fn errors_of_a_repositorys_history_arrive_with_their_codes() {
             .await
             .unwrap_err();
         assert_eq!(missing.code(), ErrorCode::NotFound);
+    });
+}
+
+/// `architecture.removals` over a history whose second commit removes the cache: the parts it
+/// names come with the commit that removed them and the last that held them.
+#[test]
+fn the_removals_of_a_baseline_are_served_with_the_names_of_the_wire() {
+    smol::block_on(async {
+        let b = ScenarioBuilder::new()
+            .commit(
+                "c1",
+                ScenarioCommit::new()
+                    .file(
+                        "docker-compose.yml",
+                        compose("  cache:\n    image: redis:7\n"),
+                    )
+                    .message("First"),
+            )
+            .tag("v1", None, None)
+            .commit(
+                "c2",
+                ScenarioCommit::new()
+                    .file("docker-compose.yml", compose(""))
+                    .message("Drop the cache"),
+            );
+        let data = b.build();
+        let r = rig_over(&data);
+        let repo = data.repo.id.as_str().to_owned();
+        let v1: DiscoveredAt = serde_json::from_value(
+            r.call(
+                "architecture.discoverAt",
+                json!({ "repoId": repo, "rev": "v1" }),
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let cache = v1
+            .model
+            .containers
+            .iter()
+            .find(|c| &*c.name == "cache")
+            .unwrap()
+            .id
+            .clone();
+        let api = v1
+            .model
+            .containers
+            .iter()
+            .find(|c| &*c.name == "api")
+            .unwrap()
+            .id
+            .clone();
+        let out = r
+            .call(
+                "architecture.removals",
+                json!({ "repoId": repo, "base": "v1", "ids": [cache, api] }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(keys(&out), ["head", "base", "parts"]);
+        let (c1, c2) = (b.oid("c1"), b.oid("c2"));
+        assert_eq!(out["head"], c2.as_str());
+        assert_eq!(out["base"], c1.as_str());
+        assert_eq!(keys(&out["parts"]), [cache.as_str()]);
+        let gone = &out["parts"][cache.as_str()];
+        assert_eq!(keys(gone), ["by", "last", "exact"]);
+        assert_eq!(gone["by"]["oid"], c2.as_str());
+        assert_eq!(gone["by"]["summary"], "Drop the cache");
+        assert_eq!(gone["last"]["oid"], c1.as_str());
+        assert_eq!(gone["exact"], true);
+        let typed: Removals = serde_json::from_value(out).unwrap();
+        assert!(typed.parts.contains_key(&cache));
+
+        let unknown = r
+            .call(
+                "architecture.removals",
+                json!({ "repoId": repo, "base": "no-such-tag", "ids": [] }),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(unknown.code(), ErrorCode::UnknownRevision);
     });
 }

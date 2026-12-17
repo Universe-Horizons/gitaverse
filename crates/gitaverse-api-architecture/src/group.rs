@@ -10,7 +10,7 @@ use gitaverse_application::analysis::Phase as RunPhase;
 use gitaverse_application::architecture::model::{ArchDocument, ArchModel};
 use gitaverse_application::architecture::{
     Ages, ArchitectureService, CachedFlows, Discovered, DiscoveredAt, Excerpt, ExportChanges,
-    ExportPlan, ExportRequest, FlowsPlan, FlowsResult, Progress,
+    ExportPlan, ExportRequest, FlowsPlan, FlowsResult, Progress, Removals,
 };
 use gitaverse_domain::RepoId;
 use gitaverse_kernel::Result;
@@ -20,8 +20,8 @@ use crate::methods::{
     ArchitectureAges, ArchitectureBaselines, ArchitectureCacheClear, ArchitectureDiscover,
     ArchitectureDiscoverAt, ArchitectureExcerpt, ArchitectureExcerptAt, ArchitectureExportPreview,
     ArchitectureExportWrite, ArchitectureFlowsCached, ArchitectureFlowsPrepare,
-    ArchitectureFlowsPreview, ArchitectureFlowsRun, ArchitectureSavedRead, ArchitectureSavedWrite,
-    ArchitectureSummary,
+    ArchitectureFlowsPreview, ArchitectureFlowsRun, ArchitectureRemovals, ArchitectureSavedRead,
+    ArchitectureSavedWrite, ArchitectureSummary,
 };
 use crate::schemas::{
     ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
@@ -29,12 +29,12 @@ use crate::schemas::{
     ArchitectureExportWritten, ArchitectureFlowsCachedParams, ArchitectureFlowsPrepareParams,
     ArchitectureFlowsPreviewParams, ArchitectureFlowsPreviewResult,
     ArchitectureFlowsProgressPayload, ArchitectureFlowsRunParams, ArchitectureProgressPayload,
-    ArchitectureRepoParams, ArchitectureRootParams, ArchitectureSavedWriteParams,
-    ArchitectureSummaries, ArchitectureSummaryParams,
+    ArchitectureRemovalsParams, ArchitectureRepoParams, ArchitectureRootParams,
+    ArchitectureSavedWriteParams, ArchitectureSummaries, ArchitectureSummaryParams,
 };
 
 /// Every method name, in registration order.
-pub const ARCHITECTURE_METHOD_NAMES: [&str; 16] = [
+pub const ARCHITECTURE_METHOD_NAMES: [&str; 17] = [
     "architecture.discover",
     "architecture.saved.read",
     "architecture.saved.write",
@@ -51,6 +51,7 @@ pub const ARCHITECTURE_METHOD_NAMES: [&str; 16] = [
     "architecture.flows.preview",
     "architecture.flows.run",
     "architecture.flows.cached",
+    "architecture.removals",
 ];
 
 /// Every event name.
@@ -266,6 +267,15 @@ async fn flows_cached(
     s.cached_flows(&repo, &p.model, ctx.options()).await
 }
 
+async fn removals(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    p: ArchitectureRemovalsParams,
+) -> Result<Removals> {
+    let repo = RepoId::parse(&p.repo_id)?;
+    s.removals(&repo, &p.base, &p.ids, ctx.options()).await
+}
+
 /// Builds the `architecture` group.
 pub fn architecture_methods(deps: ArchitectureApiDeps) -> MethodGroup {
     let s = deps.service;
@@ -286,6 +296,7 @@ pub fn architecture_methods(deps: ArchitectureApiDeps) -> MethodGroup {
     let b = on::<ArchitectureFlowsPreview, _, _>(b, &s, flows_preview);
     let b = on::<ArchitectureFlowsRun, _, _>(b, &s, flows_run);
     let b = on::<ArchitectureFlowsCached, _, _>(b, &s, flows_cached);
+    let b = on::<ArchitectureRemovals, _, _>(b, &s, removals);
     b.event::<ArchitectureProgress>()
         .event::<ArchitectureFlowsProgress>()
         .build()
