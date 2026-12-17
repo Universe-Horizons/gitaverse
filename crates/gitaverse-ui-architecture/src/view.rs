@@ -20,10 +20,10 @@ use std::sync::Arc;
 use gitaverse_ui_model::architecture::{
     AgeStep, ArchMenu, ArchModel, ArchStatus, ArchView, BaselineState, Diagram, FIRST_TIME_TEXT,
     INVALID_TEXT, LegendEntry, LegendGroup, LegendGroupKind, LegendKey, LineSample, NEWER_TEXT,
-    NOTHING_FOUND_TEXT, PRIVACY_TEXT, READ_BUTTON, REFRESH_BUTTON, REFRESH_TOOLTIP, REV_FIELD,
-    SAVE_TOOLTIP, SINCE_HEADING, STALE_TEXT, SavedFile, Since, SinceMenuItem, Status, StatusFilter,
-    TABS_NAME, TRY_AGAIN, Tone, arch_legend, cuts_text, element_name, failed_text, is_canvas,
-    left_out_text, motion_chip, motion_on, nothing_found, phase_text, save_label, saved_state,
+    NOTHING_FOUND_TEXT, READ_BUTTON, REFRESH_BUTTON, REFRESH_TOOLTIP, REV_FIELD, SAVE_TOOLTIP,
+    SINCE_HEADING, STALE_TEXT, SavedFile, Since, SinceMenuItem, Status, StatusFilter, TABS_NAME,
+    TRY_AGAIN, Tone, arch_legend, cuts_text, element_name, failed_text, is_canvas, left_out_text,
+    motion_chip, motion_on, nothing_found, phase_text, privacy_text, save_label, saved_state,
     since_label, since_menu, since_parts, since_tooltip, status_word, tab_flows,
 };
 use gitaverse_ui_model::{AppState, AppStore};
@@ -1400,8 +1400,10 @@ impl Render for ArchitectureView {
         let legend = canvas
             .then(|| self.legend_strip(&s, v, &store, &t))
             .flatten();
-        let privacy = static_text("arch-privacy", PRIVACY_TEXT)
-            .debug_selector(|| "arch-privacy".to_owned())
+        let privacy_line = privacy_text(v);
+        let privacy_selector = format!("arch-privacy:{privacy_line}");
+        let privacy = static_text("arch-privacy", privacy_line)
+            .debug_selector(move || privacy_selector)
             .flex_none()
             .px(space::PX12)
             .py(space::PX6)

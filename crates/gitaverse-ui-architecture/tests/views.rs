@@ -26,6 +26,7 @@ use gitaverse_ui_model::architecture::{
     Diagram, ElementId, ElementKind, GLIDE_MS, HIGHLIGHT_MS, INVALID_TEXT, LegendKey, Lod,
     MAX_PARTS, NEWER_TEXT, NODE_STEPPED, STALE_TEXT, SavedFile, Shape, TRANSITION_MS, Tone,
     arch_move, cuts_text, demo_model, is_canvas, left_out_text, level_of_detail, placeholder_text,
+    privacy_text,
 };
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
@@ -238,7 +239,8 @@ impl Win<'_> {
 
     /// Moves the pointer onto the privacy line, off every part and row.
     fn leave(&mut self) {
-        self.hover("arch-privacy");
+        let line = privacy_text(&self.v());
+        self.hover(&format!("arch-privacy:{line}"));
     }
 
     fn keys(&mut self, keystrokes: &str) {

@@ -24,7 +24,7 @@ use gitaverse_ui_model::analysis::{AnalysisError, AnalysisErrorKind};
 use gitaverse_ui_model::architecture::{
     AI_CITED_TEXT, ArchCachedFlows, ArchStatus, ArchView, Diagram, FLOWS_NEEDS_GIT_TEXT,
     FLOWS_STATUS_TEXT, FLOWS_TITLE, FlowLayout, FlowRowKind, FlowsStatus, Status,
-    flows_footer_lines, flows_tab, found_on_text, step_details, tone_and_icon,
+    flows_footer_lines, flows_tab, found_on_text, privacy_text, step_details, tone_and_icon,
 };
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error, fake_flows};
@@ -160,7 +160,8 @@ impl Win<'_> {
 
     /// Moves the pointer onto the privacy line, off every part and row.
     fn leave(&mut self) {
-        self.hover("arch-privacy");
+        let line = privacy_text(&self.v());
+        self.hover(&format!("arch-privacy:{line}"));
     }
 
     fn keys(&mut self, keystrokes: &str) {

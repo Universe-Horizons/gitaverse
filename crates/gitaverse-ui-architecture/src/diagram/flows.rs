@@ -407,11 +407,7 @@ impl ArchDiagram {
             }
         });
         let drawing = sequence(&spec, t, store, &on_message, &on_participant);
-        let title = if layout.kind == FlowKind::Deploy {
-            format!("{DEPLOY} · {}", layout.title)
-        } else {
-            layout.title.clone()
-        };
+        let title = flow_heading(layout.kind, &layout.title);
         let ai = layout.marker.map(|m| {
             labelled("arch-flow-ai", m)
                 .debug_selector(move || format!("arch-flow-ai:{m}"))
@@ -552,3 +548,18 @@ impl ArchDiagram {
         window.prevent_default();
     }
 }
+
+/// The heading of a flow: a deploy flow reads "Deploy · <title>", unless its title already is
+/// "Deploy" (ignoring case and surrounding spaces), which it reads as is; other kinds read their
+/// title.
+fn flow_heading(kind: FlowKind, title: &str) -> String {
+    if kind != FlowKind::Deploy || title.trim().eq_ignore_ascii_case(DEPLOY) {
+        title.to_owned()
+    } else {
+        format!("{DEPLOY} · {title}")
+    }
+}
+
+#[cfg(test)]
+#[path = "flows_tests.rs"]
+mod tests;
