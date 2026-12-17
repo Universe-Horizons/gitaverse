@@ -23,8 +23,9 @@ use gitaverse_ui_architecture::ArchitectureView;
 use gitaverse_ui_model::analysis::{AnalysisError, AnalysisErrorKind};
 use gitaverse_ui_model::architecture::{
     AI_CITED_TEXT, ArchCachedFlows, ArchStatus, ArchView, Diagram, FLOWS_NEEDS_GIT_TEXT,
-    FLOWS_STATUS_TEXT, FLOWS_TITLE, FlowLayout, FlowRowKind, FlowsStatus, Status,
-    flows_footer_lines, flows_tab, found_on_text, privacy_text, step_details, tone_and_icon,
+    FLOWS_PRIVACY_TEXT, FLOWS_STATUS_TEXT, FLOWS_TITLE, FlowLayout, FlowRowKind, FlowsStatus,
+    PRIVACY_TEXT, Status, flows_footer_lines, flows_tab, found_on_text, privacy_text, step_details,
+    tone_and_icon,
 };
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error, fake_flows};
@@ -761,4 +762,20 @@ fn twenty_hover_passes_lay_out_no_sequence(cx: &mut TestAppContext) {
         "hover, focus and selection build nothing"
     );
     assert!(Arc::ptr_eq(&w.seq(), &layout));
+}
+
+#[gpui::test]
+fn the_footer_tells_the_truth_under_the_flows_from_claude(cx: &mut TestAppContext) {
+    let mut w = demo_flows_tab(cx);
+    // Only the deploy flow, before a run: nothing is sent.
+    assert_eq!(privacy_text(&w.v()), PRIVACY_TEXT);
+    assert!(w.has(&format!("arch-privacy:{PRIVACY_TEXT}")));
+    w.click("button-flows-find");
+    assert!(matches!(w.v().flows.status, FlowsStatus::Ready(_)));
+    assert_eq!(privacy_text(&w.v()), FLOWS_PRIVACY_TEXT);
+    assert!(w.has(&format!("arch-privacy:{FLOWS_PRIVACY_TEXT}")));
+    assert!(!w.has(&format!("arch-privacy:{PRIVACY_TEXT}")));
+    // On another tab the footer is the first one again.
+    w.click("tab-arch-tab-containers");
+    assert!(w.has(&format!("arch-privacy:{PRIVACY_TEXT}")));
 }
