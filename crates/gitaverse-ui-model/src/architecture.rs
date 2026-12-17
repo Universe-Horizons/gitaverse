@@ -30,6 +30,7 @@ pub use gitaverse_arch_model::{
 
 mod ages;
 mod changes;
+mod curation;
 mod demo;
 mod demo_files;
 mod details;
@@ -56,10 +57,21 @@ pub use self::changes::{
     ChangeGroup, ChangeRow, ChangesList, arch_details, arch_outline, arch_overview, attr_line,
     changes_list, id_names,
 };
+pub use self::curation::{
+    CurationAction, EDIT_HINT, FORGET_LABEL, GONE_SECTION, HIDDEN_SECTION, HIDE_LABEL, NOTE_FIELD,
+    NOTE_LABEL, PART_MENU_NAME, RENAME_FIELD, RENAME_LABEL, SHOW_AGAIN_LABEL, UNDO_LABEL,
+    curation_menu, curation_name, curation_note, gone_name, hidden_text, note_added_text,
+    note_removed_text, override_words, rename_removed_text, renamed_text, shown_text, undone_text,
+    user_note,
+};
+pub(crate) use self::curation::{
+    carried_of, changed_overrides, kept_text, name_for, push_curation_rows,
+};
 pub use self::demo::{
     demo_ages, demo_baseline, demo_baselines, demo_flows, demo_head_model, demo_model,
 };
 pub use self::demo_files::{DEMO_ENV_FILE, demo_excerpt, demo_file};
+pub(crate) use self::details::holds;
 pub use self::details::{
     DetailAttr, DetailChanges, DetailEvidence, DetailHeader, DetailRelation, Details, ENTRY_GROUPS,
     EntryGroup, EntryRow, FlowRows, FlowStepRow, FlowsTab, details, evidence_copy_text,
@@ -111,7 +123,7 @@ pub use self::motion::{
     glide_frame, motion_chip, motion_on, outside_labels, pulse_glow,
 };
 pub use self::outline::{
-    FILTER_PLACEHOLDER, OutlineItem, OutlineRow, OutlineSection, SECTIONS, outline,
+    FILTER_PLACEHOLDER, OutlineAction, OutlineItem, OutlineRow, OutlineSection, SECTIONS, outline,
 };
 pub use self::overview::{
     HeadCount, Overview, OverviewCard, OverviewRow, coverage_lines, overview, size_text,
@@ -456,6 +468,8 @@ pub enum ArchMenu {
     Since,
     /// More actions.
     More,
+    /// The Details menu of the selected part: rename, note, hide, undo (ui-spec.md section 11).
+    Part,
 }
 
 /// What a legend entry stands for.
@@ -514,7 +528,7 @@ pub struct ArchView {
     pub show_dev: bool,
     /// The outline's filter.
     pub filter: String,
-    /// The outline's collapsed sections.
+    /// The outline's collapsed sections ("Hidden" at first: [`HIDDEN_SECTION`]).
     pub collapsed: BTreeSet<String>,
     /// The groups of components opened to show their members.
     pub expanded_groups: BTreeSet<String>,
@@ -598,7 +612,7 @@ pub struct ArchView {
 
 impl Default for ArchView {
     /// Hidden, nothing discovered, the Overview at 100 %, motion on, the legend open, the
-    /// baseline not chosen yet and removed parts shown.
+    /// baseline not chosen yet, removed parts shown and the outline's "Hidden" collapsed.
     fn default() -> Self {
         Self {
             shown: false,
@@ -618,7 +632,7 @@ impl Default for ArchView {
             environment: None,
             show_dev: false,
             filter: String::new(),
-            collapsed: BTreeSet::new(),
+            collapsed: BTreeSet::from([HIDDEN_SECTION.to_owned()]),
             expanded_groups: BTreeSet::new(),
             zoom: 1.0,
             user_zoom: BTreeMap::new(),

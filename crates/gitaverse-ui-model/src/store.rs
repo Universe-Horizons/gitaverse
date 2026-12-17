@@ -50,6 +50,7 @@
 mod actions;
 mod analysis;
 mod architecture;
+mod architecture_curation;
 mod architecture_export;
 mod architecture_flows;
 mod architecture_since;
@@ -1117,6 +1118,8 @@ mod tests_analysis;
 mod tests_arch_motion;
 #[cfg(test)]
 mod tests_architecture;
+#[cfg(test)]
+mod tests_architecture_curation;
 #[cfg(test)]
 mod tests_architecture_export;
 #[cfg(test)]

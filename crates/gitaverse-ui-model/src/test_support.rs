@@ -348,6 +348,8 @@ pub struct FakeArchitecture {
     pub preview_result: BridgeResult<ArchExportPlan>,
     /// `architecture_export_preview` calls: root and request.
     pub previews: Vec<(String, ArchExportRequest)>,
+    /// The models `architecture_export_preview` was asked to export, in call order.
+    pub preview_models: Vec<Arc<ArchModel>>,
     /// While true, `architecture_export_preview` answers only once its gate in
     /// `preview_held` is opened ([`FakeBridge::release_preview`]).
     pub hold_previews: bool,
@@ -543,6 +545,7 @@ impl Default for FakeArchitecture {
             saves: Vec::new(),
             preview_result: Ok(fake_export_plan()),
             previews: Vec::new(),
+            preview_models: Vec::new(),
             hold_previews: false,
             preview_held: Vec::new(),
             write_result: Ok(vec![
@@ -2180,11 +2183,11 @@ impl GitBridge for FakeBridge {
         request: ArchExportRequest,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<ArchExportPlan>> {
-        let _ = model;
         let mut s = self.lock();
         s.token("architecture_export_preview", &opts);
         let a = &mut s.architecture;
         a.previews.push((root, request));
+        a.preview_models.push(model);
         let result = a.preview_result.clone();
         answer(a.hold_previews, &mut a.preview_held, result)
     }

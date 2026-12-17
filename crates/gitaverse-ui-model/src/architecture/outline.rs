@@ -34,7 +34,8 @@ pub const FILTER_PLACEHOLDER: &str = "Filter…";
 /// A section heading of the outline.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct OutlineSection {
-    /// Its name (one of [`SECTIONS`]), also its key for [`crate::AppStore::toggle_arch_section`].
+    /// Its name (one of [`SECTIONS`], or the curation's [`super::HIDDEN_SECTION`] and
+    /// [`super::GONE_SECTION`]), also its key for [`crate::AppStore::toggle_arch_section`].
     pub name: &'static str,
     /// How many rows it holds (that match the filter).
     pub count: usize,
@@ -71,6 +72,18 @@ pub struct OutlineItem {
     pub diagram: Diagram,
     /// Its accessible name.
     pub aria: String,
+    /// The button a curation row carries ("Show again", "Forget"); `None` for a part's row.
+    pub action: Option<OutlineAction>,
+}
+
+/// The button of a row of the curation's sections (ui-spec.md section 11).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum OutlineAction {
+    /// "Show again": the hidden part comes back ([`crate::AppStore::show_arch_element`]).
+    ShowAgain(ElementId),
+    /// "Forget": the correction of a part that is no longer found goes
+    /// ([`crate::AppStore::reset_arch_override`]).
+    Forget(ElementId),
 }
 
 /// A row of the outline.
@@ -109,7 +122,6 @@ pub(crate) fn outline_with(
     collapsed: &BTreeSet<String>,
     mark: impl Fn(&mut OutlineItem),
 ) -> Vec<OutlineRow> {
-    let terms: Vec<String> = filter.split_whitespace().map(str::to_lowercase).collect();
     let mut rows = Vec::new();
     for section in SECTIONS {
         let items: Vec<(OutlineItem, String)> = items_of(model, diff, section)
@@ -118,22 +130,40 @@ pub(crate) fn outline_with(
                 mark(&mut item);
                 (item, hay)
             })
-            .filter(|(item, hay)| terms.iter().all(|t| matches(item, hay, t)))
             .collect();
-        if items.is_empty() {
-            continue;
-        }
-        let is_collapsed = collapsed.contains(section);
-        rows.push(OutlineRow::Section(OutlineSection {
-            name: section,
-            count: items.len(),
-            collapsed: is_collapsed,
-        }));
-        if !is_collapsed {
-            rows.extend(items.into_iter().map(|(i, _)| OutlineRow::Item(i)));
-        }
+        push_section(&mut rows, section, items, filter, collapsed);
     }
     rows
+}
+
+/// Appends the section `section` with those of `items` (each with its searchable text, lower
+/// case) that match `filter`: nothing when none does, its heading alone when it is
+/// `collapsed`.
+pub(crate) fn push_section(
+    rows: &mut Vec<OutlineRow>,
+    section: &'static str,
+    items: Vec<(OutlineItem, String)>,
+    filter: &str,
+    collapsed: &BTreeSet<String>,
+) {
+    let terms: Vec<String> = filter.split_whitespace().map(str::to_lowercase).collect();
+    let items: Vec<OutlineItem> = items
+        .into_iter()
+        .filter(|(item, hay)| terms.iter().all(|t| matches(item, hay, t)))
+        .map(|(item, _)| item)
+        .collect();
+    if items.is_empty() {
+        return;
+    }
+    let is_collapsed = collapsed.contains(section);
+    rows.push(OutlineRow::Section(OutlineSection {
+        name: section,
+        count: items.len(),
+        collapsed: is_collapsed,
+    }));
+    if !is_collapsed {
+        rows.extend(items.into_iter().map(OutlineRow::Item));
+    }
 }
 
 /// Whether `item` (whose searchable text is `hay`) matches the lower-case `term`.
@@ -242,6 +272,7 @@ fn items_of(
                 secret: false,
                 diagram: diagram_of(model, id),
                 aria: part_name(model, id).text(),
+                action: None,
             },
             hay,
         )
@@ -335,6 +366,7 @@ fn items_of(
                         .first()
                         .map_or(Diagram::Overview, |id| diagram_of(model, id)),
                     aria: n.text.to_string(),
+                    action: None,
                 };
                 let hay = n.text.to_lowercase();
                 (item, hay)

@@ -233,14 +233,15 @@ pub fn changes_list(view: &ArchView, now_ms: i64) -> Option<ChangesList> {
 /// The outline of `view` at `now_ms` (ui-spec.md section 6): [`outline`](super::outline) of the
 /// model it draws (the removed parts listed too, with a baseline), each row with its status, its
 /// age and an accessible name that says both; the filter also takes `age:fresh`, `age:week`,
-/// `age:month` and `age:quarter`.
+/// `age:month` and `age:quarter`. The curation's sections follow (ui-spec.md section 11):
+/// "Hidden", collapsed until opened, and "No longer found", each row with its button.
 pub fn arch_outline(view: &ArchView, now_ms: i64) -> Vec<OutlineRow> {
     let Some(model) = drawn_model(view) else {
         return Vec::new();
     };
     let diff = view.diff.as_deref();
     let label = compared_label(view);
-    outline_with(model, diff, &view.filter, &view.collapsed, |item| {
+    let mut rows = outline_with(model, diff, &view.filter, &view.collapsed, |item| {
         let Some(id) = item.id.clone().filter(|_| !item.key.starts_with("note:")) else {
             return;
         };
@@ -249,7 +250,9 @@ pub fn arch_outline(view: &ArchView, now_ms: i64) -> Vec<OutlineRow> {
         name.status = item.status.zip(label).map(|(s, l)| status_sentence(s, l));
         name.age = item.age.as_ref().map(|a| a.sentence.clone());
         item.aria = name.text();
-    })
+    });
+    super::push_curation_rows(&mut rows, view);
+    rows
 }
 
 /// The Overview of `view` at `now_ms` (ui-spec.md section 4): [`overview`] of the shown model,
@@ -272,8 +275,8 @@ pub fn arch_overview(view: &ArchView, now_ms: i64) -> Option<Overview> {
 /// days ago, in 9f1c2ab."; a link's "This link was added 3 days ago."), the "Changes" section
 /// when it has a status ("New: not present in a1b2c3d (9 Nov 2026).", "Removed: last present in
 /// …", one line per changed attribute, where a moved part was), the relation rows' statuses in
-/// their accessible names, and for a removed part the note that its evidence is read from the
-/// baseline commit.
+/// their accessible names, for a removed part the note that its evidence is read from the
+/// baseline commit, and the user's note first among the notes (ui-spec.md section 11).
 pub fn arch_details(view: &ArchView, id: &ElementId, now_ms: i64) -> Option<Details> {
     let model = drawn_model(view)?;
     let diff = view.diff.as_deref();
@@ -314,6 +317,12 @@ pub fn arch_details(view: &ArchView, id: &ElementId, now_ms: i64) -> Option<Deta
     }
     if status == Some(Status::Removed) {
         out.evidence_note = Some(BASELINE_EVIDENCE_TEXT);
+    }
+    // The user's note comes first; a kind that keeps no note in the model shows it here too.
+    if let Some(note) = super::user_note(view, id)
+        && !out.notes.contains(&note)
+    {
+        out.notes.insert(0, note);
     }
     if let Some(label) = label {
         for r in &mut out.relations {
