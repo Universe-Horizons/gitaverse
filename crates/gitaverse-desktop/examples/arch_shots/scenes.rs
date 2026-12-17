@@ -42,6 +42,9 @@ pub(crate) fn run<D: Driver>(run: &Rc<Run>, scene: Scene) {
         Scene::Decisions => decisions::<D>(run),
         Scene::DecisionsLarge => decisions_large::<D>(run),
         Scene::DecisionsPolyglot => decisions_polyglot::<D>(run),
+        Scene::FlowsPolyglot => flows_polyglot::<D>(run),
+        Scene::FlowsDemo => flows_demo::<D>(run),
+        Scene::Curation => curation::<D>(run),
     }
 }
 
@@ -657,4 +660,177 @@ fn decisions_polyglot<D: Driver>(run: &Rc<Run>) {
     );
     d.select(Some("api"));
     d.shot("decisions-d5-config-added-dark");
+}
+
+// ------------------------------------------------------------------ wave 5: flows and curation
+
+/// The participant titled `title` of the sequence the Flows tab draws.
+fn participant<D: Driver>(d: &D, title: &str) -> ElementId {
+    d.st()
+        .active_architecture()
+        .and_then(|v| v.flows.layout.as_deref())
+        .and_then(|l| l.participants.iter().find(|p| p.title == title))
+        .map_or_else(
+            || panic!("no participant {title} in the sequence"),
+            |p| p.id.clone(),
+        )
+}
+
+/// The polyglot shop v3 on a fake bridge: the Flows tab before a run, the consent dialog for
+/// flows with the plan the core would prepare, the exact prompt's preview; then the dialog is
+/// cancelled and the harness checks that nothing was sent.
+fn flows_polyglot<D: Driver>(run: &Rc<Run>) {
+    let (bridge, preview) = fixtures::flows_bridge();
+    let mut d = D::open(
+        run,
+        Open {
+            size: run.cfg.window(Scene::FlowsPolyglot),
+            bridge: Some(std::sync::Arc::clone(&bridge)),
+        },
+    );
+    d.show_architecture_as_it_opens();
+    d.since(Since::Nothing);
+    d.diagram(Diagram::Flows);
+    d.shot("flows-polyglot-before-dark");
+    // "Find flows with Claude": the plan is prepared (by the fake bridge) and the dialog asks.
+    d.store().find_flows();
+    d.settle();
+    d.rest();
+    assert_eq!(
+        d.st().modal,
+        Some(gitaverse_ui_model::Modal::FlowsConsent),
+        "the first run asks for consent"
+    );
+    d.shot("flows-polyglot-consent-dark");
+    // "Preview exact prompt" asks the bridge for the plan's text (local); the fake bridge has
+    // no prompt of its own, so the text the core would render is put in its place.
+    d.store().preview_prompt();
+    d.settle();
+    d.store().update(|s| {
+        let Some(key) = s.architecture_key() else {
+            return false;
+        };
+        let Some(v) = s.architecture.views.get_mut(&key) else {
+            return false;
+        };
+        v.flows.preview = Some(std::sync::Arc::from(preview.as_str()));
+        true
+    });
+    d.rest();
+    d.shot("flows-polyglot-preview-dark");
+    // Escape's action: the dialog closes and nothing is sent.
+    d.store().close_all_overlays();
+    d.settle();
+    d.rest();
+    let flows = bridge.lock().architecture.flows.clone();
+    assert!(flows.runs.is_empty(), "nothing was sent: {:?}", flows.runs);
+    // The stored result looked up as the tab opened, the plan and its prompt: all local.
+    assert_eq!(
+        flows.calls,
+        ["cached", "prepare", "preview"],
+        "only local calls"
+    );
+}
+
+/// The demo's two flows (the demo "finds" them at once; nothing is sent), a participant under
+/// the pointer with Motion on, off and with reduced motion, in the three themes.
+fn flows_demo<D: Driver>(run: &Rc<Run>) {
+    let mut d = demo_as_it_opens::<D>(run, Scene::FlowsDemo);
+    d.diagram(Diagram::Flows);
+    d.store().find_flows();
+    d.settle();
+    d.rest();
+    let flows = d
+        .st()
+        .active_architecture()
+        .and_then(|v| v.flows.shown().map(|r| r.flows.len()))
+        .unwrap_or(0);
+    assert_eq!(flows, 2, "the demo finds its two flows");
+    // Each flow at rest, then the api under the pointer (the store's action): its messages lit,
+    // the others stepped back; the dot runs while the diagram is awake.
+    let set = |d: &mut D, tag: &str| {
+        d.store().set_arch_hover(None);
+        d.store().set_arch_flow(0);
+        d.rest();
+        d.shot(&format!("flows-checkout-{tag}"));
+        d.store().set_arch_flow(1);
+        d.rest();
+        d.shot(&format!("flows-second-{tag}"));
+        d.store().set_arch_flow(0);
+        d.rest();
+        let api = participant(d, "api");
+        d.store().set_arch_hover(Some(api));
+        d.store().wake_arch_flow();
+        d.step(350);
+        d.rest();
+        d.shot(&format!("flows-hover-api-{tag}"));
+    };
+    set(&mut d, "dark");
+    // The Motion chip off: lit and stepped back, no dot.
+    d.store().set_arch_motion(false);
+    d.store().wake_arch_flow();
+    d.step(350);
+    d.rest();
+    d.shot("flows-hover-api-motion-off-dark");
+    // Motion on, the system asking for reduced motion: no dot either.
+    d.store().set_arch_motion(true);
+    d.with_view(|v, cx| v.apply_reduce_motion(Some(true), cx));
+    d.store().wake_arch_flow();
+    d.step(350);
+    d.rest();
+    d.shot("flows-hover-api-reduced-dark");
+    d.with_view(|v, cx| v.apply_reduce_motion(Some(false), cx));
+    d.rest();
+    for (kind, tag) in THEMES {
+        d.theme(kind);
+        set(&mut d, tag);
+    }
+}
+
+/// Curation on the demo's Containers: the Details menu, a rename, a note, a part hidden (while
+/// it leaves, then at rest) and the outline's Hidden section.
+fn curation<D: Driver>(run: &Rc<Run>) {
+    let mut d = demo_as_it_opens::<D>(run, Scene::Curation);
+    d.diagram(Diagram::Containers);
+    d.select(Some("worker"));
+    d.store().open_arch_menu(ArchMenu::Part);
+    d.rest();
+    d.shot("curation-menu-worker-dark");
+    d.store().close_arch_menu();
+    d.rest();
+    let worker = d.part("worker");
+    d.store().rename_arch_element(&worker, "email worker");
+    d.settle();
+    d.rest();
+    d.shot("curation-renamed-worker-dark");
+    // A note on SendGrid, whose Details are short enough to show the notes at their end.
+    d.select(Some("SendGrid"));
+    let sendgrid = d.part("SendGrid");
+    d.store().note_arch_element(
+        &sendgrid,
+        "Receipts only; marketing email goes through another account.",
+    );
+    d.settle();
+    d.rest();
+    d.shot("curation-note-sendgrid-dark");
+    d.select(None);
+    let s3 = d.part("Amazon S3");
+    d.store().hide_arch_element(&s3);
+    d.settle();
+    d.step(u64::from(gitaverse_ui_model::architecture::GLIDE_MS) / 2);
+    d.shot("curation-hide-s3-moment-dark");
+    d.rest();
+    assert!(
+        !titles(&d.st()).iter().any(|t| t == "Amazon S3"),
+        "a hidden part leaves the diagram"
+    );
+    d.shot("curation-hidden-s3-dark");
+    // The outline (closed since D3) opened by Ctrl+J's action, its Hidden section opened and
+    // the outline filtered to "S3", so that the section, last of the outline, is on screen.
+    d.outline(true);
+    d.store()
+        .toggle_arch_section(gitaverse_ui_model::architecture::HIDDEN_SECTION);
+    d.store().set_arch_filter("S3");
+    d.rest();
+    d.shot("curation-outline-hidden-dark");
 }

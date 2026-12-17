@@ -20,11 +20,13 @@ pub(crate) enum Group {
     Model,
     /// The owner's decisions of 2026-12-17 on how the view looks and reads (D3 to D8).
     Decisions,
+    /// Wave 5's screens: flows with Claude and curation.
+    Flows,
 }
 
 impl Group {
     /// Every group, in the order of `index.html`.
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Wave3,
         Self::Since,
         Self::Moments,
@@ -33,6 +35,7 @@ impl Group {
         Self::Large,
         Self::Model,
         Self::Decisions,
+        Self::Flows,
     ];
 
     /// The section's heading.
@@ -46,6 +49,7 @@ impl Group {
             Self::Large => "At 1728 x 1117, beside the mock",
             Self::Model => "Gitaverse's own model",
             Self::Decisions => "The owner's decisions of 2026-12-17 (D3 to D8)",
+            Self::Flows => "Wave 5: flows and curation",
         }
     }
 
@@ -93,6 +97,19 @@ impl Group {
                  the Containers and Overview pictures of every theme, and the quieter lines and \
                  readable names far out (D7) in Gitaverse's own Components."
             }
+            Self::Flows => {
+                "Flows with Claude and curation, reached through the store's actions; nothing is \
+                 sent anywhere. The polyglot shop v3 of the detectors' fixtures on a fake bridge: \
+                 its Flows tab before a run, then the dialog that asks before lines are sent, \
+                 with the plan the core would prepare for it (its windows rebuilt by the core's \
+                 rule from v3's files; the backend and cost lines are the fake bridge's) and the \
+                 exact prompt's preview (rebuilt the same way: the fake bridge has no prompt). \
+                 Then the demo's two flows as sequence diagrams with their failure branch, a \
+                 participant under the pointer with Motion on, off and with reduced motion, in \
+                 the three themes; and curation on the demo: the Details menu, a part renamed, a \
+                 note, a part hidden (while it leaves, then at rest) and the outline's Hidden \
+                 section."
+            }
         }
     }
 }
@@ -134,6 +151,12 @@ pub(crate) enum Scene {
     DecisionsLarge,
     /// The polyglot shop of the detectors' fixtures, v3 against v1, on a fake bridge.
     DecisionsPolyglot,
+    /// The polyglot shop v3 on a fake bridge: its Flows tab and the flows consent dialog.
+    FlowsPolyglot,
+    /// The demo's flows as sequence diagrams.
+    FlowsDemo,
+    /// Curation on the demo.
+    Curation,
 }
 
 impl Scene {
@@ -945,6 +968,134 @@ pub(crate) const STATES: &[State] = &[
         S::DecisionsPolyglot,
         "D5: the polyglot shop v3 against v1 (a fake bridge): the api selected, its Changes say \
          Config: added REDIS_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET",
+    ),
+    // i. Wave 5: flows and curation.
+    s(
+        "flows-polyglot-before-dark",
+        G::Flows,
+        S::FlowsPolyglot,
+        "The polyglot shop v3 (a fake bridge): its Flows tab before a run: the card with Find \
+         flows with Claude, the deploy flow and the entry points found",
+    ),
+    s(
+        "flows-polyglot-consent-dark",
+        G::Flows,
+        S::FlowsPolyglot,
+        "Find flows with Claude pressed: Send these lines to Claude? in its review state, each \
+         file with the line ranges that go",
+    ),
+    s(
+        "flows-polyglot-preview-dark",
+        G::Flows,
+        S::FlowsPolyglot,
+        "Preview exact prompt: the prompt the core would render for v3, rebuilt by the harness \
+         (local; then the dialog is cancelled and nothing is sent)",
+    ),
+    s(
+        "flows-checkout-dark",
+        G::Flows,
+        S::FlowsDemo,
+        "The demo's Checkout flow as a sequence diagram, with its failure branch \"if payment \
+         fails\", Since at 30 days ago",
+    ),
+    s(
+        "flows-second-dark",
+        G::Flows,
+        S::FlowsDemo,
+        "The demo's second flow, chosen in the flow picker",
+    ),
+    s(
+        "flows-hover-api-dark",
+        G::Flows,
+        S::FlowsDemo,
+        "Checkout with the api under the pointer (store action): its messages lit, the others \
+         stepped back, the dot on a lit message",
+    ),
+    s(
+        "flows-hover-api-motion-off-dark",
+        G::Flows,
+        S::FlowsDemo,
+        "The same with the Motion chip off: lit and stepped back, no dot",
+    ),
+    s(
+        "flows-hover-api-reduced-dark",
+        G::Flows,
+        S::FlowsDemo,
+        "The same with Motion on and the system asking for reduced motion: no dot",
+    ),
+    s(
+        "flows-checkout-light",
+        G::Flows,
+        S::FlowsDemo,
+        "Checkout, light theme",
+    ),
+    s(
+        "flows-second-light",
+        G::Flows,
+        S::FlowsDemo,
+        "The second flow, light theme",
+    ),
+    s(
+        "flows-hover-api-light",
+        G::Flows,
+        S::FlowsDemo,
+        "Checkout with the api under the pointer, light theme",
+    ),
+    s(
+        "flows-checkout-hc",
+        G::Flows,
+        S::FlowsDemo,
+        "Checkout, high-contrast theme",
+    ),
+    s(
+        "flows-second-hc",
+        G::Flows,
+        S::FlowsDemo,
+        "The second flow, high-contrast theme",
+    ),
+    s(
+        "flows-hover-api-hc",
+        G::Flows,
+        S::FlowsDemo,
+        "Checkout with the api under the pointer, high-contrast theme",
+    ),
+    s(
+        "curation-menu-worker-dark",
+        G::Flows,
+        S::Curation,
+        "The worker selected, the Details menu open: Rename, Add a note, Hide",
+    ),
+    s(
+        "curation-renamed-worker-dark",
+        G::Flows,
+        S::Curation,
+        "The worker renamed \"email worker\": its card and Details carry the new name",
+    ),
+    s(
+        "curation-note-sendgrid-dark",
+        G::Flows,
+        S::Curation,
+        "A note added to SendGrid: the first of the notes at the end of its Details",
+    ),
+    s(
+        "curation-hide-s3-moment-dark",
+        G::Flows,
+        S::Curation,
+        "Amazon S3 hidden, a moment of the transition: it fades out as the others close the gap",
+    ),
+    s(
+        "curation-hidden-s3-dark",
+        G::Flows,
+        S::Curation,
+        "Amazon S3 hidden, at rest: it left the diagram",
+    ),
+    s(
+        "curation-outline-hidden-dark",
+        G::Flows,
+        S::Curation,
+        "The outline opened by Ctrl+J's action (it starts closed since D3), its Hidden section \
+         open with Amazon S3 and Show again (the outline filtered to S3 to bring the section, \
+         its last, on screen)",
     ),
 ];
 
