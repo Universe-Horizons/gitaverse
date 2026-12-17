@@ -502,9 +502,11 @@ impl Render for Modals {
                 Modal::PullRequest => self.pull_request_dialog(&s, &store, window, cx),
                 Modal::Credential => self.credential_dialog(&s, &store, cx),
                 Modal::AnalysisConsent => {
-                    self.consent_dialog(&s, &store, ConsentPurpose::Change, cx)
+                    self.consent_dialog(&s, &store, ConsentPurpose::Change, window, cx)
                 }
-                Modal::FlowsConsent => self.consent_dialog(&s, &store, ConsentPurpose::Flows, cx),
+                Modal::FlowsConsent => {
+                    self.consent_dialog(&s, &store, ConsentPurpose::Flows, window, cx)
+                }
                 Modal::AnalysisSettings => self.analysis_settings_dialog(&s, &store, cx),
                 Modal::Profile => self.profile_dialog(&s, &store, window, cx),
                 Modal::Init => self.init_dialog(&s, &store, window, cx),

@@ -1,7 +1,8 @@
 //! The consent dialog for flows (Rust addition, F-200; ADR-0009), with a real repository behind
 //! the fake bridge: the same dialog as "Analyse with Claude", titled "Send these lines to
-//! Claude?", each file with the line ranges that go, the same facts; unchecking a file
-//! prepares again; the prompt preview is local; Send confirms; Escape sends nothing.
+//! Claude?", each file with the line ranges that go, the same facts; it opens with the exact
+//! prompt shown (local); unchecking a file prepares again and shows the new prompt; Hide prompt
+//! closes it; Send confirms; Escape sends nothing.
 
 #![allow(
     clippy::unwrap_used,
@@ -86,13 +87,19 @@ fn the_dialog_for_flows_shows_its_title_the_files_with_their_ranges_and_the_fact
     assert_eq!(facts[1], "Model: claude-opus-5-5");
     assert_eq!(
         facts[3],
-        "Files sent: 2 (6.2 KiB of numbered lines, never whole files)"
+        "Files sent: 2 (6.2 KiB of numbered lines around what was found)"
     );
     assert_eq!(facts[6], "Cost: $0.052 to $0.270 (estimate)");
     // Send, not Analyse; the never-sent file is listed.
     assert!(w.has("button-consent-send"));
     assert!(!w.has("button-consent-analyse"));
-    assert!(w.has("button-consent-preview-open"));
+    // The exact prompt is shown at once: Hide prompt, not Preview exact prompt.
+    assert!(
+        request.preview.is_some(),
+        "the dialog opens with the prompt"
+    );
+    assert!(w.has("button-consent-preview-close"));
+    assert!(!w.has("button-consent-preview-open"));
     assert!(w.has("button-dialog-cancel"));
     assert_eq!(&*request.excluded[0].path, ".env.example");
     assert!(runs(&w).is_empty(), "nothing is sent before Send");
@@ -107,7 +114,7 @@ fn unchecking_a_file_prepares_again_and_preview_is_local(cx: &mut TestAppContext
     assert_eq!(prepares.last().unwrap().1, [WORKER]);
     assert_eq!(consent_request(&w.st()).unwrap().files.len(), 1);
     assert!(!w.has("check-consent-file-1"));
-    w.click("button-consent-preview-open");
+    // The new plan's prompt is shown in place of the old one.
     assert!(
         w.st()
             .active_architecture()
@@ -119,6 +126,14 @@ fn unchecking_a_file_prepares_again_and_preview_is_local(cx: &mut TestAppContext
     assert!(w.has("button-consent-preview-close"));
     w.click("button-consent-preview-close");
     assert!(w.has("button-consent-preview-open"));
+    w.click("button-consent-preview-open");
+    assert!(w.has("button-consent-preview-close"));
+    let previews = bridge(&w).lock().architecture.flows.previews.clone();
+    assert_eq!(
+        previews.len(),
+        3,
+        "the first plan, the new plan, the button"
+    );
     assert!(runs(&w).is_empty(), "the preview sends nothing");
     assert!(
         bridge(&w).lock().analysis.calls.is_empty(),

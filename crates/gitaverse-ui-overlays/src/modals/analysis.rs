@@ -8,8 +8,10 @@
 //!   labelled "estimate"; why consent is asked again; the files that go (a virtual list of check
 //!   boxes) and those that do not, with the reason and, for a content rule, the rule and line
 //!   (never the text); final exclusions are disabled with an explanation. "Preview exact prompt"
-//!   shows the prepared prompt read-only (local). Nothing is sent until Analyse (Send for flows,
-//!   whose files each list the line ranges that go).
+//!   shows the prepared prompt read-only (local); the flows dialog opens with it shown. Its
+//!   lines wrap at the preview's width (continuation rows indented, nothing added), so every
+//!   character is reached by scrolling down only. Nothing is sent until Analyse (Send for flows,
+//!   whose files each list the line ranges that go, and say when a short file goes whole).
 //! - **"Claude analysis settings"**: the backend (Claude Code, the default, or an API key); for
 //!   Claude Code, the CLI's status (found, version, logged in), checked when the dialog opens
 //!   and on "Check"; for the API key only, where the key comes from (never the key) and a masked
@@ -33,7 +35,7 @@ use gitaverse_ui_theme::{IconName, fonts, theme};
 use gpui::{
     AnyElement, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
     ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled, Window,
-    div, prelude::FluentBuilder as _, px, size,
+    div, font as gfont, prelude::FluentBuilder as _, px, size,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_virtual_list;
@@ -58,6 +60,112 @@ const FILES_HEIGHT: Pixels = px(180.0);
 const PREVIEW_ROW: Pixels = px(18.0);
 /// The height of the prompt preview.
 const PREVIEW_HEIGHT: Pixels = px(220.0);
+/// The indent of a continuation row of the prompt preview, in characters (drawn as padding:
+/// nothing is added to the text).
+const PREVIEW_INDENT: usize = 2;
+/// Room kept on the preview's right for its scrollbar.
+const PREVIEW_SCROLLBAR: Pixels = px(12.0);
+
+/// A row of the prompt preview: a piece of one prompt line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PreviewRow {
+    /// Its text, exactly as in the prompt.
+    pub(super) text: SharedString,
+    /// True for the second and later rows of a line (drawn indented).
+    pub(super) continued: bool,
+}
+
+/// The columns a character takes in the monospace preview: two for the wide East Asian
+/// characters and emoji, four for a tab, else one. Generous on purpose: a row never overflows.
+fn columns(c: char) -> usize {
+    let u = u32::from(c);
+    if c == '\t' {
+        4
+    } else if matches!(
+        u,
+        0x1100..=0x115F
+            | 0x2E80..=0xA4CF
+            | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x1F300..=0x1FAFF
+            | 0x20000..=0x3FFFD
+    ) {
+        2
+    } else {
+        1
+    }
+}
+
+/// `line` split into rows of at most `n` columns (at least one character a row), at
+/// character boundaries: joined back they are `line`, byte for byte. An empty line is one
+/// empty row.
+pub(super) fn wrap_line(line: &str, n: usize) -> Vec<&str> {
+    let n = n.max(1);
+    let mut rows = Vec::new();
+    let mut start = 0;
+    let mut width = 0;
+    for (i, c) in line.char_indices() {
+        let w = columns(c);
+        if i > start && width + w > n {
+            rows.push(&line[start..i]);
+            start = i;
+            width = 0;
+        }
+        width += w;
+    }
+    rows.push(&line[start..]);
+    rows
+}
+
+/// The rows of the prompt `text` at `n` columns: each line's rows, the later ones marked
+/// continued.
+pub(super) fn preview_rows(text: &str, n: usize) -> Vec<PreviewRow> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        for (i, row) in wrap_line(line, n).into_iter().enumerate() {
+            out.push(PreviewRow {
+                text: SharedString::from(row.to_owned()),
+                continued: i > 0,
+            });
+        }
+    }
+    out
+}
+
+/// The advance of one character of [`fonts::MONO`] at [`font::LABEL`], the preview's font.
+/// Where the text system cannot measure (the headless test platform), 0.6 of the size.
+fn preview_advance(window: &Window) -> Pixels {
+    let ts = window.text_system();
+    let id = ts.resolve_font(&gfont(fonts::MONO));
+    ts.ch_advance(id, font::LABEL)
+        .ok()
+        .filter(|a| *a > px(0.0))
+        .unwrap_or(font::LABEL * 0.6)
+}
+
+/// How many columns of the code font fit on a preview row of the dialog in `window`: the
+/// preview's inner width (the dialog's, less its padding, the preview's padding and border and
+/// the scrollbar) over [`preview_advance`], less the continuation indent.
+fn preview_columns(window: &Window) -> usize {
+    let advance = preview_advance(window);
+    let dialog = WIDTH.min(window.viewport_size().width);
+    let inner = dialog
+        - gitaverse_ui_theme::metrics::overlay::MODAL_PADDING * 2.0
+        - space::PX8 * 2.0
+        - px(2.0)
+        - PREVIEW_SCROLLBAR;
+    let fit = (inner / advance).floor();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a small, non-negative count of columns"
+    )]
+    let fit = fit.max(0.0) as usize;
+    fit.saturating_sub(PREVIEW_INDENT).max(8)
+}
 
 /// The analysis dialogs' own fields while one is open.
 #[derive(Default)]
@@ -66,8 +174,8 @@ pub(super) struct AnalysisForm {
     pub(super) key: Option<Entity<InputState>>,
     pub(super) model: Option<Entity<InputState>>,
     pub(super) threshold: Option<Entity<InputState>>,
-    /// The preview's lines, split once per preview.
-    preview: Option<(Arc<str>, Rc<Vec<SharedString>>)>,
+    /// The preview's rows, split once per preview text and width (in columns).
+    preview: Option<(Arc<str>, usize, Rc<Vec<PreviewRow>>)>,
 }
 
 /// The visible label above a field (the field carries the same accessible name, so the label
@@ -201,19 +309,17 @@ impl Modals {
         self.forms.analysis.key.clone()
     }
 
-    fn preview_lines(&mut self, text: &Arc<str>) -> Rc<Vec<SharedString>> {
-        if let Some((t, lines)) = &self.forms.analysis.preview
+    /// The preview's rows at `n` columns, computed once per text and width.
+    fn preview_lines(&mut self, text: &Arc<str>, n: usize) -> Rc<Vec<PreviewRow>> {
+        if let Some((t, width, rows)) = &self.forms.analysis.preview
             && Arc::ptr_eq(t, text)
+            && *width == n
         {
-            return Rc::clone(lines);
+            return Rc::clone(rows);
         }
-        let lines: Rc<Vec<SharedString>> = Rc::new(
-            text.lines()
-                .map(|l| SharedString::from(l.to_owned()))
-                .collect(),
-        );
-        self.forms.analysis.preview = Some((Arc::clone(text), Rc::clone(&lines)));
-        lines
+        let rows = Rc::new(preview_rows(text, n));
+        self.forms.analysis.preview = Some((Arc::clone(text), n, Rc::clone(&rows)));
+        rows
     }
 
     fn render_files(
@@ -255,22 +361,26 @@ impl Modals {
     fn render_preview(
         &mut self,
         range: std::ops::Range<usize>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Vec<AnyElement> {
         let t = *theme(cx);
-        let Some((_, lines)) = &self.forms.analysis.preview else {
+        let Some((_, _, rows)) = &self.forms.analysis.preview else {
             return Vec::new();
         };
-        let lines = Rc::clone(lines);
+        let rows = Rc::clone(rows);
+        #[expect(clippy::cast_precision_loss, reason = "a two-character indent")]
+        let indent = preview_advance(window) * PREVIEW_INDENT as f32;
         range
             .filter_map(|i| {
+                let row = rows.get(i)?;
                 Some(
                     div()
                         .h(PREVIEW_ROW)
                         .whitespace_nowrap()
                         .text_color(t.text)
-                        .child(lines.get(i)?.clone())
+                        .when(row.continued, |d| d.pl(indent))
+                        .child(row.text.clone())
                         .into_any_element(),
                 )
             })
@@ -285,6 +395,7 @@ impl Modals {
         s: &AppState,
         store: &Arc<AppStore>,
         purpose: ConsentPurpose,
+        window: &Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let t = *theme(cx);
@@ -379,9 +490,9 @@ impl Modals {
             }),
         );
         let preview: Option<Div> = request.preview.clone().map(|text| {
-            let lines = self.preview_lines(&text);
-            let count = lines.len();
-            let sizes = Rc::new(vec![size(WIDTH, PREVIEW_ROW); count]);
+            let rows = self.preview_lines(&text, preview_columns(window));
+            let count = text.lines().count();
+            let sizes = Rc::new(vec![size(WIDTH, PREVIEW_ROW); rows.len()]);
             div()
                 .flex()
                 .flex_col()
@@ -690,5 +801,62 @@ impl Modals {
                     }),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_row_is_longer_than_n_and_the_rows_give_the_line_back() {
+        let lines = [
+            "{\"window\":\"W1\",\"path\":\"services/api/src/routes/checkout.ts\",\"start\":1}",
+            "12 const intent = await stripe.paymentIntents.create({ amount, currency: 'eur' });",
+            "short",
+            "exactly10!",
+            "tab\there and wide 漢字漢字 and é accents",
+        ];
+        for n in [1, 3, 10, 17, 80] {
+            for line in lines {
+                let rows = wrap_line(line, n);
+                assert_ne!(rows.len(), 0);
+                assert_eq!(rows.concat(), line, "n {n}");
+                for row in &rows {
+                    let width: usize = row.chars().map(columns).sum();
+                    assert!(
+                        width <= n || row.chars().count() == 1,
+                        "{row:?} is {width} columns at n {n}"
+                    );
+                    assert_ne!(*row, "", "no empty row inside a line");
+                }
+            }
+        }
+        assert_eq!(wrap_line("exactly10!", 10), ["exactly10!"]);
+        assert_eq!(wrap_line("exactly10!", 4), ["exac", "tly1", "0!"]);
+    }
+
+    #[test]
+    fn empty_lines_are_kept_and_the_rows_give_the_prompt_back() {
+        assert_eq!(wrap_line("", 10), [""]);
+        let prompt = "first line\n\nthird line, longer than ten\n";
+        let rows = preview_rows(prompt, 10);
+        let texts: Vec<&str> = rows.iter().map(|r| r.text.as_ref()).collect();
+        assert_eq!(
+            texts,
+            ["first line", "", "third line", ", longer t", "han ten"]
+        );
+        let continued: Vec<bool> = rows.iter().map(|r| r.continued).collect();
+        assert_eq!(continued, [false, false, false, true, true]);
+        // Joined back, a line's rows (and the lines with their ends) are the prompt.
+        let mut back = String::new();
+        for r in &rows {
+            if !r.continued && !back.is_empty() {
+                back.push('\n');
+            }
+            back.push_str(&r.text);
+        }
+        back.push('\n');
+        assert_eq!(back, prompt);
     }
 }
