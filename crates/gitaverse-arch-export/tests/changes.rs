@@ -104,8 +104,7 @@ fn the_table_lists_every_change() {
     // An environment that changed has its row although the diagram does not draw it, and the
     // row names what is deployed instead of giving its ids.
     assert!(changes.contains(
-        "| production (environment) | CHANGED | Deployments: api on fly.io in ams → \
-         api on fly.io in ams, worker on fly.io in ams |"
+        "| production (environment) | CHANGED | Deployments: added worker on fly.io in ams |"
     ));
 }
 

@@ -4,7 +4,8 @@
 use std::fmt::Write as _;
 
 use gitaverse_arch_model::{
-    ArchModel, AttrChange, Change, ElementId, ElementKind, Status, with_names,
+    ArchModel, AttrChange, Change, ElementId, ElementKind, ListChange, Status, list_change,
+    with_names,
 };
 
 use crate::Changes;
@@ -85,9 +86,9 @@ const fn word(status: Status) -> &'static str {
     }
 }
 
-/// What changed in words: where a moved part was, then "Image: postgres:15 → postgres:16" for
-/// each attribute, with the names of `names` in place of element ids; "—" for a new or removed
-/// part.
+/// What changed in words: where a moved part was, then each attribute ([`attr`]: "Image:
+/// postgres:15 → postgres:16", "Config names: added `REDIS_URL`"), with the names of `names` in
+/// place of element ids; "—" for a new or removed part.
 fn what(change: &Change, names: &[(String, String)]) -> String {
     let mut parts = Vec::new();
     if let Some(from) = &change.moved_from {
@@ -103,17 +104,46 @@ fn what(change: &Change, names: &[(String, String)]) -> String {
     }
 }
 
+/// One attribute in words: a list as what it gained and lost ("Config names: added
+/// `REDIS_URL`", "Ports: removed 9229", "Config names: added `REDIS_URL` · removed `PORT`"),
+/// anything else, and a list whose items only changed order, as before → after ("none" for an
+/// empty side).
 fn attr(a: &AttrChange, names: &[(String, String)]) -> String {
+    let label = attr_name(&a.key);
+    if let Some(list) = list_change(a)
+        && let Some(text) = gained_and_lost(&list, names)
+    {
+        return format!("{label}: {text}");
+    }
     let side = |v: Option<&std::sync::Arc<str>>| {
         v.filter(|t| !t.trim().is_empty())
             .map_or_else(|| "none".to_owned(), |t| with_names(t, names))
     };
     format!(
-        "{}: {} → {}",
-        attr_name(&a.key),
+        "{label}: {} → {}",
         side(a.before.as_ref()),
         side(a.after.as_ref())
     )
+}
+
+/// "added a, b · removed c", each item with the names of `names` in place of element ids;
+/// `None` when the list gained and lost nothing (only its order changed).
+fn gained_and_lost(list: &ListChange, names: &[(String, String)]) -> Option<String> {
+    let items = |items: &[String]| {
+        items
+            .iter()
+            .map(|item| with_names(item, names))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut parts = Vec::new();
+    if !list.added.is_empty() {
+        parts.push(format!("added {}", items(&list.added)));
+    }
+    if !list.removed.is_empty() {
+        parts.push(format!("removed {}", items(&list.removed)));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Every element id of `model` with its name ([`name_of`]), the longest ids first (then in id
