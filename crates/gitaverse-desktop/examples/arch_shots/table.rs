@@ -18,11 +18,13 @@ pub(crate) enum Group {
     Large,
     /// Gitaverse's own model (`--model`).
     Model,
+    /// The owner's decisions of 2026-12-17 on how the view looks and reads (D3 to D8).
+    Decisions,
 }
 
 impl Group {
     /// Every group, in the order of `index.html`.
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Wave3,
         Self::Since,
         Self::Moments,
@@ -30,6 +32,7 @@ impl Group {
         Self::Invented,
         Self::Large,
         Self::Model,
+        Self::Decisions,
     ];
 
     /// The section's heading.
@@ -42,6 +45,7 @@ impl Group {
             Self::Invented => "The folder home and the Export dialog (invented for the picture)",
             Self::Large => "At 1728 x 1117, beside the mock",
             Self::Model => "Gitaverse's own model",
+            Self::Decisions => "The owner's decisions of 2026-12-17 (D3 to D8)",
         }
     }
 
@@ -79,6 +83,16 @@ impl Group {
                  by a fake bridge as the discovery of a repository named gitaverse. Since at \
                  Nothing."
             }
+            Self::Decisions => {
+                "Each decision of 2026-12-17 as the app now shows it, reached through the store's \
+                 actions: the outline closed as Architecture opens and one key away (D3), the \
+                 Since button's tooltip (D6), the names at the smallest zoom (D7 C), the commit \
+                 that removed a part and the button back to the changes (D8 1 and 2), the \
+                 canvas's hint (D8 3), the pane head's sentence at two window sizes (D8 4), and \
+                 a changed list read as what it gained (D5). The kinds' new icons (D4) are in \
+                 the Containers and Overview pictures of every theme, and the quieter lines and \
+                 readable names far out (D7) in Gitaverse's own Components."
+            }
         }
     }
 }
@@ -114,12 +128,18 @@ pub(crate) enum Scene {
     Model,
     /// Gitaverse's own model at 1728 x 1117.
     ModelLarge,
+    /// The owner's decisions on the demo.
+    Decisions,
+    /// The owner's decisions on the demo at 1728 x 1117.
+    DecisionsLarge,
+    /// The polyglot shop of the detectors' fixtures, v3 against v1, on a fake bridge.
+    DecisionsPolyglot,
 }
 
 impl Scene {
     /// A window of a fixed size, whatever `--size` says: 1728 x 1117.
     pub(crate) fn fixed_size(self) -> Option<(f32, f32)> {
-        matches!(self, Self::Large | Self::ModelLarge).then_some(LARGE)
+        matches!(self, Self::Large | Self::ModelLarge | Self::DecisionsLarge).then_some(LARGE)
     }
 }
 
@@ -850,6 +870,81 @@ pub(crate) const STATES: &[State] = &[
             "Gitaverse's Components at 1728 x 1117",
         ),
         "mock-gitaverse-nothing.png",
+    ),
+    // h. The owner's decisions of 2026-12-17.
+    mock(
+        s(
+            "decisions-d3-outline-closed-dark",
+            G::Decisions,
+            S::Decisions,
+            "D3: the demo's Containers as Architecture opens: the outline closed, the canvas at \
+             its own fit",
+        ),
+        "mock-dark.png",
+    ),
+    s(
+        "decisions-d8-live-1440-dark",
+        G::Decisions,
+        S::Decisions,
+        "D8 4: the pane head at 1440 x 900, the outline open: the sentence beside the tabs does \
+         not fit whole, so only screen readers have it",
+    ),
+    s(
+        "decisions-d3-outline-open-dark",
+        G::Decisions,
+        S::Decisions,
+        "D3: the outline opened by Ctrl+J's action",
+    ),
+    s(
+        "decisions-d6-since-tooltip-dark",
+        G::Decisions,
+        S::Decisions,
+        "D6: the pointer on the Since button past the tooltip's delay: the changes in all \
+         diagrams, and how many this one shows",
+    ),
+    s(
+        "decisions-d8-hint-dark",
+        G::Decisions,
+        S::Decisions,
+        "D8 3: the canvas's hint at its bottom left, clear of the corner controls",
+    ),
+    s(
+        "decisions-d8-hint-pressed-dark",
+        G::Decisions,
+        S::Decisions,
+        "D8 3: after a press on the canvas the hint is gone",
+    ),
+    s(
+        "decisions-d8-removed-by-mailgun-dark",
+        G::Decisions,
+        S::Decisions,
+        "D8 1 and 2: the removed Mailgun selected: Details names the commit that removed it and \
+         ends with Back to the changes",
+    ),
+    zoomed(
+        s(
+            "decisions-d7-zoom-min-dark",
+            G::Decisions,
+            S::Decisions,
+            "D7 C: Containers at the smallest zoom: every card's name at 9 px, cut inside it",
+        ),
+        25,
+    ),
+    mock(
+        s(
+            "decisions-d8-live-1728-dark",
+            G::Decisions,
+            S::DecisionsLarge,
+            "D8 4: the pane head at 1728 x 1117: the sentence drawn whole",
+        ),
+        "mock-dark.png",
+    ),
+    s(
+        "decisions-d5-config-added-dark",
+        G::Decisions,
+        S::DecisionsPolyglot,
+        "D5: the polyglot shop v3 against v1 (a fake bridge): the api selected, its Changes say \
+         Config: added REDIS_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET",
     ),
 ];
 

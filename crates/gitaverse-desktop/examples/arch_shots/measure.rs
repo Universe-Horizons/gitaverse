@@ -196,6 +196,12 @@ impl Driver for Measure {
         self.vcx.update(|_, cx| view.update(cx, f));
     }
 
+    fn bounds_of(&mut self, _state: &'static str, selector: &str) -> Option<Bounds<Pixels>> {
+        // The scene asks right after it took the state: this window is in it.
+        self.frame();
+        self.vcx.debug_bounds(leak(selector))
+    }
+
     fn shot(&mut self, name: &str) {
         let run = Rc::clone(&self.run);
         let Mode::Measure(target) = &run.mode else {

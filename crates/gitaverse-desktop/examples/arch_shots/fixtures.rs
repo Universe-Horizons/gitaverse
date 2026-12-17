@@ -280,3 +280,126 @@ pub(crate) fn excerpt_of(root: &Path, path: &str, (start, lines): (u32, u32)) ->
         masked: false,
     }
 }
+
+/// The fake bridge's path of the polyglot shop.
+pub(crate) const POLYGLOT_ROOT: &str = "/home/ana/code/polyglot-shop";
+
+/// The golden model of the polyglot shop's `version` (`v1`, `v3`), as the detectors' own tests
+/// pin it.
+fn polyglot_model(version: &str) -> gitaverse_ui_model::architecture::ArchModel {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../gitaverse-arch-detect/tests/golden/models/polyglot-{version}.expected.json"
+    ));
+    let model =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let text = format!(
+        "{{\"schema\":\"gitaverse.architecture\",\"version\":1,\"model\":{model},\
+         \"overrides\":{{}},\"export\":{{\"sections\":{{\"context\":true,\"containers\":true,\
+         \"components\":true,\"data\":true,\"flows\":true,\"pipelines\":true,\"evidence\":true}}}}}}"
+    );
+    ArchDocument::from_json(&text)
+        .unwrap_or_else(|e| panic!("{}: {e:?}", path.display()))
+        .model
+}
+
+/// A fake bridge serving the polyglot shop of the detectors' fixtures as a repository: v3's
+/// model as its discovery and as HEAD's, v1's as the commit of 30 days ago (scripted as the
+/// store's tests of wave 4 script `architecture_at` and `architecture_baselines`), and the
+/// commit that removed the mailer.
+pub(crate) fn polyglot_bridge() -> Arc<FakeBridge> {
+    use gitaverse_ui_model::architecture::{
+        ArchBaseline, ArchBaselines, ArchCommit, ArchRemovals, ArchRemovedBy, DAY_MS,
+    };
+    const HEAD: &str = "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c";
+    const V2: &str = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
+    const V1: &str = "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a";
+    let now = gitaverse_ui_model::demo::DEMO_NOW;
+    let v1 = Arc::new(polyglot_model("v1"));
+    let v3 = Arc::new(polyglot_model("v3"));
+    let commit = |oid: &str, days: i64, summary: &str| ArchCommit {
+        oid: oid.to_owned(),
+        time_ms: now - days * DAY_MS,
+        summary: summary.to_owned(),
+    };
+    let bridge = FakeBridge::new();
+    {
+        let mut b = bridge.lock();
+        b.launch = vec![POLYGLOT_ROOT.to_owned()];
+        "polyglot-shop".clone_into(&mut b.snap.name);
+        POLYGLOT_ROOT.clone_into(&mut b.snap.path);
+        let a = &mut b.architecture;
+        a.discoveries.insert(
+            POLYGLOT_ROOT.to_owned(),
+            Ok(ArchDiscovery {
+                model: Arc::clone(&v3),
+                saved: SavedFile::Missing,
+                saved_document: None,
+            }),
+        );
+        a.baselines.insert(
+            POLYGLOT_ROOT.to_owned(),
+            Ok(ArchBaselines {
+                head: Some(commit(HEAD, 1, "Shop v3")),
+                days_ago: [(30, commit(V1, 31, "Shop v1"))].into_iter().collect(),
+                ..ArchBaselines::default()
+            }),
+        );
+        a.at.insert(
+            (POLYGLOT_ROOT.to_owned(), "HEAD".to_owned()),
+            Ok(ArchBaseline {
+                model: Arc::clone(&v3),
+                oid: HEAD.to_owned(),
+                time_ms: now - DAY_MS,
+            }),
+        );
+        a.at.insert(
+            (POLYGLOT_ROOT.to_owned(), V1.to_owned()),
+            Ok(ArchBaseline {
+                model: Arc::clone(&v1),
+                oid: V1.to_owned(),
+                time_ms: now - 31 * DAY_MS,
+            }),
+        );
+        // The api's first evidence row opens on its cited lines in v3's files.
+        let api = v3.containers.iter().find(|c| &*c.name == "api");
+        if let Some(first) = api.and_then(|c| {
+            gitaverse_ui_model::architecture::evidence_of(&v3, &c.id)
+                .into_iter()
+                .next()
+        }) {
+            let v3_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../gitaverse-arch-detect/tests/fixtures/polyglot/v3");
+            a.excerpt_result = Ok(excerpt_of(
+                &v3_dir,
+                &first.path,
+                first.lines.map_or((1, 1), |l| (l.start, l.lines)),
+            ));
+        }
+        let mailer = v1
+            .containers
+            .iter()
+            .find(|c| &*c.name == "mailer")
+            .map(|c| c.id.clone());
+        a.removals.insert(
+            (POLYGLOT_ROOT.to_owned(), V1.to_owned()),
+            Ok(ArchRemovals {
+                base: V1.to_owned(),
+                parts: mailer
+                    .into_iter()
+                    .map(|id| {
+                        (
+                            id,
+                            ArchRemovedBy {
+                                by_oid: HEAD.to_owned(),
+                                by_summary: "Shop v3".to_owned(),
+                                last_oid: V2.to_owned(),
+                                exact: true,
+                            },
+                        )
+                    })
+                    .collect(),
+            }),
+        );
+    }
+    bridge
+}

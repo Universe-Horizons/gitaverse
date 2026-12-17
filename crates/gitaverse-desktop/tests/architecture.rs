@@ -82,10 +82,21 @@ fn the_repository_keys_do_nothing_while_architecture_is_shown(cx: &mut TestAppCo
     assert_eq!(w.st().summary, "Rank palette results");
     assert_eq!(w.toasts(), toasts);
 
-    // Ctrl+Alt+F neither opens a hidden outline nor moves the focus.
+    // Ctrl+J flips Architecture's own outline (closed as it opens) and leaves the repository's
+    // left panel as it was (the owner's decision D3 of 2026-12-17).
+    let left = w.st().left_open;
+    let outline = |w: &Win<'_>| w.st().active_architecture().is_some_and(|v| v.outline_open);
+    assert!(!outline(&w));
     w.keys("ctrl-j");
-    assert!(!w.st().left_open, "Ctrl+J hides the outline");
+    assert!(outline(&w), "Ctrl+J opens the outline");
+    assert_eq!(w.st().left_open, left);
     assert!(arch_focused(&mut w));
+    // Ctrl+Alt+F neither opens a hidden left panel nor moves the focus.
+    w.store.update(|s| {
+        s.left_open = false;
+        true
+    });
+    w.settle();
     w.keys("secondary-alt-f");
     assert!(!w.st().left_open);
     assert!(arch_focused(&mut w));

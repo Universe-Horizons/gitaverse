@@ -20,8 +20,9 @@ use gitaverse_ui_model::test_support::FakeBridge;
 use gitaverse_ui_model::{AppState, AppStore, GitBridge, StoreDeps, ThemeKind};
 use gitaverse_ui_theme::{Assets, StoreHandle};
 use gpui::{
-    AnyWindowHandle, AppContext as _, Context, Entity, HeadlessAppContext, Modifiers,
-    MouseMoveEvent, PlatformInput, point, px, size,
+    AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Modifiers,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, point, px,
+    size,
 };
 use image::RgbaImage;
 
@@ -62,6 +63,10 @@ pub(crate) trait Driver: Sized {
     fn with_view(&mut self, f: impl FnOnce(&mut DesktopWindow, &mut Context<'_, DesktopWindow>));
     /// The state `name` is reached: its picture, or its measures.
     fn shot(&mut self, name: &str);
+    /// The window bounds of the element `selector` in the state `state`, which the scene has
+    /// just taken (`None`: not drawn): read in a measuring pass of the scene up to that state
+    /// when drawing pictures, and in its own window when measuring.
+    fn bounds_of(&mut self, state: &'static str, selector: &str) -> Option<Bounds<Pixels>>;
 
     /// The store's state.
     fn st(&self) -> Arc<AppState> {
@@ -74,13 +79,55 @@ pub(crate) trait Driver: Sized {
         self.step(u64::from(longest) + 60);
     }
 
-    /// Shows Architecture with the legend open, and lets it settle.
+    /// Shows Architecture with the legend and the outline open, as the states of the earlier
+    /// waves were taken (Architecture opens with its outline closed since the owner's decision
+    /// D3 of 2026-12-17; the group of the decisions shows it as it opens), and lets it settle.
     fn show_architecture(&mut self) {
+        self.show_architecture_as_it_opens();
+        self.outline(true);
+    }
+
+    /// Shows Architecture as it opens, the outline closed, with the legend open, and lets it
+    /// settle.
+    fn show_architecture_as_it_opens(&mut self) {
         self.store().show_architecture();
         self.settle();
         self.rest();
         assert!(self.st().architecture_shown(), "Architecture is shown");
         self.open_legend();
+    }
+
+    /// Opens or closes the view's outline (Ctrl+J's action) and lets it settle: Architecture
+    /// opens with it closed (the owner's decision D3 of 2026-12-17).
+    fn outline(&mut self, open: bool) {
+        let shown = self
+            .st()
+            .active_architecture()
+            .is_some_and(|v| v.outline_open);
+        if shown != open {
+            self.store().toggle_arch_outline();
+        }
+        self.settle();
+        self.rest();
+    }
+
+    /// Hands a left press and its release at `x`, `y` (window points) to the window object.
+    fn press(&mut self, x: f32, y: f32) {
+        let position = point(px(x), px(y));
+        self.dispatch(PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        }));
+        self.dispatch(PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+        }));
+        self.rest();
     }
 
     /// Opens the legend when it is closed.
@@ -273,6 +320,10 @@ impl Driver for Shots {
         self.cx.update(|cx| view.update(cx, f));
     }
 
+    fn bounds_of(&mut self, state: &'static str, selector: &str) -> Option<Bounds<Pixels>> {
+        self.measured(state, selector)
+    }
+
     fn shot(&mut self, name: &str) {
         let state = Run::state(name);
         let run = Rc::clone(&self.run);
@@ -300,6 +351,16 @@ impl Driver for Shots {
             flat: is_flat(&image),
             toasts: self.st().toasts.len(),
         });
+    }
+}
+
+impl Shots {
+    /// See [`Driver::bounds_of`]: a measuring pass of the scene up to `state`.
+    fn measured(&self, state: &'static str, selector: &str) -> Option<Bounds<Pixels>> {
+        let selector = selector.to_owned();
+        crate::measure::measure(&self.run.cfg, state, move |_| vec![selector.clone()])
+            .first()
+            .and_then(|(_, b)| *b)
     }
 }
 

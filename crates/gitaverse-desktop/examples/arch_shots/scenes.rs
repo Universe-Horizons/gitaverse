@@ -39,6 +39,9 @@ pub(crate) fn run<D: Driver>(run: &Rc<Run>, scene: Scene) {
         Scene::Large => large::<D>(run),
         Scene::Model => model::<D>(run, false),
         Scene::ModelLarge => model::<D>(run, true),
+        Scene::Decisions => decisions::<D>(run),
+        Scene::DecisionsLarge => decisions_large::<D>(run),
+        Scene::DecisionsPolyglot => decisions_polyglot::<D>(run),
     }
 }
 
@@ -336,6 +339,9 @@ fn transition<D: Driver>(run: &Rc<Run>) {
 fn open<D: Driver>(run: &Rc<Run>) {
     let mut d = window::<D>(run, Scene::Open);
     d.store().show_architecture();
+    // The outline open in the same moment, as these moments were taken before the owner's
+    // decision D3 (Architecture now opens with it closed).
+    d.store().toggle_arch_outline();
     if !d.st().active_architecture().is_some_and(|v| v.legend_open) {
         d.store().toggle_arch_legend();
     }
@@ -554,4 +560,101 @@ fn wanted(run: &Run, name: &str) -> bool {
 /// Says on the terminal that the state `name` was skipped: what the model cannot draw.
 fn skipped(name: &str, why: &str) {
     println!("skipped {name}: {why} in this model");
+}
+
+// ------------------------------------------------------------------ the owner's decisions
+
+/// The middle of `b`, in window points.
+fn centre(b: gpui::Bounds<gpui::Pixels>) -> (f32, f32) {
+    (
+        f32::from(b.origin.x + b.size.width / 2.0),
+        f32::from(b.origin.y + b.size.height / 2.0),
+    )
+}
+
+/// The demo's Architecture as it opens: the outline closed, the legend open.
+fn demo_as_it_opens<D: Driver>(run: &Rc<Run>, scene: Scene) -> D {
+    let mut d = window::<D>(run, scene);
+    d.show_architecture_as_it_opens();
+    d
+}
+
+/// The owner's decisions of 2026-12-17 on the demo, each reached through the store's actions.
+fn decisions<D: Driver>(run: &Rc<Run>) {
+    let mut d = demo_as_it_opens::<D>(run, Scene::Decisions);
+    // D3: Containers as Architecture opens, the outline closed, at the view's own fit.
+    d.diagram(Diagram::Containers);
+    assert!(
+        d.st()
+            .active_architecture()
+            .is_some_and(|v| !v.outline_open && !v.hint_dismissed),
+        "Architecture opens with the outline closed and the hint shown"
+    );
+    let fit = d.st().active_architecture().map_or(0.0, |v| v.zoom);
+    println!("decisions: Containers opens at {:.0} %", fit * 100.0);
+    d.shot("decisions-d3-outline-closed-dark");
+    // Where the Since button is, the outline closed (read right after the state it names).
+    let since = d.bounds_of("decisions-d3-outline-closed-dark", "button-arch-since");
+    // D8 4: the pane head with the outline open: the sentence does not fit whole.
+    d.outline(true);
+    d.shot("decisions-d8-live-1440-dark");
+    // D3: the outline opened by Ctrl+J's action.
+    d.shot("decisions-d3-outline-open-dark");
+    d.outline(false);
+    // D6: the pointer on the Since button, past the tooltip's delay; then off it.
+    if let Some(button) = since {
+        let (x, y) = centre(button);
+        d.move_to(x, y);
+        let delay = u64::try_from(TOOLTIP_DELAY.as_millis()).unwrap_or(u64::MAX);
+        d.step(delay + 100);
+        d.rest();
+    }
+    d.shot("decisions-d6-since-tooltip-dark");
+    d.move_to(4.0, 4.0);
+    d.rest();
+    // D8 3: the canvas's hint, then a press on the canvas.
+    d.shot("decisions-d8-hint-dark");
+    let canvas = d.bounds_of("decisions-d8-hint-dark", "arch-canvas");
+    if let Some(c) = canvas {
+        // Near the top left corner, where the fitted picture leaves the canvas empty.
+        d.press(f32::from(c.origin.x) + 3.0, f32::from(c.origin.y) + 3.0);
+    }
+    d.shot("decisions-d8-hint-pressed-dark");
+    // D8 1 and 2: the removed Mailgun selected, at the fitted zoom.
+    d.select(Some("Mailgun"));
+    d.shot("decisions-d8-removed-by-mailgun-dark");
+    d.select(None);
+    // D7 C: the smallest zoom (last: the view is the user's from then on).
+    d.store().set_arch_zoom(gitaverse_ui_model::ARCH_ZOOM_MIN);
+    d.rest();
+    d.shot("decisions-d7-zoom-min-dark");
+}
+
+/// The pane head at 1728 x 1117, the outline closed: the sentence drawn whole (D8 4).
+fn decisions_large<D: Driver>(run: &Rc<Run>) {
+    let mut d = demo_as_it_opens::<D>(run, Scene::DecisionsLarge);
+    d.diagram(Diagram::Containers);
+    d.shot("decisions-d8-live-1728-dark");
+}
+
+/// The polyglot shop v3 against v1 (D5): a fake bridge serves v3's model as the discovery and
+/// as HEAD's, and v1's as the commit of 30 days ago.
+fn decisions_polyglot<D: Driver>(run: &Rc<Run>) {
+    let bridge = fixtures::polyglot_bridge();
+    let mut d = D::open(
+        run,
+        Open {
+            size: run.cfg.window(Scene::DecisionsPolyglot),
+            bridge: Some(bridge),
+        },
+    );
+    d.show_architecture_as_it_opens();
+    d.diagram(Diagram::Containers);
+    assert_eq!(
+        d.st().active_architecture().map(|v| v.since.clone()),
+        Some(Since::DaysAgo(30)),
+        "the baseline of 30 days ago is v1"
+    );
+    d.select(Some("api"));
+    d.shot("decisions-d5-config-added-dark");
 }

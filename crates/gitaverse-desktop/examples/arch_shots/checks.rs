@@ -42,7 +42,172 @@ pub(crate) const CHECKS: &[Check] = &[
         "an open evidence row shows its own file",
         evidence_rows_own_file,
     ),
+    (
+        "at the smallest zoom every card names itself at 9 px inside it",
+        names_far_out,
+    ),
+    (
+        "the canvas's hint stands clear of the corner controls until the canvas is used",
+        hint_clear,
+    ),
+    (
+        "the pane head's sentence is drawn only where it fits whole",
+        live_sentence,
+    ),
 ];
+
+/// Whether the run took `name`.
+fn took(captures: &[Capture], name: &str) -> bool {
+    captures.iter().any(|c| c.state.name == name)
+}
+
+/// The bounds `found` gives `selector`.
+fn bounds_in(found: &[(String, Option<Bounds<Pixels>>)], selector: &str) -> Option<Bounds<Pixels>> {
+    found
+        .iter()
+        .find(|(s, _)| s == selector)
+        .and_then(|(_, b)| *b)
+}
+
+/// The owner's decision D7 C: at the smallest zoom every card of the demo's Containers draws its
+/// name at 9 px, its title's box inside the card.
+fn names_far_out(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    const STATE: &str = "decisions-d7-zoom-min-dark";
+    if !took(captures, STATE) {
+        return Ok("not taken in this run".to_owned());
+    }
+    let cards = Cards::of(cfg, STATE, &["", "-title", "-name-font-9.00"]);
+    let mut wrong = Vec::new();
+    for k in &cards.keys {
+        let get = |x: &str| cards.found.get(&format!("arch-card-{k}{x}")).copied();
+        match (get(""), get("-title"), get("-name-font-9.00")) {
+            (Some(card), Some(title), Some(_)) => {
+                let inside = title.origin.x >= card.origin.x - px(0.6)
+                    && title.origin.y >= card.origin.y - px(0.6)
+                    && title.origin.x + title.size.width
+                        <= card.origin.x + card.size.width + px(0.6)
+                    && title.origin.y + title.size.height
+                        <= card.origin.y + card.size.height + px(0.6);
+                if !inside {
+                    wrong.push(format!("{k}'s name {title:?} leaves its card {card:?}"));
+                }
+            }
+            (_, _, None) => wrong.push(format!("{k}'s name is not at 9 px")),
+            _ => wrong.push(format!("{k}'s card or name is not drawn")),
+        }
+    }
+    if wrong.is_empty() && !cards.keys.is_empty() {
+        Ok(format!("{} cards", cards.keys.len()))
+    } else if cards.keys.is_empty() {
+        Err("no card".to_owned())
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// The owner's decision D8 3: the hint at the canvas's bottom left, left of the corner controls,
+/// and gone after a press on the canvas.
+fn hint_clear(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    const SHOWN: &str = "decisions-d8-hint-dark";
+    const PRESSED: &str = "decisions-d8-hint-pressed-dark";
+    if !took(captures, SHOWN) && !took(captures, PRESSED) {
+        return Ok("not taken in this run".to_owned());
+    }
+    let found = measure::measure_all(cfg, &[SHOWN, PRESSED], |_| {
+        vec![
+            "arch-hint".to_owned(),
+            "arch-zoom".to_owned(),
+            "arch-canvas".to_owned(),
+        ]
+    });
+    let at = |state: &str| {
+        found
+            .iter()
+            .find(|(s, _)| *s == state)
+            .map(|(_, f)| f.clone())
+            .unwrap_or_default()
+    };
+    let shown = at(SHOWN);
+    let (Some(hint), Some(zoom), Some(canvas)) = (
+        bounds_in(&shown, "arch-hint"),
+        bounds_in(&shown, "arch-zoom"),
+        bounds_in(&shown, "arch-canvas"),
+    ) else {
+        return Err(format!(
+            "{SHOWN}: the hint, the corner controls or the canvas is not drawn"
+        ));
+    };
+    let mut wrong = Vec::new();
+    if hint.origin.x + hint.size.width >= zoom.origin.x {
+        wrong.push(format!(
+            "the hint {hint:?} runs into the corner controls {zoom:?}"
+        ));
+    }
+    let left = f32::from(hint.origin.x - canvas.origin.x);
+    let bottom = f32::from(canvas.origin.y + canvas.size.height - hint.origin.y - hint.size.height);
+    if (left - 10.0).abs() > 0.6 || (bottom - 10.0).abs() > 0.6 {
+        wrong.push(format!(
+            "the hint stands {left:.1} from the canvas's left and {bottom:.1} from its bottom"
+        ));
+    }
+    if bounds_in(&at(PRESSED), "arch-hint").is_some() {
+        wrong.push(format!("{PRESSED} still shows the hint"));
+    }
+    if wrong.is_empty() {
+        Ok(format!(
+            "{:.0} points wide, {:.0} clear of the controls",
+            f32::from(hint.size.width),
+            f32::from(zoom.origin.x - hint.origin.x - hint.size.width)
+        ))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// The owner's decision D8 4: the live region is in the pane head in both windows, its sentence
+/// hidden at 1440 x 900 with the outline open, and drawn whole at 1728 x 1117.
+fn live_sentence(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    let mut seen = Vec::new();
+    let mut wrong = Vec::new();
+    for (state, want) in [
+        ("decisions-d8-live-1440-dark", "arch-live-hidden"),
+        ("decisions-d8-live-1728-dark", "arch-live-drawn"),
+    ] {
+        if !took(captures, state) {
+            continue;
+        }
+        let found = measure::measure(cfg, state, |s| {
+            let text = s
+                .active_architecture()
+                .map(|v| v.announce.clone())
+                .unwrap_or_default();
+            vec![
+                format!("arch-live:{text}"),
+                "arch-live-drawn".to_owned(),
+                "arch-live-hidden".to_owned(),
+            ]
+        });
+        let node = found
+            .first()
+            .is_some_and(|(sel, b)| b.is_some() && sel.len() > "arch-live:".len());
+        if !node {
+            wrong.push(format!(
+                "{state}: no live region with its sentence as its name"
+            ));
+        }
+        if bounds_in(&found, want).is_none() {
+            wrong.push(format!("{state}: not {want}"));
+        }
+        seen.push(format!("{state} {want}"));
+    }
+    if !wrong.is_empty() {
+        Err(wrong.join("; "))
+    } else if seen.is_empty() {
+        Ok("not taken in this run".to_owned())
+    } else {
+        Ok(seen.join(", "))
+    }
+}
 
 /// Every capture is the window's size times its scale factor, and not one flat colour; the file
 /// on disk says the same size.

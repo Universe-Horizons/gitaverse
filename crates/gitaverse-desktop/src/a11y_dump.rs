@@ -475,6 +475,15 @@ fn show_dump_architecture(store: &AppStore) {
         true
     });
     store.show_architecture();
+    // Architecture opens with its outline closed (the owner's decision D3 of 2026-12-17): the
+    // dump opens it, so that the outline's tree and rows are checked.
+    let outline_open = store
+        .state()
+        .active_architecture()
+        .is_some_and(|v| v.outline_open);
+    if !outline_open {
+        store.toggle_arch_outline();
+    }
     store.set_arch_diagram(Diagram::Overview);
 }
 
@@ -1102,12 +1111,18 @@ mod tests {
                     assert!(s.modal.is_none() && !s.palette);
                     let v = s.active_architecture().unwrap();
                     assert!(v.shown && v.model.is_some());
+                    assert!(v.outline_open, "the rules on the outline's tree hold");
                     assert_eq!(v.diagram, Diagram::Overview);
                     assert!(matches!(s.analysis.status, AnalysisStatus::Idle));
                 }
                 "architecture-containers" => {
                     let v = s.active_architecture().unwrap();
-                    assert!(v.shown && v.legend_open);
+                    assert!(v.shown && v.legend_open && v.outline_open);
+                    // The button at the end of the api's Details, with the demo's baseline.
+                    assert_eq!(
+                        gitaverse_ui_model::architecture::details_back_label(v),
+                        "Back to the changes"
+                    );
                     assert_eq!(v.diagram, Diagram::Containers);
                     let model = v.model.as_deref().unwrap();
                     let selected = v.selection.as_ref().unwrap();
@@ -1144,7 +1159,7 @@ mod tests {
                 "architecture-changes" => {
                     assert!(s.modal.is_none() && !s.palette);
                     let v = s.active_architecture().unwrap();
-                    assert!(v.shown && v.legend_open);
+                    assert!(v.shown && v.legend_open && v.outline_open);
                     assert_eq!(v.diagram, Diagram::Containers);
                     assert!(v.selection.is_none());
                     assert_eq!(v.since, Since::DaysAgo(30));
