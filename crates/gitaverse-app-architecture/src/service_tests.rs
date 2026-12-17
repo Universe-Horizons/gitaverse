@@ -733,6 +733,79 @@ fn an_export_with_changes_starts_with_the_section_and_a_second_one_is_unchanged(
     assert_eq!(fs.inner.writes().len(), writes);
 }
 
+/// A flow of the shop from its package (demo) to db, found by Claude (`Origin::Model`) or detected.
+fn flow_of(model: &ArchModel, title: &str, origin: crate::model::Origin) -> crate::model::Flow {
+    use crate::model::{Confidence, ElementId, Flow, FlowKind, FlowStep, StepKind};
+    let id_of = |name: &str| {
+        model
+            .containers
+            .iter()
+            .find(|c| &*c.name == name)
+            .unwrap_or_else(|| panic!("no {name} in {:?}", model.containers))
+            .id
+            .clone()
+    };
+    let (api, db) = (id_of("demo"), id_of("db"));
+    Flow {
+        id: ElementId::flow(&title.to_lowercase().replace(' ', "-")),
+        title: Arc::from(title),
+        kind: FlowKind::Payment,
+        participants: vec![api.clone(), db.clone()],
+        steps: vec![FlowStep {
+            from: api,
+            to: db,
+            message: Arc::from("insert order"),
+            kind: StepKind::Request,
+            evidence: vec![evidence("app.listen")],
+        }],
+        branches: Vec::new(),
+        origin,
+        confidence: Confidence::Heuristic,
+        note: None,
+    }
+}
+
+#[test]
+fn a_flow_found_by_claude_is_never_listed_in_what_changed() {
+    use crate::model::Origin;
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let mut model = d.model.clone();
+    model
+        .flows
+        .push(flow_of(&d.model, "Pay an order", Origin::Model));
+    crate::model::canonicalize(&mut model);
+    crate::model::validate(&model).unwrap();
+
+    let request = with_changes(&d.model, "v1");
+    let plan = smol::block_on(s.export_preview("/repo", &model, &request, &o())).unwrap();
+    let doc = &plan.preview;
+    let section = doc.find("### What changed since v1\n").unwrap();
+    let context = doc.find("### System context").unwrap();
+    let part = doc.get(section..context).unwrap();
+    assert!(part.contains("Nothing changed since v1."), "{part}");
+    assert!(!part.contains("Pay an order"), "{part}");
+
+    // With other changes, the flow from Claude is still not a row, and a detected flow is.
+    model
+        .flows
+        .push(flow_of(&d.model, "Ship it", Origin::Detected));
+    crate::model::canonicalize(&mut model);
+    let request = with_changes(&before(&d.model), "v1");
+    let plan = smol::block_on(s.export_preview("/repo", &model, &request, &o())).unwrap();
+    let doc = &plan.preview;
+    let section = doc.find("### What changed since v1\n").unwrap();
+    let context = doc.find("### System context").unwrap();
+    let part = doc.get(section..context).unwrap();
+    assert!(part.contains("| Ship it (flow) | NEW |"), "{part}");
+    assert!(
+        part.contains("| Stripe (external system) | NEW |"),
+        "{part}"
+    );
+    assert!(!part.contains("Pay an order"), "{part}");
+}
+
 #[test]
 fn without_changes_the_document_is_the_one_of_wave_3() {
     let fs = shop();

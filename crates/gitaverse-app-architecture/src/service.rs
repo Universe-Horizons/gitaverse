@@ -25,7 +25,7 @@ use crate::export::{
 };
 use crate::flows::FlowsState;
 use crate::model::{
-    ArchDocument, ArchModel, Cut, ExportPrefs, SourceFile, TreeEntry, diff, with_removed,
+    ArchDocument, ArchModel, Cut, ExportPrefs, SourceFile, TreeEntry, with_removed,
 };
 use crate::paths::{Root, check_relative, check_root, ensure_inside, invalid, is_binary};
 use crate::records::{Discovered, Excerpt, ExportPlan, ExportRequest, Phase, Progress, SavedFile};
@@ -454,7 +454,8 @@ impl ArchitectureService {
     /// `recommended` is the target the README's size (or the saved document's preferences, when
     /// the saved file is readable) recommends; `request.choice` `None` takes it. With
     /// `request.changes` the document starts with the section "What changed since …": the
-    /// baseline is compared with `model` (`diff`, and `with_removed` to draw what was removed).
+    /// baseline is compared with `model` (`changes`, where a flow found by Claude is never new,
+    /// changed or removed, and `with_removed` to draw what was removed).
     ///
     /// # Errors
     ///
@@ -506,7 +507,7 @@ impl ArchitectureService {
         existing.insert(README.to_owned(), readme.clone());
         opts.cancel.check()?;
         let compared = request.changes.as_ref().map(|c| {
-            let d = diff(&c.base, model);
+            let d = crate::model::changes(&c.base, model);
             let merged = with_removed(&c.base, model, &d);
             (c.since.as_str(), d, merged)
         });
