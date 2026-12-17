@@ -10,8 +10,9 @@
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
 //! theme, the analysis boards and dialogs, the demo's Architecture (its Overview, its
-//! Containers diagram with a part selected and the legend open, its Export dialog, and its
-//! Containers diagram against the baseline of 30 days ago), and
+//! Containers diagram with a part selected and the legend open, its Export dialog, its
+//! Containers diagram against the baseline of 30 days ago, its Flows tab with the demo's flows
+//! and the dialog that asks before lines of code go to Claude), and
 //! Imagination's gallery, new-drawing dialog,
 //! editor, history, compare, fill, export, navigation tools, pen pressure settings, page
 //! overview and layer groups, then a folder without git in its folder tab (its repositories,
@@ -30,11 +31,13 @@ use gitaverse_ui_imagination::model::{BrushKind, Rgb8};
 use gitaverse_ui_imagination::stack::StackItem;
 use gitaverse_ui_imagination::view::Popover;
 use gitaverse_ui_model::analysis::{
-    AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, Phase,
+    AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, ConsentAsk, ConsentReason,
+    Effort, Enabled, ExcludeReason, ExcludedFile, Phase, PlannedFile,
 };
 use gitaverse_ui_model::architecture::{
-    ArchDrift, ArchExportPlan, ArchExportRequest, ArchRootSummary, ArchSource, ArchSummary,
-    Diagram, ExportChange, ExportChoice, ExportDialog, ExportFile, Since,
+    ArchDrift, ArchExportPlan, ArchExportRequest, ArchFlowsPlan, ArchRootSummary, ArchSource,
+    ArchSummary, Diagram, ExportChange, ExportChoice, ExportDialog, ExportFile, FlowWindow,
+    FlowsStatus, Since,
 };
 use gitaverse_ui_model::demo::plan_for;
 use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, TreeUi};
@@ -66,7 +69,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 51] = [
+pub(crate) const SCREENS: [Screen; 53] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -369,6 +372,18 @@ pub(crate) const SCREENS: [Screen; 51] = [
         name: "architecture-changes",
         show: show_dump_changes,
     },
+    // Flows with Claude (Rust addition, F-200): the demo's Flows tab with its two flows (the
+    // demo "finds" them at once, nothing is sent), the first drawn as a sequence with its steps
+    // as a numbered list; then the dialog that asks before numbered lines of code go to Claude,
+    // in its review state, set directly as the `analysis-consent` screen's is.
+    Screen {
+        name: "architecture-flows",
+        show: show_dump_flows,
+    },
+    Screen {
+        name: "architecture-flows-consent",
+        show: show_dump_flows_consent,
+    },
     // A commit's changed drawing in the diff pane, as pictures (Rust addition): the demo's
     // newest version of "Lanes and stars" against the one before.
     Screen {
@@ -569,6 +584,83 @@ fn show_dump_changes(store: &AppStore) {
     if !legend_open {
         store.toggle_arch_legend();
     }
+}
+
+/// The demo's Flows tab with its flows: the Containers screen's baseline is dropped, and the
+/// button "Find flows with Claude" shows the demo's two hand-written flows at once.
+fn show_dump_flows(store: &AppStore) {
+    store.close_all_overlays();
+    store.set_arch_since(Since::Nothing);
+    store.select_arch_element(None);
+    store.set_arch_diagram(Diagram::Flows);
+    store.find_flows();
+}
+
+/// What the flows consent dialog lists on the dump (fictional): two source files with the lines
+/// of their windows, and the `.env.example` file, which is never sent.
+fn dump_flows_plan() -> ArchFlowsPlan {
+    let window = |id: &str, path: &str, start: u32, lines: u32| FlowWindow {
+        id: id.into(),
+        path: path.into(),
+        start,
+        lines,
+    };
+    let file = |path: &str, bytes: u64, est_tokens: u64| PlannedFile {
+        path: path.into(),
+        bytes,
+        est_tokens,
+        layer: "Other".into(),
+    };
+    ArchFlowsPlan {
+        plan_id: "d3m0f".into(),
+        included: vec![
+            file("services/api/src/routes/orders.ts", 900, 260),
+            file("services/worker/src/index.ts", 300, 90),
+        ],
+        excluded: vec![ExcludedFile {
+            path: ".env.example".into(),
+            reason: ExcludeReason::SecretPath,
+            rule: Some("secret-path".into()),
+            line: None,
+            overridable: false,
+        }],
+        windows: vec![
+            window("W1", "services/api/src/routes/orders.ts", 5, 4),
+            window("W2", "services/api/src/routes/orders.ts", 10, 8),
+            window("W3", "services/worker/src/index.ts", 5, 1),
+        ],
+        bytes: 6_400,
+        est_input_tokens: 1_900,
+        est_output_tokens: (2_000, 12_000),
+        est_cost_usd: Some((0.052, 0.27)),
+        model: gitaverse_ui_model::analysis::DEFAULT_MODEL.into(),
+        effort: Effort::Medium,
+        max_tokens: 12_000,
+        backend: Backend::ApiKey,
+        budget_usd: None,
+        consent: ConsentAsk {
+            reasons: vec![ConsentReason::First],
+            new_paths: 0,
+        },
+        enabled: Enabled::On,
+    }
+}
+
+/// The dialog "Send these lines to Claude?" over the demo's Flows tab, in its review state: the
+/// view waits in [`FlowsStatus::Review`] with [`dump_flows_plan`], and nothing is sent.
+fn show_dump_flows_consent(store: &AppStore) {
+    store.close_all_overlays();
+    store.update(|s| {
+        let Some(key) = s.architecture_key() else {
+            return false;
+        };
+        let Some(v) = s.architecture.views.get_mut(&key) else {
+            return false;
+        };
+        v.flows.status = FlowsStatus::Review(Arc::new(dump_flows_plan()));
+        s.modal = Some(Modal::FlowsConsent);
+        true
+    });
 }
 
 /// The dump's release notes (fictional).
@@ -1197,6 +1289,68 @@ mod tests {
                     );
                     assert!(entries.iter().any(|e| e.name == "\u{2264} 90 d"));
                     assert!(legend.groups.iter().any(|g| g.title == "Fairly new"));
+                }
+                "architecture-flows" => {
+                    assert!(s.modal.is_none() && !s.palette);
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.outline_open);
+                    assert_eq!(v.diagram, Diagram::Flows);
+                    assert!(matches!(v.flows.status, FlowsStatus::Ready(_)));
+                    assert_eq!(v.since, Since::Nothing);
+                    // The names the accessibility rules expect on this screen: the steps as a
+                    // numbered list under the flow's title, and the participants in words.
+                    let layout = v.flows.layout.as_deref().unwrap();
+                    assert_eq!(layout.title, "Checkout");
+                    // The flow picker shows, as the demo holds more than one flow.
+                    let model = v.model.as_deref().unwrap();
+                    assert!(gitaverse_ui_model::architecture::tab_flows(model).len() >= 2);
+                    // The second message, as the numbered list names it ("2. web to api: ...").
+                    let second = layout
+                        .rows
+                        .iter()
+                        .filter(|r| r.is_message())
+                        .nth(1)
+                        .unwrap();
+                    let (from, to) = second.ends().unwrap();
+                    assert_eq!(
+                        format!(
+                            "2. {} to {}: {}",
+                            layout.participants[from].title,
+                            layout.participants[to].title,
+                            second.text
+                        ),
+                        "2. web to api: POST /checkout"
+                    );
+                    let names: Vec<_> = layout.participants.iter().map(|p| &*p.name).collect();
+                    assert!(names.contains(&"api, service"), "{names:?}");
+                    assert!(
+                        names
+                            .iter()
+                            .any(|n| n.starts_with("Stripe, external system")),
+                        "{names:?}"
+                    );
+                }
+                "architecture-flows-consent" => {
+                    assert_eq!(s.modal, Some(Modal::FlowsConsent));
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.outline_open);
+                    assert_eq!(v.diagram, Diagram::Flows);
+                    let FlowsStatus::Review(plan) = &v.flows.status else {
+                        panic!("the dialog is in its review state");
+                    };
+                    assert_eq!(plan.included.len(), 2);
+                    // The dialog's title, and the sending button, as the rules name them.
+                    let request = gitaverse_ui_model::consent::consent_request(&s).unwrap();
+                    assert_eq!(request.title, "Send these lines to Claude?");
+                    assert_eq!(request.files.len(), 2);
+                    assert!(
+                        request.files[0]
+                            .label()
+                            .starts_with("services/api/src/routes/orders.ts \u{b7} lines 5-"),
+                        "{}",
+                        request.files[0].label()
+                    );
+                    assert!(request.can_send());
                 }
                 "diff-drawing" => {
                     assert!(!s.architecture_shown());
