@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use super::{
     ArchModel, ArchPhase, ArchView, Confidence, ContainerKind, Diagram, ElementId, ElementKind,
-    ExportChange, ExportFile, ExternalCategory, RelationKind, SavedState, Tone,
+    ExportChange, ExportFile, ExternalCategory, Origin, RelationKind, SavedState, Tone,
 };
 
 // ------------------------------------------------------------------ icons
@@ -668,6 +668,27 @@ pub const INVALID_TEXT: &str =
 
 /// The privacy line under the canvas.
 pub const PRIVACY_TEXT: &str = "Read from your files on this computer. Nothing is sent.";
+
+/// The privacy line under flows found by Claude: lines were sent, after the owner confirmed.
+pub const FLOWS_PRIVACY_TEXT: &str = "Read from your files on this computer. The flows marked \"AI, cited\" came from lines you sent to Claude.";
+
+/// The privacy line `view` draws under the canvas: [`FLOWS_PRIVACY_TEXT`] on the Flows tab once
+/// it lists a flow from Claude (the list its flow picker offers, from the shown model),
+/// [`PRIVACY_TEXT`] everywhere else: on every other tab, with only the detected deploy flow,
+/// and before any run.
+pub fn privacy_text(view: &ArchView) -> &'static str {
+    let from_claude = view.diagram == Diagram::Flows
+        && view.model.as_deref().is_some_and(|model| {
+            super::flows::tab_flows(model)
+                .iter()
+                .any(|f| f.origin == Origin::Model)
+        });
+    if from_claude {
+        FLOWS_PRIVACY_TEXT
+    } else {
+        PRIVACY_TEXT
+    }
+}
 
 /// The Motion chip's tooltip.
 pub const MOTION_TOOLTIP: &str = "Dots run along the links in the direction of each call";
