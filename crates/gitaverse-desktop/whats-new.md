@@ -28,7 +28,7 @@ On the Flows tab of Architecture, press **Find flows with Claude** to see how si
 
 ### Improved: Architecture reads more kinds of projects
 <!-- id: architecture-more-ecosystems; icon: account_tree -->
-Architecture now understands Python, Go, Java, Kotlin and .NET projects, Kubernetes, Helm, Terraform, Pulumi and CloudFormation, GitLab pipelines and more database models. Deployment files in examples folders are left out, as example code is.
+Architecture now understands Python, Go, Java, Kotlin and .NET projects, Kubernetes, Helm, Terraform, Pulumi and CloudFormation, GitLab pipelines and more database models. Nothing in examples folders is drawn: not their code, their deployment files or their sample apps.
 
 ### New: Correct what the architecture shows
 <!-- id: architecture-curation; icon: edit -->
