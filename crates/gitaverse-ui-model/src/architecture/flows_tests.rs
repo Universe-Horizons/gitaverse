@@ -369,3 +369,32 @@ fn the_tab_offers_the_runtime_flows_first_then_the_deploy_flow() {
     assert_eq!(found_flows(&v).len(), 2, "the previous result stays shown");
     assert!(v.flows.busy());
 }
+
+// ------------------------------------------------------------------ the footer
+
+#[test]
+fn the_footer_is_true_on_every_tab() {
+    use super::super::{Diagram, FLOWS_PRIVACY_TEXT, PRIVACY_TEXT, privacy_text};
+    assert_eq!(
+        FLOWS_PRIVACY_TEXT,
+        "Read from your files on this computer. The flows marked \"AI, cited\" came from lines you sent to Claude."
+    );
+    // Only the detected deploy flow, before any run: nothing was sent.
+    let mut v = repo_view();
+    assert_eq!(privacy_text(&v), PRIVACY_TEXT);
+    // A flow from Claude on the Flows tab.
+    let (model, _) = shown_model(
+        v.raw.as_deref().expect("a model"),
+        None,
+        &demo_flows().flows,
+        &BTreeMap::new(),
+    );
+    v.model = Some(Arc::new(model));
+    assert_eq!(privacy_text(&v), FLOWS_PRIVACY_TEXT);
+    // Every other tab, while the flows from Claude exist.
+    v.diagram = Diagram::Containers;
+    assert_eq!(privacy_text(&v), PRIVACY_TEXT);
+    // Before a model was read.
+    v.diagram = Diagram::Flows;
+    assert_eq!(privacy_text(&ArchView::default()), PRIVACY_TEXT);
+}
