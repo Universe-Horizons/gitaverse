@@ -12,8 +12,8 @@ mod support;
 use std::sync::Arc;
 
 use gitaverse_arch_model::{
-    ArchModel, AttrChange, ElementId, ElementKind, ListChange, ModelDiff, RelationKind, Status,
-    canonicalize, diff, list_change, same_architecture, validate, with_removed,
+    ArchModel, AttrChange, ElementId, ElementKind, ListChange, ModelDiff, Origin, RelationKind,
+    Status, canonicalize, changes, diff, list_change, same_architecture, validate, with_removed,
 };
 
 use support::{api, container, db, exact, mirrored, redis, relation, s, sendgrid, shop, worker};
@@ -424,4 +424,93 @@ fn list_change_of_a_real_diff_names_the_added_configuration() {
     assert_eq!(of("config").removed, Vec::<String>::new());
     assert_eq!(of("ports").added, vec!["8080".to_owned()]);
     assert_eq!(of("ports").removed, vec!["3000".to_owned()]);
+}
+
+fn without_flow(model: &ArchModel, id: &ElementId) -> ArchModel {
+    let mut out = model.clone();
+    out.flows.retain(|f| &f.id != id);
+    out
+}
+
+#[test]
+fn a_flow_from_claude_only_in_the_model_is_no_change_though_diff_still_sees_it() {
+    let model = shop();
+    let checkout = ElementId::flow("checkout");
+    let flow = model.flows.iter().find(|f| f.id == checkout).unwrap();
+    assert_eq!(flow.origin, Origin::Model);
+    let base = without_flow(&model, &checkout);
+
+    let d = diff(&base, &model);
+    assert_eq!(d.status_of(&checkout), Some(Status::New));
+    assert!(!same_architecture(&base, &model), "Save still sees it");
+
+    let c = changes(&base, &model);
+    assert!(c.is_unchanged(), "{:?}", statuses(&c));
+    assert_eq!(c.status_of(&checkout), Some(Status::Unchanged));
+    assert_eq!(c.changes[&checkout].kind, ElementKind::Flow);
+    assert_eq!(&*c.changes[&checkout].name, "Checkout");
+    assert_eq!(c.counts.unchanged, d.counts.unchanged + 1);
+}
+
+#[test]
+fn a_flow_from_claude_is_never_changed_nor_removed() {
+    let model = shop();
+    let checkout = ElementId::flow("checkout");
+    let mut changed = model.clone();
+    for f in &mut changed.flows {
+        if f.id == checkout {
+            f.steps.truncate(1);
+            f.branches.clear();
+        }
+    }
+    assert_eq!(
+        diff(&model, &changed).status_of(&checkout),
+        Some(Status::Changed)
+    );
+    let c = changes(&model, &changed);
+    assert!(c.is_unchanged(), "{:?}", statuses(&c));
+    assert_eq!(c.status_of(&checkout), Some(Status::Unchanged));
+
+    let gone = without_flow(&model, &checkout);
+    let c = changes(&model, &gone);
+    assert!(c.is_unchanged(), "{:?}", statuses(&c));
+    assert_eq!(c.status_of(&checkout), None);
+    let merged = with_removed(&model, &gone, &c);
+    validate(&merged).unwrap();
+    assert!(
+        !merged.flows.iter().any(|f| f.id == checkout),
+        "never drawn as removed"
+    );
+}
+
+#[test]
+fn a_detected_flow_still_compares_as_in_diff() {
+    let model = shop();
+    let deploy = model
+        .flows
+        .iter()
+        .find(|f| f.origin == Origin::Detected)
+        .unwrap()
+        .id
+        .clone();
+    let base = without_flow(&model, &deploy);
+    let c = changes(&base, &model);
+    assert_eq!(c.status_of(&deploy), Some(Status::New));
+    assert_eq!(c.counts.new, 1);
+    assert_eq!(statuses(&c), statuses(&diff(&base, &model)));
+
+    let c = changes(&model, &base);
+    assert_eq!(c.status_of(&deploy), Some(Status::Removed));
+    let merged = with_removed(&model, &base, &c);
+    assert!(merged.flows.iter().any(|f| f.id == deploy));
+}
+
+#[test]
+fn without_flows_from_claude_changes_is_diff() {
+    let mut model = shop();
+    model.flows.retain(|f| f.origin != Origin::Model);
+    let mut head = model.clone();
+    head.flows.clear();
+    assert_eq!(changes(&model, &head), diff(&model, &head));
+    assert_eq!(changes(&model, &model), diff(&model, &model));
 }

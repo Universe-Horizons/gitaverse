@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use crate::canonical::canonicalize;
 use crate::ids::{ElementId, ElementKind};
 use crate::model::{
-    ArchModel, Component, ConfigKey, Entity, Environment, Flow, FlowStep, Job, Pipeline, Relation,
-    RelationKind,
+    ArchModel, Component, ConfigKey, Entity, Environment, Flow, FlowStep, Job, Origin, Pipeline,
+    Relation, RelationKind,
 };
 
 /// The status of an element in a comparison.
@@ -163,6 +163,46 @@ pub fn diff(base: &ArchModel, head: &ArchModel) -> ModelDiff {
             Status::Unchanged => &mut out.counts.unchanged,
         };
         *n = n.saturating_add(1);
+    }
+    out
+}
+
+/// The changes a view shows and an export lists between the baseline `base` and the shown
+/// `model`: [`diff()`] of the two with the flows found by Claude (`Origin::Model`, the "AI,
+/// cited" flows) taken out of both sides, so such a flow is never new, changed or removed. The
+/// baseline is discovered without Claude, so comparing it with a model that carries those flows
+/// would otherwise list every one of them as new. The model's flows from Claude are listed as
+/// unchanged; one only the baseline has is left out (it is never drawn as removed by
+/// [`with_removed`]). Detected and manual flows compare as in [`diff()`].
+///
+/// [`diff()`] and [`same_architecture`](crate::same_architecture) still see a flow from Claude:
+/// a flow just found differs from the saved file until it is saved.
+pub fn changes(base: &ArchModel, model: &ArchModel) -> ModelDiff {
+    let from_claude = |f: &Flow| f.origin == Origin::Model;
+    if !base.flows.iter().any(from_claude) && !model.flows.iter().any(from_claude) {
+        return diff(base, model);
+    }
+    let without = |m: &ArchModel| {
+        let mut m = m.clone();
+        m.flows.retain(|f| !from_claude(f));
+        m
+    };
+    let mut out = diff(&without(base), &without(model));
+    for f in model.flows.iter().filter(|f| from_claude(f)) {
+        if out.changes.contains_key(&f.id) {
+            continue;
+        }
+        out.changes.insert(
+            f.id.clone(),
+            Change {
+                status: Status::Unchanged,
+                kind: ElementKind::Flow,
+                name: Arc::clone(&f.title),
+                attrs: Vec::new(),
+                moved_from: None,
+            },
+        );
+        out.counts.unchanged = out.counts.unchanged.saturating_add(1);
     }
     out
 }
