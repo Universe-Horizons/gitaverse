@@ -34,6 +34,8 @@ fn the_records_of_the_api_serialise_and_deserialise() {
     crosses_the_api::<RevInfo>();
     crosses_the_api::<Ages>();
     crosses_the_api::<FirstSeen>();
+    crosses_the_api::<Removals>();
+    crosses_the_api::<RemovedBy>();
     crosses_the_api::<RootSummary>();
     crosses_the_api::<SummarySource>();
     crosses_the_api::<Drift>();
@@ -246,6 +248,35 @@ fn ages_name_each_part_by_its_id_with_an_optional_after() {
             },
             "probes": 4,
             "cut": false,
+        }),
+    );
+}
+
+#[test]
+fn removals_name_each_part_by_its_id_with_the_commit_that_removed_it_and_the_last_that_held_it() {
+    let mut parts = std::collections::BTreeMap::new();
+    parts.insert(
+        model::ElementId::container("services/mailer", "mailer"),
+        RemovedBy {
+            by: rev(3),
+            last: rev(2),
+            exact: true,
+        },
+    );
+    let removals = Removals {
+        head: rev(3).oid,
+        base: rev(1).oid,
+        parts,
+    };
+    let r = |n: u8| serde_json::to_value(rev(n)).unwrap();
+    wire(
+        &removals,
+        &json!({
+            "head": format!("{:040}", 3),
+            "base": format!("{:040}", 1),
+            "parts": {
+                "ctr:services/mailer#mailer": { "by": r(3), "last": r(2), "exact": true },
+            },
         }),
     );
 }

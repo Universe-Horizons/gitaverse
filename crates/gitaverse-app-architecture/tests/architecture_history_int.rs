@@ -5,7 +5,8 @@
 //! golden models; the baselines list the tags; an excerpt is read from a file deleted since; an
 //! export of what changed since `v1` marks the parts new, changed and removed; and `ages` reads
 //! three models, then none, then two after one more commit; a model saved from a full read has
-//! no drift on a quick read; after a merge, the day-based baselines stay on the first parents.
+//! no drift on a quick read; after a merge, the day-based baselines stay on the first parents;
+//! the mailer of v1 is found removed by v3, and a cancelled search stops between two models.
 
 #![allow(
     clippy::unwrap_used,
@@ -33,8 +34,8 @@ use gitaverse_change_map::LayerMap;
 use gitaverse_domain::{RepoId, RepositoryInfo};
 use gitaverse_git_fixtures::IsolatedGitEnv;
 use gitaverse_git_fixtures::arch::{ArchHistory, polyglot_history};
-use gitaverse_kernel::CallOptions;
-use gitaverse_ports::{FileSystemPort, GitEngine};
+use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, ErrorCode, Release};
+use gitaverse_ports::{DocumentStorePort, FileSystemPort, GitEngine, VersionedDocument};
 use gitaverse_testing::{FakeClock, InMemoryDocumentStore};
 use serde_json::Value;
 
@@ -105,6 +106,13 @@ struct Rig {
 }
 
 async fn rig() -> (Rig, gitaverse_application_testing::RealGitEngineFactory) {
+    rig_with(Arc::new(InMemoryDocumentStore::new())).await
+}
+
+/// A rig whose service keeps its cache in `documents`.
+async fn rig_with(
+    documents: Arc<dyn DocumentStorePort>,
+) -> (Rig, gitaverse_application_testing::RealGitEngineFactory) {
     let env = IsolatedGitEnv::new();
     let root = env.root().join("shop");
     let history = polyglot_history(&env, &root).unwrap();
@@ -118,7 +126,7 @@ async fn rig() -> (Rig, gitaverse_application_testing::RealGitEngineFactory) {
         fs: Arc::new(OsFileSystem::new()) as Arc<dyn FileSystemPort>,
         repos: Arc::new(Fixed { info, engine }),
         settings: Arc::new(NoLayers),
-        documents: Arc::new(InMemoryDocumentStore::new()),
+        documents,
         clock: Arc::new(FakeClock::new()),
         pool: Arc::new(InlinePool),
         gateway: None,
@@ -437,7 +445,7 @@ fn baselines_list_the_tags_and_an_excerpt_reads_a_file_deleted_since() {
             .excerpt_at(&r.id, "HEAD", "services/mailer/package.json", 1, 2, &o())
             .await
             .unwrap_err();
-        assert_eq!(gone.code(), gitaverse_kernel::ErrorCode::NotFound);
+        assert_eq!(gone.code(), ErrorCode::NotFound);
         engines.dispose().await;
     });
 }
@@ -583,6 +591,148 @@ fn an_export_of_what_changed_since_v1_marks_the_worker_new_db_changed_and_the_ma
                 .iter()
                 .all(|f| f.change == ExportChange::Unchanged)
         );
+        engines.dispose().await;
+    });
+}
+
+/// The search for what removed the parts of `v1`: the mailer went in v3 (its last commit is
+/// v2's), the api is still there, a baseline off HEAD's first-parent chain gives nothing.
+#[test]
+fn the_mailer_of_v1_is_removed_by_v3_exactly_and_a_part_still_there_is_not_listed() {
+    smol::block_on(async {
+        let (r, engines) = rig().await;
+        let [c1, c2, c3] = &r.history.commits;
+        let v1 = r.at("v1").await;
+        let mailer = id_of(&v1, "container", "mailer");
+        let api = id_of(&v1, "container", "api");
+        let out = r
+            .service
+            .removals(&r.id, "v1", &[mailer.clone(), api.clone()], &o())
+            .await
+            .unwrap();
+        assert_eq!((&out.head, &out.base), (c3, c1));
+        assert_eq!(out.parts.keys().collect::<Vec<_>>(), [&mailer]);
+        let gone = &out.parts[&mailer];
+        assert_eq!(
+            (gone.by.oid.as_str(), gone.last.oid.as_str(), gone.exact),
+            (c3.as_str(), c2.as_str(), true)
+        );
+        let at3 = r.service.discover_at(&r.id, c3, &o()).await.unwrap();
+        assert_eq!(gone.by.time, at3.time);
+        assert_eq!(gone.by.summary, "Shop v3");
+
+        // A side branch from v2 with one commit: it holds the mailer, HEAD lacks it, but it is
+        // not on HEAD's first-parent chain.
+        let root = r.env.root().join("shop");
+        git(&r, &root, &["switch", "-q", "-c", "side", "v2"], None);
+        std::fs::write(root.join("SIDE.md"), "side\n").unwrap();
+        git(&r, &root, &["add", "SIDE.md"], None);
+        git(&r, &root, &["commit", "-q", "-m", "Side work"], None);
+        let side = rev_parse(&r, &root, "HEAD");
+        git(&r, &root, &["switch", "-q", "-"], None);
+        assert_eq!(&rev_parse(&r, &root, "HEAD"), c3);
+        let off = r
+            .service
+            .removals(&r.id, &side, std::slice::from_ref(&mailer), &o())
+            .await
+            .unwrap();
+        assert_eq!(off.base, side);
+        assert!(off.parts.is_empty(), "{off:?}");
+        engines.dispose().await;
+    });
+}
+
+/// An in-memory store that cancels `token` once the cache has written its index, after the
+/// first model it keeps.
+struct CancelAfterFirstModel {
+    inner: InMemoryDocumentStore,
+    token: CancellationToken,
+}
+
+impl DocumentStorePort for CancelAfterFirstModel {
+    fn read<'a>(
+        &'a self,
+        name: &'a str,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, gitaverse_kernel::Result<Option<VersionedDocument>>> {
+        self.inner.read(name, opts)
+    }
+
+    fn write<'a>(
+        &'a self,
+        name: &'a str,
+        doc: &'a Value,
+        expected_version: Option<u64>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, gitaverse_kernel::Result<u64>> {
+        Box::pin(async move {
+            let out = self.inner.write(name, doc, expected_version, opts).await;
+            if name == "architecture/index" {
+                self.token.cancel();
+            }
+            out
+        })
+    }
+
+    fn watch(&self, name: &str, callback: Box<dyn Fn() + Send + Sync>) -> Release {
+        self.inner.watch(name, callback)
+    }
+
+    fn append_line<'a>(
+        &'a self,
+        name: &'a str,
+        line: &'a str,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, gitaverse_kernel::Result<()>> {
+        self.inner.append_line(name, line, opts)
+    }
+
+    fn read_lines<'a>(
+        &'a self,
+        name: &'a str,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, gitaverse_kernel::Result<Vec<String>>> {
+        self.inner.read_lines(name, opts)
+    }
+
+    fn remove<'a>(
+        &'a self,
+        name: &'a str,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, gitaverse_kernel::Result<()>> {
+        self.inner.remove(name, opts)
+    }
+}
+
+#[test]
+fn a_cancelled_search_for_removals_stops_between_two_models() {
+    smol::block_on(async {
+        let token = CancellationToken::new();
+        let store = Arc::new(CancelAfterFirstModel {
+            inner: InMemoryDocumentStore::new(),
+            token: token.clone(),
+        });
+        let (r, engines) = rig_with(Arc::clone(&store) as Arc<dyn DocumentStorePort>).await;
+        let mailer = ElementId::container("services/mailer", "mailer");
+        let e = r
+            .service
+            .removals(
+                &r.id,
+                "v1",
+                &[mailer],
+                &CallOptions::with_cancel(token.clone()),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Cancelled);
+        assert!(token.is_cancelled());
+        let models: Vec<String> = store
+            .inner
+            .names()
+            .into_iter()
+            .filter(|n| n.starts_with("architecture/m/"))
+            .collect();
+        assert_eq!(models.len(), 1, "HEAD's model only: {models:?}");
         engines.dispose().await;
     });
 }

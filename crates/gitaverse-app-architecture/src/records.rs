@@ -3,8 +3,8 @@
 //!
 //! Most of them cross the API as they are (`Phase`, `SavedFile`, `Discovered`, `ExportChoice`,
 //! `ExportChange`, `ExportFile`, `ExportPlan`, `Excerpt`, `DiscoveredAt`, `RevInfo`, `Ages`,
-//! `FirstSeen`, `RootSummary`, `SummarySource`, `Drift`): they serialise with camelCase names and
-//! survive a JSON round trip unchanged (rust-coding-standards.md §14.3). `Baselines` holds pairs,
+//! `FirstSeen`, `Removals`, `RemovedBy`, `RootSummary`, `SummarySource`, `Drift`): they serialise
+//! with camelCase names and survive a JSON round trip unchanged (rust-coding-standards.md §14.3). `Baselines` holds pairs,
 //! and the API group serves it as plain records. They carry kinds and numbers, never sentences;
 //! `gitaverse-ui-model` writes the texts.
 
@@ -237,6 +237,35 @@ pub struct Ages {
     /// HEAD's first-parent history held more commits than the window takes before one old
     /// enough: the window is its newest commits only.
     pub cut: bool,
+}
+
+/// The commit that removed a part of a baseline
+/// ([`ArchitectureService::removals`](crate::ArchitectureService::removals)).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedBy {
+    /// The oldest commit known to lack it (the newer end of the range when not `exact`).
+    pub by: RevInfo,
+    /// The newest commit known to hold it.
+    pub last: RevInfo,
+    /// `last` is `by`'s first parent: `by` is the commit that removed the part. Otherwise it was
+    /// removed somewhere after `last`, up to `by`.
+    pub exact: bool,
+}
+
+/// Where the parts of a baseline that HEAD's model lacks were removed
+/// ([`ArchitectureService::removals`](crate::ArchitectureService::removals)).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Removals {
+    /// The commit HEAD resolved to.
+    pub head: String,
+    /// The commit the baseline resolved to.
+    pub base: String,
+    /// For each part asked about that the baseline's model holds and HEAD's lacks, the commit
+    /// that removed it; empty when the baseline is not on HEAD's first-parent chain within the
+    /// limit.
+    pub parts: BTreeMap<ElementId, RemovedBy>,
 }
 
 /// Where a summary comes from.

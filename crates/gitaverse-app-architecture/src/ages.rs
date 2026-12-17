@@ -1,5 +1,7 @@
 //! "Fairly new": the commit in which each young part of HEAD's model first appears
-//! (design.md section 8), by a bounded bisection of HEAD's first-parent history.
+//! (design.md section 8), by a bounded bisection of HEAD's first-parent history. The same
+//! history reader and bisection serve the removals (`removals.rs`): the commit in which a part
+//! of a baseline disappears.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -60,6 +62,15 @@ pub(crate) fn element_ids(model: &ArchModel) -> BTreeSet<ElementId> {
     ids
 }
 
+/// Which way the parts of a bisection change from a range's older end to its newer end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Direction {
+    /// The older end lacks them and the newer end holds them: where a part first appears.
+    Appears,
+    /// The older end holds them and the newer end lacks them: where a part is removed.
+    Disappears,
+}
+
 /// HEAD's first-parent history down to the window's oldest commit, newest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Window {
@@ -71,33 +82,35 @@ struct Window {
     reaches_root: bool,
 }
 
-/// A range of the window: the commit at `older` lacks `ids`, the one at `newer` holds them
-/// (indices into the window, HEAD at 0).
+/// A range of a first-parent history (indices into it, HEAD at 0): the commit at `older` and the
+/// one at `newer` differ on `ids` the way the bisection's [`Direction`] says (for the ages, the
+/// older lacks them and the newer holds them).
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Range {
-    older: usize,
-    newer: usize,
-    ids: BTreeSet<ElementId>,
+pub(crate) struct Range {
+    pub(crate) older: usize,
+    pub(crate) newer: usize,
+    pub(crate) ids: BTreeSet<ElementId>,
 }
 
 impl Range {
-    fn width(&self) -> usize {
+    pub(crate) const fn width(&self) -> usize {
         self.older.saturating_sub(self.newer)
     }
 }
 
 /// What one answer is being made with.
-struct Run<'a> {
-    info: &'a RepositoryInfo,
-    engine: &'a GitEngine,
-    commits: &'a [RevInfo],
+pub(crate) struct Run<'a> {
+    pub(crate) info: &'a RepositoryInfo,
+    pub(crate) engine: &'a GitEngine,
+    pub(crate) commits: &'a [RevInfo],
     /// Models read so far.
-    probes: u32,
+    pub(crate) probes: u32,
     /// Models beyond the first two still allowed.
-    left: u32,
+    pub(crate) left: u32,
 }
 
-fn at(commits: &[RevInfo], i: usize) -> Result<&RevInfo> {
+/// The commit at index `i` of `commits`.
+pub(crate) fn at(commits: &[RevInfo], i: usize) -> Result<&RevInfo> {
     commits
         .get(i)
         .ok_or_else(|| AppError::internal("an index outside the window"))
@@ -185,34 +198,7 @@ impl ArchitectureService {
         opts: &CallOptions,
     ) -> Result<Window> {
         let limit = self.age_limits.commits;
-        let query = GraphQuery {
-            include: vec![Revspec::parse(head.as_str())?],
-            first_parent: true,
-            limit: Some(u32::try_from(limit.saturating_add(1)).unwrap_or(u32::MAX)),
-            ..GraphQuery::default()
-        };
-        let mut stream = engine.graph.stream(info, &query, opts);
-        let mut commits: Vec<RevInfo> = Vec::new();
-        while let Some(batch) = stream.next().await {
-            let len = batch.oid_len();
-            if len == 0 {
-                continue;
-            }
-            for ((raw, time), subject) in batch
-                .oids
-                .chunks_exact(len)
-                .zip(&batch.author_times)
-                .zip(&batch.subjects)
-            {
-                commits.push(RevInfo {
-                    oid: Oid::from_bytes(raw)?.as_str().to_owned(),
-                    time: *time,
-                    summary: subject.clone(),
-                });
-            }
-        }
-        stream.completion().await?;
-        drop(stream);
+        let mut commits = first_parent(info, engine, head, limit.saturating_add(1), opts).await?;
         let Some(first) = commits.first() else {
             return Err(AppError::internal("HEAD's history holds no commit"));
         };
@@ -274,7 +260,7 @@ impl ArchitectureService {
     }
 
     /// The ids of the model at `commits[index]`, counted as a probe.
-    async fn ids_at(
+    pub(crate) async fn ids_at(
         &self,
         run: &mut Run<'_>,
         index: usize,
@@ -322,7 +308,9 @@ impl ArchitectureService {
             newer: 0,
             ids: young,
         }];
-        self.bisect(run, work, &mut parts, opts).await?;
+        for r in self.bisect(run, work, Direction::Appears, opts).await? {
+            record(run.commits, &r, &mut parts)?;
+        }
         Ok(parts)
     }
 
@@ -352,7 +340,9 @@ impl ArchitectureService {
             newer: 0,
             ids: young,
         }];
-        self.bisect(run, work, &mut parts, opts).await?;
+        for r in self.bisect(run, work, Direction::Appears, opts).await? {
+            record(commits, &r, &mut parts)?;
+        }
         // The ranges that are not exact yet, grouped by their two ends.
         let mut open: BTreeMap<(usize, usize), BTreeSet<ElementId>> = BTreeMap::new();
         for (id, seen) in &parts {
@@ -374,30 +364,37 @@ impl ArchitectureService {
             .into_iter()
             .map(|((older, newer), ids)| Range { older, newer, ids })
             .collect();
-        self.bisect(run, work, &mut parts, opts).await?;
+        for r in self.bisect(run, work, Direction::Appears, opts).await? {
+            record(commits, &r, &mut parts)?;
+        }
         Ok(parts)
     }
 
-    /// Bisects `work`, widest range first: a range of neighbours pins its ids; another reads the
-    /// model at its middle commit (while models are left) and splits its ids into those the
-    /// middle holds (the older half) and those it lacks (the newer half). What is left when the
-    /// models run out is answered as ranges.
-    async fn bisect(
+    /// Bisects `work`, widest range first, and answers the ranges it ends with: a range of
+    /// neighbours is done (its ids are pinned); another reads the model at its middle commit
+    /// (while models are left, each one counted in `run`) and splits its ids into the older half
+    /// and the newer half by what the middle holds: a part that appears and is held there
+    /// appeared in the older half, a part that disappears and is held there went in the newer
+    /// half. What is left when the models run out is answered as the wider ranges it is in.
+    ///
+    /// # Errors
+    ///
+    /// `Cancelled` (checked before every model); `model_at`'s errors.
+    pub(crate) async fn bisect(
         &self,
         run: &mut Run<'_>,
         mut work: Vec<Range>,
-        parts: &mut BTreeMap<ElementId, FirstSeen>,
+        direction: Direction,
         opts: &CallOptions,
-    ) -> Result<()> {
+    ) -> Result<Vec<Range>> {
         work.retain(|r| !r.ids.is_empty() && r.older > r.newer);
+        let mut done = Vec::new();
         loop {
             // Neighbours cost nothing.
             let (pinned, rest): (Vec<Range>, Vec<Range>) =
                 work.into_iter().partition(|r| r.width() == 1);
             work = rest;
-            for r in pinned {
-                record(run.commits, &r, parts)?;
-            }
+            done.extend(pinned);
             if work.is_empty() || run.left == 0 {
                 break;
             }
@@ -412,8 +409,11 @@ impl ArchitectureService {
             let middle = range.newer + range.width() / 2;
             let held = self.ids_at(run, middle, opts).await?;
             run.left = run.left.saturating_sub(1);
-            let (older_half, newer_half): (BTreeSet<ElementId>, BTreeSet<ElementId>) =
-                range.ids.into_iter().partition(|id| held.contains(id));
+            let held_is_older = direction == Direction::Appears;
+            let (older_half, newer_half): (BTreeSet<ElementId>, BTreeSet<ElementId>) = range
+                .ids
+                .into_iter()
+                .partition(|id| held.contains(id) == held_is_older);
             for r in [
                 Range {
                     older: range.older,
@@ -431,11 +431,56 @@ impl ArchitectureService {
                 }
             }
         }
-        for r in work {
-            record(run.commits, &r, parts)?;
-        }
-        Ok(())
+        done.extend(work);
+        Ok(done)
     }
+}
+
+/// The first-parent history from `head` through the graph port, newest first: at most `limit`
+/// commits, each with its author time and the first line of its message.
+///
+/// # Errors
+///
+/// `Internal` when the history holds no commit; the graph port's errors.
+pub(crate) async fn first_parent(
+    info: &RepositoryInfo,
+    engine: &GitEngine,
+    head: &Oid,
+    limit: usize,
+    opts: &CallOptions,
+) -> Result<Vec<RevInfo>> {
+    let query = GraphQuery {
+        include: vec![Revspec::parse(head.as_str())?],
+        first_parent: true,
+        limit: Some(u32::try_from(limit).unwrap_or(u32::MAX)),
+        ..GraphQuery::default()
+    };
+    let mut stream = engine.graph.stream(info, &query, opts);
+    let mut commits: Vec<RevInfo> = Vec::new();
+    while let Some(batch) = stream.next().await {
+        let len = batch.oid_len();
+        if len == 0 {
+            continue;
+        }
+        for ((raw, time), subject) in batch
+            .oids
+            .chunks_exact(len)
+            .zip(&batch.author_times)
+            .zip(&batch.subjects)
+        {
+            commits.push(RevInfo {
+                oid: Oid::from_bytes(raw)?.as_str().to_owned(),
+                time: *time,
+                summary: subject.clone(),
+            });
+        }
+    }
+    stream.completion().await?;
+    drop(stream);
+    if commits.is_empty() {
+        return Err(AppError::internal("HEAD's history holds no commit"));
+    }
+    Ok(commits)
 }
 
 /// Answers each id of `range`: by its newer end, after its older end, exact for neighbours.
