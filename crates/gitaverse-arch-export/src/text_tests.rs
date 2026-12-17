@@ -36,6 +36,16 @@ fn a_label_holds_no_quote_and_no_tag() {
 }
 
 #[test]
+fn a_sequence_text_holds_no_tag() {
+    // A flow's message written by a language model stays plain text in the export.
+    assert_eq!(
+        sequence_text("send <b>201</b><br/>then <img src=x>"),
+        "send #lt;b#gt;201#lt;/b#gt;#lt;br/#gt;then #lt;img src=x#gt;"
+    );
+    assert_eq!(sequence_text("a -> b"), "a -#gt; b");
+}
+
+#[test]
 fn a_label_never_starts_like_a_markdown_list_item() {
     assert_eq!(mermaid_text("+ takes jobs"), "#43; takes jobs");
     assert_eq!(mermaid_text("+"), "#43;");

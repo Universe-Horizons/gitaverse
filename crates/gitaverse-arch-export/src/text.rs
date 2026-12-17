@@ -71,7 +71,9 @@ pub(crate) fn list_marker(label: &str) -> Option<(usize, &'static str)> {
 }
 
 /// Text of a sequence diagram (a participant's name, a message, a condition): `#` and `;` as
-/// entity codes (a `;` would end the statement), `"` as `'`.
+/// entity codes (a `;` would end the statement), `"` as `'`, and `<` and `>` as `#lt;` and
+/// `#gt;`, so that a text written by a language model (a flow's message or condition) shows as
+/// plain text and never as a tag, a line break included.
 pub(crate) fn sequence_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in one_line(text).chars() {
@@ -79,6 +81,8 @@ pub(crate) fn sequence_text(text: &str) -> String {
             '#' => out.push_str("#35;"),
             ';' => out.push_str("#59;"),
             '"' => out.push('\''),
+            '<' => out.push_str("#lt;"),
+            '>' => out.push_str("#gt;"),
             _ => out.push(c),
         }
     }
