@@ -298,6 +298,24 @@ mod tests {
     }
 
     #[test]
+    fn the_every_request_reason_is_for_flows_only() {
+        assert_eq!(
+            serde_json::to_value(ConsentReason::EveryRequest).unwrap(),
+            serde_json::json!("everyRequest")
+        );
+        let paths = ["a.rs"];
+        let f = facts(&paths);
+        for record in [None, Some(f.record(1))] {
+            if let ConsentNeed::Required { reasons, .. } = need(record.as_ref(), &f) {
+                assert!(
+                    !reasons.contains(&ConsentReason::EveryRequest),
+                    "the analysis never asks for this reason"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn consent_documents_are_kept_apart_by_prefix() {
         assert_eq!(document_name("abc"), "analysis-consent/abc");
         assert_eq!(

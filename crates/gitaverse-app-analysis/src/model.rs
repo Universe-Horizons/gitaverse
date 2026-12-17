@@ -141,6 +141,11 @@ pub enum ConsentReason {
     AlwaysConfirm,
     /// Another backend (`analysis.backend`).
     BackendChanged,
+    /// Flows ask before every request that sends (ADR-0009). [`AnalysisService`] never
+    /// produces it.
+    ///
+    /// [`AnalysisService`]: crate::AnalysisService
+    EveryRequest,
 }
 
 /// Whether the user must confirm before sending.
