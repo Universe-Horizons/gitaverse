@@ -11,21 +11,22 @@ use std::sync::Arc;
 use gitaverse_api_architecture::methods::{
     ArchitectureAges, ArchitectureBaselines, ArchitectureDiscover, ArchitectureDiscoverAt,
     ArchitectureExcerpt, ArchitectureExcerptAt, ArchitectureExportPreview, ArchitectureExportWrite,
-    ArchitectureSavedWrite, ArchitectureSummary,
+    ArchitectureRemovals, ArchitectureSavedWrite, ArchitectureSummary,
 };
 use gitaverse_api_architecture::{
     ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
     ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportChanges,
-    ArchitectureExportParams, ArchitectureRepoParams, ArchitectureSavedWriteParams,
-    ArchitectureSummaryParams, MAX_SUMMARY_ROOTS,
+    ArchitectureExportParams, ArchitectureRemovalsParams, ArchitectureRepoParams,
+    ArchitectureSavedWriteParams, ArchitectureSummaryParams, MAX_SUMMARY_ROOTS,
 };
 use gitaverse_application::architecture as core;
 use gitaverse_kernel::CallOptions;
 use gitaverse_ui_model::BridgeResult;
 use gitaverse_ui_model::architecture::{
     ArchAges, ArchBaseline, ArchBaselines, ArchCommit, ArchDiscovery, ArchDocument, ArchDrift,
-    ArchExportPlan, ArchExportRequest, ArchFirstSeen, ArchModel, ArchPhase, ArchRootSummary,
-    ArchSource, ArchTag, Excerpt, ExportChange, ExportChoice, ExportFile, SavedFile,
+    ArchExportPlan, ArchExportRequest, ArchFirstSeen, ArchModel, ArchPhase, ArchRemovals,
+    ArchRemovedBy, ArchRootSummary, ArchSource, ArchTag, ElementId, Excerpt, ExportChange,
+    ExportChoice, ExportFile, SavedFile,
 };
 
 use super::{RepoService, bridge_error};
@@ -188,6 +189,29 @@ pub(super) fn ages_of(a: core::Ages) -> ArchAges {
             .map(|(id, f)| (id, first_seen_of(f)))
             .collect(),
         cut: a.cut,
+    }
+}
+
+/// The view's removals of the core's: each part with the commit that removed it (its id and
+/// its first line) and the last commit that held it.
+pub(super) fn removals_of(r: core::Removals) -> ArchRemovals {
+    ArchRemovals {
+        base: r.base,
+        parts: r
+            .parts
+            .into_iter()
+            .map(|(id, gone)| {
+                (
+                    id,
+                    ArchRemovedBy {
+                        by_oid: gone.by.oid,
+                        by_summary: gone.by.summary,
+                        last_oid: gone.last.oid,
+                        exact: gone.exact,
+                    },
+                )
+            })
+            .collect(),
     }
 }
 
@@ -440,6 +464,37 @@ impl RepoService {
             .await
             .map_err(|e| bridge_error(&e))?;
         Ok(ages_of(found))
+    }
+
+    /// For each of `ids` that the model of the commit `base` of the repository at `repo_path`
+    /// holds and HEAD's model lacks, the commit that removed it (at most 2,000 ids are asked;
+    /// the view model asks no more).
+    ///
+    /// # Errors
+    ///
+    /// The core's error (`UnknownRevision` for a baseline that does not resolve).
+    pub async fn architecture_removals(
+        &self,
+        repo_path: &str,
+        base: &str,
+        ids: Vec<ElementId>,
+        o: &CallOptions,
+    ) -> BridgeResult<ArchRemovals> {
+        let s = self.scoped(None, o);
+        let repo_id = self.session_for(repo_path, &s.opts).await?;
+        let found = self
+            .client
+            .call::<ArchitectureRemovals>(
+                ArchitectureRemovalsParams {
+                    repo_id,
+                    base: base.to_owned(),
+                    ids,
+                },
+                &s.opts,
+            )
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        Ok(removals_of(found))
     }
 
     /// The one-line summaries of `roots`, asked in chunks of at most 64, in their order.

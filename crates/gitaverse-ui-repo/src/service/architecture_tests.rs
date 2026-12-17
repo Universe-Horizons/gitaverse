@@ -10,7 +10,8 @@ use gitaverse_ui_model::architecture::{
 
 use super::architecture::{
     ages_of, baselines_of, change_of, choice_of, choice_to_core, commit_of, discovery_of,
-    excerpt_of, export_file_of, export_params, ms_of, phase_of, plan_of, saved_file_of, summary_of,
+    excerpt_of, export_file_of, export_params, ms_of, phase_of, plan_of, removals_of,
+    saved_file_of, summary_of,
 };
 
 #[test]
@@ -276,5 +277,55 @@ fn a_summary_passes_its_names_caches_only_and_drift_on_as_they_are() {
             added: 2,
             removed: 1
         })
+    );
+}
+
+#[test]
+fn removals_name_the_commit_that_removed_each_part_with_its_first_line() {
+    use gitaverse_application::architecture::model::ElementId;
+    let rev = |oid: &str, summary: &str| core::RevInfo {
+        oid: oid.to_owned(),
+        time: 7,
+        summary: summary.to_owned(),
+    };
+    let mailer = ElementId::container("services/mailer", "mailer");
+    let queue = ElementId::container("compose", "queue");
+    let mut parts = std::collections::BTreeMap::new();
+    parts.insert(
+        mailer.clone(),
+        core::RemovedBy {
+            by: rev("4b1dd0e", "drop the mailer"),
+            last: rev("1a2b3c4", "send the receipts"),
+            exact: true,
+        },
+    );
+    parts.insert(
+        queue.clone(),
+        core::RemovedBy {
+            by: rev("cccc", "later"),
+            last: rev("aaaa", "earlier"),
+            exact: false,
+        },
+    );
+    let r = removals_of(core::Removals {
+        head: "head".into(),
+        base: "base".into(),
+        parts,
+    });
+    assert_eq!(r.base, "base");
+    let m = &r.parts[&mailer];
+    assert_eq!(
+        (
+            m.by_oid.as_str(),
+            m.by_summary.as_str(),
+            m.last_oid.as_str(),
+            m.exact
+        ),
+        ("4b1dd0e", "drop the mailer", "1a2b3c4", true)
+    );
+    let q = &r.parts[&queue];
+    assert_eq!(
+        (q.by_oid.as_str(), q.last_oid.as_str(), q.exact),
+        ("cccc", "aaaa", false)
     );
 }

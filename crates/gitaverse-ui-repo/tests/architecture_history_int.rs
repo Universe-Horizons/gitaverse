@@ -188,6 +188,52 @@ fn the_worker_is_dated_by_the_second_commit_exactly_in_milliseconds() {
 }
 
 #[test]
+fn the_mailer_of_v1_is_removed_by_v3_with_its_first_line() {
+    let iso = IsolatedGitEnv::new();
+    let (text, commits) = history(&iso);
+    run(|spawn| async move {
+        let rc =
+            gitaverse_host::test_support::boot_real_core(parts(&iso), Arc::clone(&spawn), |_| {})
+                .await;
+        let bridge = bridge_over(&rc, &iso);
+        let v1 = ok(bridge
+            .architecture_at(text.clone(), "v1".to_owned(), o())
+            .await);
+        let id_of = |name: &str| {
+            v1.model
+                .containers
+                .iter()
+                .find(|c| &*c.name == name)
+                .map_or_else(|| panic!("no {name}"), |c| c.id.clone())
+        };
+        let (mailer, api) = (id_of("mailer"), id_of("api"));
+        let removals = ok(bridge
+            .architecture_removals(
+                text.clone(),
+                v1.oid.clone(),
+                vec![mailer.clone(), api.clone()],
+                o(),
+            )
+            .await);
+        assert_eq!(removals.base, commits.commits[0]);
+        assert_eq!(removals.parts.keys().collect::<Vec<_>>(), [&mailer]);
+        let gone = &removals.parts[&mailer];
+        assert_eq!(gone.by_oid, commits.commits[2]);
+        assert_eq!(gone.by_summary, "Shop v3");
+        assert_eq!(gone.last_oid, commits.commits[1]);
+        assert!(gone.exact);
+        // A baseline that does not resolve is the core's error.
+        assert!(
+            bridge
+                .architecture_removals(text, "no-such-tag".to_owned(), vec![mailer], o())
+                .await
+                .is_err()
+        );
+        rc.core.dispose().await;
+    });
+}
+
+#[test]
 fn summaries_of_a_saved_and_an_unsaved_folder_say_where_they_come_from() {
     let iso = IsolatedGitEnv::new();
     let (shop, _commits) = history(&iso);

@@ -40,8 +40,8 @@ use gitaverse_ui_model::analysis::{
 
 use gitaverse_ui_model::architecture::{
     ArchAges, ArchBaseline, ArchBaselines, ArchCachedFlows, ArchDiscovery, ArchDocument,
-    ArchExportPlan, ArchExportRequest, ArchFlows, ArchFlowsPlan, ArchModel, ArchRootSummary,
-    Excerpt,
+    ArchExportPlan, ArchExportRequest, ArchFlows, ArchFlowsPlan, ArchModel, ArchRemovals,
+    ArchRootSummary, ElementId, Excerpt,
 };
 
 use crate::service::{
@@ -1008,6 +1008,18 @@ impl GitBridge for RepoBridge {
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<ArchAges>> {
         self.with_service(move |s| async move { s.architecture_ages(&repo_path, &opts).await })
+    }
+
+    fn architecture_removals(
+        &self,
+        repo_path: String,
+        base: String,
+        ids: Vec<ElementId>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchRemovals>> {
+        self.with_service(move |s| async move {
+            s.architecture_removals(&repo_path, &base, ids, &opts).await
+        })
     }
 
     fn architecture_summaries(
