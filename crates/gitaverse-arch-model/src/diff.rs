@@ -51,6 +51,16 @@ pub struct AttrChange {
     pub after: Option<Arc<str>>,
 }
 
+/// What a list attribute gained and lost ([`list_change`]): plain data.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListChange {
+    /// The items of `after` that `before` lacks, in `after`'s order.
+    pub added: Vec<String>,
+    /// The items of `before` that `after` lacks, in `before`'s order.
+    pub removed: Vec<String>,
+}
+
 /// How one element compares.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +301,62 @@ pub fn with_removed(base: &ArchModel, head: &ArchModel, diff: &ModelDiff) -> Arc
     out
 }
 
+/// What a list attribute of `change` gained and lost: the items of `after` that `before` lacks
+/// and those of `before` that `after` lacks, each in its side's order, split as [`diff()`] joined
+/// them (technology, ports, configuration names, entry points, deployments, triggers, jobs and
+/// needs on ", ", fields and steps on "; ", branches on " | "). `None` for a key that is not a
+/// list; a list whose items only changed order gains and loses nothing.
+pub fn list_change(change: &AttrChange) -> Option<ListChange> {
+    let separator = LISTS
+        .iter()
+        .find(|(key, _)| **key == *change.key)
+        .map(|(_, separator)| *separator)?;
+    let split = |side: Option<&Arc<str>>| -> Vec<String> {
+        side.map(|text| {
+            text.split(separator)
+                .filter(|item| !item.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+    };
+    let before = split(change.before.as_ref());
+    let after = split(change.after.as_ref());
+    let lacking = |of: &[String], other: &[String]| -> Vec<String> {
+        of.iter().filter(|x| !other.contains(x)).cloned().collect()
+    };
+    Some(ListChange {
+        added: lacking(&after, &before),
+        removed: lacking(&before, &after),
+    })
+}
+
+/// How [`items`] joins the items of a list attribute: names, ports, configuration names, entry
+/// points, deployments, triggers, jobs and needs.
+const ITEMS: &str = ", ";
+
+/// How [`items`] joins an entity's fields and a flow's steps.
+const STEPS: &str = "; ";
+
+/// How [`items`] joins a flow's branches.
+const BRANCHES: &str = " | ";
+
+/// The list attributes of [`items`], each with how it joins its items, so that
+/// [`list_change`] splits them as they were joined.
+const LISTS: [(&str, &str); 11] = [
+    ("technology", ITEMS),
+    ("ports", ITEMS),
+    ("config", ITEMS),
+    ("entrypoints", ITEMS),
+    ("deployments", ITEMS),
+    ("triggers", ITEMS),
+    ("jobs", ITEMS),
+    ("needs", ITEMS),
+    ("fields", STEPS),
+    ("steps", STEPS),
+    ("branches", BRANCHES),
+];
+
 /// What [`diff`] knows of one element.
 struct Item {
     kind: ElementKind,
@@ -431,7 +497,7 @@ fn list<T: AsRef<str>>(values: &[T]) -> String {
         .iter()
         .map(AsRef::as_ref)
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(ITEMS)
 }
 
 fn steps(steps: &[FlowStep]) -> String {
@@ -439,7 +505,7 @@ fn steps(steps: &[FlowStep]) -> String {
         .iter()
         .map(|s| format!("{} -> {}: {} ({})", s.from, s.to, s.message, word(&s.kind)))
         .collect::<Vec<_>>()
-        .join("; ")
+        .join(STEPS)
 }
 
 fn item(kind: ElementKind, name: &Arc<str>, attrs: Vec<(&'static str, String)>) -> Item {
@@ -562,7 +628,7 @@ fn items(model: &ArchModel) -> BTreeMap<ElementId, Item> {
             item(
                 ElementKind::Entity,
                 &e.name,
-                vec![("name", e.name.to_string()), ("fields", fields.join("; "))],
+                vec![("name", e.name.to_string()), ("fields", fields.join(STEPS))],
             ),
         );
     }
@@ -675,7 +741,7 @@ fn items(model: &ArchModel) -> BTreeMap<ElementId, Item> {
                 vec![
                     ("title", f.title.to_string()),
                     ("steps", steps(&f.steps)),
-                    ("branches", branches.join(" | ")),
+                    ("branches", branches.join(BRANCHES)),
                 ],
             ),
         );

@@ -13,7 +13,7 @@
 //! - [`document`]: the saved [`ArchDocument`], overrides, export preferences, [`carry_flows`],
 //!   [`same_architecture`] and [`summary`];
 //! - [`diff`](mod@diff): [`diff()`] and [`with_removed`], what is new, changed or removed between two
-//!   models;
+//!   models, and [`list_change`], what a list attribute gained and lost;
 //! - [`names`]: [`with_names`], the names of a model's parts in place of their ids in a value
 //!   of the diff.
 //!
@@ -32,7 +32,9 @@ pub mod tone;
 pub use crate::canonical::{
     MAX_MATCHED_CHARS, REDACTED_MATCH, canonicalize, guard_matched, validate,
 };
-pub use crate::diff::{AttrChange, Change, DiffCounts, ModelDiff, Status, diff, with_removed};
+pub use crate::diff::{
+    AttrChange, Change, DiffCounts, ListChange, ModelDiff, Status, diff, list_change, with_removed,
+};
 pub use crate::document::{
     ArchDocument, ArchSummary, ExportPrefs, ExportSections, Override, apply_overrides, carry_flows,
     same_architecture, summary,

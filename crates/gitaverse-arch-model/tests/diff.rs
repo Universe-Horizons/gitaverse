@@ -9,9 +9,11 @@
 
 mod support;
 
+use std::sync::Arc;
+
 use gitaverse_arch_model::{
-    ArchModel, ElementId, ElementKind, ModelDiff, RelationKind, Status, canonicalize, diff,
-    same_architecture, validate, with_removed,
+    ArchModel, AttrChange, ElementId, ElementKind, ListChange, ModelDiff, RelationKind, Status,
+    canonicalize, diff, list_change, same_architecture, validate, with_removed,
 };
 
 use support::{api, container, db, exact, mirrored, redis, relation, s, sendgrid, shop, worker};
@@ -305,4 +307,121 @@ fn with_removed_holds_the_removed_parts_and_validates() {
             .any(|r| r.from == new_api && r.to == mailer)
     );
     assert!(!merged.containers.iter().any(|c| c.id == api()));
+}
+
+fn attr(key: &str, before: &str, after: &str) -> AttrChange {
+    let text = |t: &str| (!t.is_empty()).then(|| Arc::from(t));
+    AttrChange {
+        key: Arc::from(key),
+        before: text(before),
+        after: text(after),
+    }
+}
+
+fn listed(added: &[&str], removed: &[&str]) -> ListChange {
+    ListChange {
+        added: added.iter().map(|x| (*x).to_owned()).collect(),
+        removed: removed.iter().map(|x| (*x).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn list_change_splits_every_list_key_as_the_diff_joins_it() {
+    for key in [
+        "technology",
+        "ports",
+        "config",
+        "entrypoints",
+        "deployments",
+        "triggers",
+        "jobs",
+        "needs",
+    ] {
+        assert_eq!(
+            list_change(&attr(key, "a b, c: d, e", "c: d, f g, a b")),
+            Some(listed(&["f g"], &["e"])),
+            "{key}"
+        );
+    }
+    for key in ["fields", "steps"] {
+        assert_eq!(
+            list_change(&attr(
+                key,
+                "id: Int pk; email, name: String",
+                "id: Int pk; total: Int"
+            )),
+            Some(listed(&["total: Int"], &["email, name: String"])),
+            "{key}"
+        );
+    }
+    assert_eq!(
+        list_change(&attr(
+            "branches",
+            "after 1 alt paid: a -> b: ok (sync); b -> c: x (async)",
+            "after 1 alt paid: a -> b: ok (sync); b -> c: x (async) | after 2 opt late: c -> d: y (sync)"
+        )),
+        Some(listed(&["after 2 opt late: c -> d: y (sync)"], &[])),
+    );
+}
+
+#[test]
+fn list_change_reads_an_empty_side_as_an_empty_list() {
+    assert_eq!(
+        list_change(&attr("ports", "", "3000, 9229")),
+        Some(listed(&["3000", "9229"], &[])),
+    );
+    assert_eq!(
+        list_change(&attr("ports", "3000, 9229", "")),
+        Some(listed(&[], &["3000", "9229"])),
+    );
+}
+
+#[test]
+fn list_change_of_an_order_only_change_gains_and_loses_nothing() {
+    assert_eq!(
+        list_change(&attr("config", "PORT, DATABASE_URL", "DATABASE_URL, PORT")),
+        Some(listed(&[], &[])),
+    );
+}
+
+#[test]
+fn list_change_is_none_for_a_key_that_is_not_a_list() {
+    for key in [
+        "name",
+        "kind",
+        "image",
+        "product",
+        "command",
+        "label",
+        "environment",
+    ] {
+        assert_eq!(list_change(&attr(key, "a, b", "a, b, c")), None, "{key}");
+    }
+}
+
+#[test]
+fn list_change_of_a_real_diff_names_the_added_configuration() {
+    let base = shop();
+    let mut head = shop();
+    for c in &mut head.containers {
+        if c.id == api() {
+            c.config.push(Arc::from("REDIS_URL"));
+            c.ports.retain(|p| *p != 3000);
+            c.ports.push(8080);
+        }
+    }
+    canonicalize(&mut head);
+    let d = diff(&base, &head);
+    let attrs = &d.changes[&api()].attrs;
+    let of = |key: &str| {
+        attrs
+            .iter()
+            .find(|a| &*a.key == key)
+            .and_then(list_change)
+            .unwrap()
+    };
+    assert_eq!(of("config").added, vec!["REDIS_URL".to_owned()]);
+    assert_eq!(of("config").removed, Vec::<String>::new());
+    assert_eq!(of("ports").added, vec!["8080".to_owned()]);
+    assert_eq!(of("ports").removed, vec!["3000".to_owned()]);
 }
