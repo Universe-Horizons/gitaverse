@@ -916,8 +916,23 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         screens: Screens::Named("architecture-flows-consent"),
-        expect: Expect::Node(&["Button"], Name::Is("Preview exact prompt")),
-        why: "the exact prompt can be read before anything is sent, with a named button",
+        expect: Expect::Node(&["CheckBox"], Name::Contains(", the whole file \u{b7} ")),
+        why: "a short file that a window covers whole says so on its check box, so that no whole file goes unannounced",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Document"], Name::StartsWith("Exact prompt, read-only, ")),
+        why: "the dialog opens with the exact prompt shown, read-only and named with its line count, so that nothing leaves before it is seen (ADR-0009)",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Button"], Name::Is("Hide prompt")),
+        why: "the prompt shown at once can be hidden with a named button",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::NoNode(Name::Contains("never whole files")),
+        why: "flows can send a short file whole, so their dialog never says that whole files are never sent",
     },
     Rule {
         screens: Screens::Named("architecture-flows-consent"),

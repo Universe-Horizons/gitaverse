@@ -1114,8 +1114,8 @@ fn architecture_flows() -> Value {
 }
 
 /// "Send these lines to Claude?" over the Flows tab, in its review state: the files that go as
-/// check boxes with their line ranges, the exact prompt, Cancel and Send, the focus in the
-/// dialog.
+/// check boxes with their line ranges (the second whole), the exact prompt shown with Hide
+/// prompt, Cancel and Send, the focus in the dialog.
 fn architecture_flows_consent() -> Value {
     let mut t = architecture(false);
     let nodes = t["nodes"].as_object_mut().unwrap();
@@ -1123,7 +1123,14 @@ fn architecture_flows_consent() -> Value {
         "dialog".to_owned(),
         node(
             &json!({ "role": "Dialog", "label": "Send these lines to Claude?" }),
-            &["file1", "file2", "preview", "cancel", "send"],
+            &["file1", "file2", "prompt", "preview", "cancel", "send"],
+        ),
+    );
+    nodes.insert(
+        "prompt".to_owned(),
+        node(
+            &json!({ "role": "Document", "label": "Exact prompt, read-only, 6 lines" }),
+            &[],
         ),
     );
     for (id, label) in [
@@ -1133,13 +1140,13 @@ fn architecture_flows_consent() -> Value {
         ),
         (
             "file2",
-            "services/worker/src/index.ts \u{b7} lines 5-5 \u{b7} about 90 tokens",
+            "services/worker/src/index.ts \u{b7} lines 1-6, the whole file \u{b7} about 90 tokens",
         ),
     ] {
         nodes.insert(id.to_owned(), control("CheckBox", label));
     }
     for (id, label) in [
-        ("preview", "Preview exact prompt"),
+        ("preview", "Hide prompt"),
         ("cancel", "Cancel"),
         ("send", "Send"),
     ] {
@@ -1534,11 +1541,11 @@ fn a_dump_that_stopped_early_fails() {
     // of merged-work, the two of merged-lanes, the four of Go to branch, the five of the
     // changed-files screens, the seventeen of the analysis screens, the thirty-one of
     // Architecture's (eleven of its two screens, seven of its Containers diagram and thirteen
-    // of its Export dialog), the six of its changes screen, the five of its Flows tab and the six
+    // of its Export dialog), the six of its changes screen, the five of its Flows tab and the nine
     // of the dialog that asks before lines are sent, the thirty-four of Imagination's,
     // the two of the diff pane's drawing, the ten of the folder home, the ten of the init dialog
     // and the nine of "What's new".
-    assert_eq!(f.len(), 165, "{f:?}");
+    assert_eq!(f.len(), 168, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1617,7 +1624,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 45 screens, 369 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 45 screens, 370 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -2164,7 +2171,9 @@ fn the_flows_consent_dialog_needs_its_title_files_and_buttons() {
         "no Dialog",
         "no Dialog named Is(\"Send these lines to Claude?\")",
         "no CheckBox named StartsWith(\"services/api/src/routes/orders.ts \u{b7} lines \")",
-        "no Button named Is(\"Preview exact prompt\")",
+        "no CheckBox named Contains(\", the whole file \u{b7} \")",
+        "no Document named StartsWith(\"Exact prompt, read-only, \")",
+        "no Button named Is(\"Hide prompt\")",
         "no Button named Is(\"Cancel\")",
         "no Button named Is(\"Send\")",
     ] {
@@ -2182,7 +2191,13 @@ fn the_flows_consent_dialog_needs_its_title_files_and_buttons() {
             "Send these lines to Claude?",
         ),
         ("send", "Analyse", "Is(\"Send\")"),
-        ("preview", "Preview", "Preview exact prompt"),
+        ("preview", "Preview exact prompt", "Is(\"Hide prompt\")"),
+        ("prompt", "Prompt", "Exact prompt, read-only, "),
+        (
+            "file2",
+            "services/worker/src/index.ts \u{b7} lines 1-6 \u{b7} about 90 tokens",
+            "the whole file",
+        ),
         ("cancel", "Close", "Is(\"Cancel\")"),
     ] {
         let mut t = architecture_flows_consent();
@@ -2207,6 +2222,23 @@ fn the_flows_consent_dialog_needs_its_title_files_and_buttons() {
     )));
     assert_eq!(f.len(), 1, "{f:?}");
     assert!(f[0].contains("no CheckBox named"), "{f:?}");
+    // The analysis' wording about whole files is never in the flows dialog.
+    let mut t = architecture_flows_consent();
+    t["nodes"]["dialog"]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("fact"));
+    t["nodes"]["fact"] = node(
+        &json!({ "role": "Group", "label": "Files sent: 2 (6.2 KiB of numbered lines, never whole files)" }),
+        &[],
+    );
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "architecture-flows-consent",
+        t,
+    )));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("never whole files"), "{f:?}");
     // The focus must be in the dialog.
     let mut t = architecture_flows_consent();
     t["gpui_focus"] = json!("toggle");
