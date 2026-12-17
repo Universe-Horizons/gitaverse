@@ -1,6 +1,6 @@
 # ADR-0009: The architecture of a repository, discovered from evidence
 
-- **Status:** Proposed
+- **Status:** Proposed; "Flows with Claude" decided by the owner on 2026-12-17
 - **Date:** 2026-12-10
 
 ## Context
@@ -70,9 +70,38 @@ Later waves add `gitaverse-app-architecture` (L3: trees, discovery on the blocki
 
 **The model crosses the API as it is.** The `architecture` group returns the application layer's records unchanged, the model and the saved document included, and the view model reads them; it does not copy them into DTOs or view records. One schema then serves the saved file, the cache, the wire and the view, and there is no second copy of some thirty records to keep in step with the first (`ElementId` is serde-transparent, so the wire still carries plain strings). It needs two edges: `gitaverse-ui-model` depends on the pure crate `arch-model`, as it already depends on `change-map`; and the group names the service and the model through the `gitaverse-application` facade (`gitaverse_application::architecture`, which re-exports the model as `architecture::model`), so it keeps the rule that a group depends only on `api` and the application layer.
 
-## Flows with Claude
+## Flows with Claude (2026-12-17)
 
-Decided in wave 5. The runtime flows (sequence diagrams with failure and retry branches) need judgment, and sending windows of unchanged code to a language model widens ADR-0007's egress rule, which today sends hunks of one change only. The owner decides that widening, with the consent, preview and caching rules, when wave 5 is planned.
+Decided by the owner on 2026-12-17 (decision J4 of the feature's plan, answer A).
+
+**Context.** The owner's brief asks for the 2 to 4 key runtime flows of a repository, drawn as sequence diagrams, with their failure and retry paths. The deterministic model knows the parts, the links between them and the entry points (routes, webhook handlers, queue consumers, scheduled jobs), but not which flows matter, in which order the calls happen or where a failure is handled. That needs judgment, so it needs a language model. ADR-0007 lets "Analyse with Claude" send the hunks of one change only; a flow has to be read from code that did not change.
+
+**Options considered.**
+
+1. *No flows.* Nothing new leaves the machine, but the owner's brief is not met: the Flows tab would show the deploy pipeline only.
+2. *Deterministic flows only.* Chains of model relations from each entry point. Nothing leaves the machine, but a chain of links is not a flow: it has no order of calls, no failure or retry branch and no notion of which flows are key, and on a large repository it is a hairball.
+3. *Whole files to Claude.* The most context and the best answers, but it sends far more than a flow needs (configuration, unrelated code, comments), it is the most expensive, and the user cannot review what goes line by line.
+4. *Evidence windows to Claude.* The model's catalogue and numbered windows of the cited lines only: the lines around the deterministic evidence of the parts a flow can pass through (route handlers, SDK call sites, queue producers and consumers, webhook handlers), a few lines of context each.
+
+**Decision.** Option 4, under the trust model of ADR-0007:
+
+- **What is sent.** The catalogue (ids, names, kinds, relations, entry points) and the evidence windows: numbered lines of source files around deterministic evidence. Never whole files; never binary, git-ignored, secret-path, secret-content or submodule files (ADR-0007's exclusions, not overridable); never a value of an environment variable. A window's file that is a symbolic link, or whose real path leaves the repository, counts as missing.
+- **The same consent, preview and choke point.** Nothing is sent before the user confirms in the consent dialog of "Analyse with Claude", which lists the files and lines that go and shows the exact prompt on request; preparing and previewing are local. The whole rendered prompt passes the secret scan of `gitaverse-app-analysis` (`secrets.rs`), and any hit fails closed: nothing is sent, and the error names the source and the rule, never the text. Repository text is untrusted data: it goes inside a fence with a random id, every text outside the window bodies is JSON-escaped, the call has no tools, and the answer is rendered as plain text.
+- **The same backends, key, caps and cache rules.** The Claude Code CLI with the user's own login or the Messages API with a key (`analysis.backend`), the same key lookup (the environment variable, then the keychain, read once per run), the same cost estimate, consent threshold and spending cap, and `analysis.maxInputTokens` bounds the windows. A result is cached under the repository's key and the hash of the exact prompt with the model, effort, backend and prompt version, so the same request is never paid twice and a different one never gets an old answer. The application crate sends through `ModelGateway` of `gitaverse-app-analysis` (the backend choice, the key lookup, the CLI error mapping), which `AnalysisService` uses too, so there is no second copy of that code.
+- **Git repositories only, and the same switches.** Only git says which files are ignored, so a folder without git gets no flows; its Flows tab says that flows need a git repository. The two `analysis.enabled` switches (every repository; this repository) turn flows off exactly as they turn "Analyse with Claude" off, before anything is prepared.
+- **Verification.** Every step must cite ids of the request, name two elements of the model, be backed by a deterministic relation between them (or stay inside one container), and cite a window in the calling container's source. Uncited or unproven steps are dropped and counted one by one, and a flow shorter than two valid steps is dropped. A flow about money, authentication or an external callback that cites no failure or retry branch gets an automatic note that says so.
+- **Its own consent record.** Consent for flows is a document of its own per repository (`architecture-consent/<repository key>`), compared with the flows prompt's own version (`consent::need_with_version` and `SendFacts::record_with_version`), so a change of the analysis prompt never asks again for flows, and the reverse.
+- **No test reaches a model.** Tests use `FakeLanguageModel` and `InMemorySecretStore`; `cargo xtask check-test-egress` enforces it.
+
+**What is new compared with ADR-0007.** Lines of code that did not change leave the machine, after consent. Until now only the hunks of one change the user chose to analyse were sent; flows send windows of the repository's current code, which the user sees, file by file and line by line, in the consent dialog and the exact prompt before anything is sent. Everything else (consent, exclusions, the secret choke point, the backends, the caps and the cache) is ADR-0007's.
+
+**Consequences.**
+
+- The Flows tab can show the key flows with their failure and retry branches, each step cited and marked "AI, cited"; without Claude it still shows the deploy flow and the candidate entry points.
+- More of a repository's code can leave the machine than before, always behind the consent dialog, never whole files, and never for a folder without git.
+- A flows request costs more than a change analysis; the estimate, the threshold and the spending cap are the same, and the user sees the estimate before sending.
+- `gitaverse-app-analysis` gains `ModelGateway`, versioned consent functions, `consent::consent_document` and a public `sha256_hex`, so the flows code reuses them instead of copying them; "Analyse with Claude" behaves as before.
+- The flows prompt's fixed parts stay under 16 KiB, because the Claude Code backend puts them on its command line (`MAX_COMMAND_LINE` in `gitaverse-adapter-claude`).
 
 ## Consequences
 
