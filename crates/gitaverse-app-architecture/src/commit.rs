@@ -376,13 +376,15 @@ impl ArchitectureService {
         Ok(excerpt_of(path, &text, start, lines))
     }
 
-    /// Empties the cache of models (and of ages answers).
+    /// Empties the cache of models (and of ages answers) and the cache of flows results. The
+    /// consent records of flows are kept.
     ///
     /// # Errors
     ///
     /// `Cancelled`; the document store's errors.
     pub async fn clear_cache(&self, opts: &CallOptions) -> Result<()> {
-        self.cache.clear(opts).await
+        self.cache.clear(opts).await?;
+        self.flows.cache.clear(opts).await
     }
 }
 

@@ -47,6 +47,24 @@ impl RepoResolver for Fixed {
     }
 }
 
+/// The default analysis settings (flows are not used here).
+struct DefaultAnalysis;
+
+impl gitaverse_app_analysis::AnalysisSettingsSource for DefaultAnalysis {
+    fn read(&self, _repo_path: &str) -> gitaverse_app_analysis::AnalysisSettings {
+        gitaverse_app_analysis::AnalysisSettings::default()
+    }
+}
+
+/// Fixed random bytes (flows are not used here).
+struct ZeroRandom;
+
+impl gitaverse_ports::SecureRandomPort for ZeroRandom {
+    fn bytes(&self, length: usize) -> Result<Vec<u8>> {
+        Ok(vec![0; length])
+    }
+}
+
 struct NoLayers;
 
 impl ArchSettingsSource for NoLayers {
@@ -254,6 +272,9 @@ async fn rig() -> (Rig, gitaverse_application_testing::RealGitEngineFactory) {
         documents: Arc::new(InMemoryDocumentStore::new()),
         clock: Arc::new(FakeClock::new()),
         pool: Arc::new(InlinePool),
+        gateway: None,
+        analysis_settings: Arc::new(DefaultAnalysis),
+        random: Arc::new(ZeroRandom),
     });
     let root_text = root.to_string_lossy().into_owned();
     (

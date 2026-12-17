@@ -71,6 +71,9 @@ pub(crate) fn rig_with(data: &ScenarioData, change: impl FnOnce(&mut GitEngine))
         documents: Arc::clone(&store) as Arc<dyn DocumentStorePort>,
         clock: Arc::new(FakeClock::new()),
         pool: Arc::new(InlinePool),
+        gateway: None,
+        analysis_settings: Arc::new(crate::fakes_tests::FixedAnalysis::default()),
+        random: Arc::new(crate::fakes_tests::CountingRandom::default()),
     });
     Rig {
         git,

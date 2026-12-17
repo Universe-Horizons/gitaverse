@@ -885,6 +885,9 @@ async fn build(
         documents: Arc::clone(&d.store),
         clock: Arc::clone(&d.clock),
         pool: Arc::new(UnblockPool),
+        gateway: Some(analysis.gateway()),
+        analysis_settings: Arc::clone(&settings) as Arc<dyn AnalysisSettingsSource>,
+        random: Arc::clone(&random),
     }));
 
     let groups = vec![

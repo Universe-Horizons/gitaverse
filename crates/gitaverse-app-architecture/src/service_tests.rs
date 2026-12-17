@@ -78,6 +78,9 @@ fn service(fs: &Arc<Probe>) -> ArchitectureService {
         documents: Arc::new(InMemoryDocumentStore::new()),
         clock: Arc::new(FakeClock::new()),
         pool: Arc::new(InlinePool),
+        gateway: None,
+        analysis_settings: Arc::new(crate::fakes_tests::FixedAnalysis::default()),
+        random: Arc::new(crate::fakes_tests::CountingRandom::default()),
     })
 }
 

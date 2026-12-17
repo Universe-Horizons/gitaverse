@@ -4,14 +4,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gitaverse_app_analysis::{BlockingPool, RepoResolver};
+use gitaverse_app_analysis::{AnalysisSettingsSource, BlockingPool, ModelGateway, RepoResolver};
 use gitaverse_app_settings::{SettingsReadOptions, SettingsService, setting};
 use gitaverse_arch_detect::{Budget, DiscoverOptions, plan};
 use gitaverse_arch_export::{Changes, FileChange, FileWrite, plan_export, render};
 use gitaverse_change_map::LayerMap;
 use gitaverse_domain::{RepoId, RepositoryInfo};
 use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Message, Result};
-use gitaverse_ports::{ClockPort, DocumentStorePort, FileKind, FileSystemPort, GitEngine};
+use gitaverse_ports::{
+    ClockPort, DocumentStorePort, FileKind, FileSystemPort, GitEngine, SecureRandomPort,
+};
 
 use crate::ages::AgeLimits;
 use crate::barrier::redact_matched;
@@ -21,6 +23,7 @@ use crate::export::{
     README, check_documents, check_since, document_of, file_of, line_count, recommended,
     sane_prefs, target_of,
 };
+use crate::flows::FlowsState;
 use crate::model::{
     ArchDocument, ArchModel, Cut, ExportPrefs, SourceFile, TreeEntry, diff, with_removed,
 };
@@ -66,12 +69,20 @@ pub struct ArchitectureDeps {
     pub repos: Arc<dyn RepoResolver>,
     /// The layers of the components.
     pub settings: Arc<dyn ArchSettingsSource>,
-    /// The app's documents (the cache of models).
+    /// The app's documents (the cache of models, the flows results and the consent of flows).
     pub documents: Arc<dyn DocumentStorePort>,
     /// Timestamps.
     pub clock: Arc<dyn ClockPort>,
     /// Where discovery runs.
     pub pool: Arc<dyn BlockingPool>,
+    /// The language model of "Analyse with Claude" (its backends, key and error mapping), which
+    /// flows send through; `None`: flows are off.
+    pub gateway: Option<Arc<ModelGateway>>,
+    /// The analysis settings (`analysis.enabled`, the backend, the model, the effort, the
+    /// limits and the consent threshold), which flows share.
+    pub analysis_settings: Arc<dyn AnalysisSettingsSource>,
+    /// Random bytes (the fence ids and plan ids of flows).
+    pub random: Arc<dyn SecureRandomPort>,
 }
 
 impl std::fmt::Debug for ArchitectureDeps {
@@ -92,6 +103,8 @@ pub struct ArchitectureService {
     pub(crate) age_limits: AgeLimits,
     /// The walk of a quick read (tests lower them).
     pub(crate) quick_limits: Limits,
+    /// Flows: prepared plans, runs in flight and the cache of results.
+    pub(crate) flows: FlowsState,
 }
 
 impl std::fmt::Debug for ArchitectureService {
@@ -104,11 +117,13 @@ impl ArchitectureService {
     /// A service over `deps`.
     pub fn new(deps: ArchitectureDeps) -> Self {
         let cache = ModelCache::new(Arc::clone(&deps.documents));
+        let flows = FlowsState::new(Arc::clone(&deps.documents));
         Self {
             deps,
             cache,
             age_limits: AgeLimits::default(),
             quick_limits: QUICK_LIMITS,
+            flows,
         }
     }
 

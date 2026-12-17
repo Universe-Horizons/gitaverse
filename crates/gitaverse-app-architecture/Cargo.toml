@@ -1,6 +1,6 @@
 [package]
 name = "gitaverse-app-architecture"
-description = "Gitaverse L3: the architecture of a repository or folder (ADR-0009): reads its files through the ports, runs discovery on the blocking pool, reads and writes the saved model `.gitaverse/architecture.json`, plans and writes the Mermaid export, and reads the cited lines of an evidence."
+description = "Gitaverse L3: the architecture of a repository or folder (ADR-0009): reads its files through the ports, runs discovery on the blocking pool, reads and writes the saved model `.gitaverse/architecture.json`, plans and writes the Mermaid export, reads the cited lines of an evidence, and finds the key runtime flows with Claude (evidence windows, consent, verification, cache)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -22,7 +22,9 @@ use gitaverse_api_architecture::{
     ArchitectureRepoParams, ArchitectureSavedWriteParams, ArchitectureSummaries,
     ArchitectureSummaryParams, architecture_methods,
 };
-use gitaverse_application::analysis::{InlinePool, RepoResolver};
+use gitaverse_application::analysis::{
+    AnalysisSettings, AnalysisSettingsSource, InlinePool, RepoResolver,
+};
 use gitaverse_application::architecture::model::{
     ArchDocument, ArchModel, ArchSummary, ExportSections,
 };
@@ -33,7 +35,7 @@ use gitaverse_application::architecture::{
 use gitaverse_application::{SettingsService, SettingsServiceDeps};
 use gitaverse_domain::{RepoId, RepositoryInfo};
 use gitaverse_kernel::{CallOptions, ErrorCode, Result as KResult};
-use gitaverse_ports::{GitEngine, Platform};
+use gitaverse_ports::{GitEngine, Platform, SecureRandomPort};
 use gitaverse_testing::read_model::{InMemoryReadModel, ScenarioBuilder, ScenarioCommit};
 use gitaverse_testing::{FakeClock, InMemoryDocumentStore, InMemoryFileSystem};
 use serde::Serialize;
@@ -45,6 +47,24 @@ struct NoRepos;
 impl RepoResolver for NoRepos {
     fn resolve(&self, _id: &RepoId) -> Option<(RepositoryInfo, GitEngine)> {
         None
+    }
+}
+
+/// Fixed analysis settings (the defaults).
+struct FixedAnalysis;
+
+impl AnalysisSettingsSource for FixedAnalysis {
+    fn read(&self, _repo_path: &str) -> AnalysisSettings {
+        AnalysisSettings::default()
+    }
+}
+
+/// Fixed random bytes.
+struct FixedRandom;
+
+impl SecureRandomPort for FixedRandom {
+    fn bytes(&self, length: usize) -> KResult<Vec<u8>> {
+        Ok(vec![7; length])
     }
 }
 
@@ -91,6 +111,9 @@ fn service() -> Arc<ArchitectureService> {
         documents: Arc::new(InMemoryDocumentStore::new()),
         clock: Arc::new(FakeClock::new()),
         pool: Arc::new(InlinePool),
+        gateway: None,
+        analysis_settings: Arc::new(FixedAnalysis),
+        random: Arc::new(FixedRandom),
     }))
 }
 
@@ -820,6 +843,9 @@ fn history_rig() -> (Rig, String, String) {
         documents: Arc::new(InMemoryDocumentStore::new()),
         clock: Arc::new(FakeClock::new()),
         pool: Arc::new(InlinePool),
+        gateway: None,
+        analysis_settings: Arc::new(FixedAnalysis),
+        random: Arc::new(FixedRandom),
     }));
     let methods = architecture_methods(ArchitectureApiDeps { service })
         .methods()
