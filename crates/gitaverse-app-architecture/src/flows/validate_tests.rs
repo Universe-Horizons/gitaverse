@@ -22,6 +22,7 @@ fn window(c: &ElementId, path: &str, start: u32, lines: u32) -> Window {
         path: Arc::from(path),
         start,
         lines: (0..lines).map(|i| format!("line {i}")).collect(),
+        whole_file: false,
     }
 }
 

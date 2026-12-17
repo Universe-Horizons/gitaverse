@@ -508,6 +508,99 @@ fn a_changed_analysis_prompt_version_never_asks_again_for_flows() {
 }
 
 #[test]
+fn every_request_that_sends_asks_even_after_consent() {
+    smol::block_on(async {
+        let r = rig().await;
+        let plan = r.prepare().await.unwrap();
+        r.cli
+            .push(ModelOutcome::text(MODEL, good_answer(&r, &plan), usage()));
+        r.run(&plan, true).await.unwrap();
+        assert_eq!(r.calls(), 1);
+        // An edited cited line, everything else the same: the record would let it through.
+        let path = r.root.join(CHECKOUT);
+        let text = std::fs::read_to_string(&path).unwrap();
+        r.write(CHECKOUT, &text.replacen('\n', " // edited\n", 1));
+        let plan = r.prepare().await.unwrap();
+        assert!(!plan.plan.cached, "another request");
+        assert_eq!(
+            plan.plan.consent,
+            ConsentNeed::Required {
+                reasons: vec![ConsentReason::EveryRequest],
+                new_paths: 0,
+            }
+        );
+        r.cli
+            .push(ModelOutcome::text(MODEL, good_answer(&r, &plan), usage()));
+        let e = r.run(&plan, false).await.unwrap_err();
+        assert_eq!(reason(&e), Some("consent_required"));
+        assert_eq!(r.calls(), 1, "nothing sent without the dialog");
+        r.run(&plan, true).await.unwrap();
+        assert_eq!(r.calls(), 2, "sent once accepted");
+    });
+}
+
+#[test]
+fn a_cached_answer_needs_no_consent_and_sends_nothing() {
+    smol::block_on(async {
+        let r = rig().await;
+        let plan = r.prepare().await.unwrap();
+        r.cli
+            .push(ModelOutcome::text(MODEL, good_answer(&r, &plan), usage()));
+        let result = r.run(&plan, true).await.unwrap();
+        let again = r.prepare().await.unwrap();
+        assert!(again.plan.cached);
+        assert_eq!(again.plan.consent, ConsentNeed::NotNeeded);
+        let phases = Mutex::new(Vec::new());
+        let hit = r
+            .service
+            .run_flows(
+                &again.plan.plan_id,
+                false,
+                &|p| phases.lock().unwrap().push(p),
+                &o(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hit, result);
+        assert_eq!(*phases.lock().unwrap(), [Phase::Done]);
+        assert_eq!(r.calls(), 1, "the cache answers, nothing is sent");
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_under_a_linked_folder_inside_the_repository_is_unreadable_and_prepare_goes_on() {
+    smol::block_on(async {
+        let r = rig().await;
+        // `services/api/linked` points at `src`, inside the repository: git refuses any path
+        // under it ("beyond a symbolic link"), so it must never be asked.
+        std::os::unix::fs::symlink("src", r.root.join("services/api/linked")).unwrap();
+        let linked = "services/api/linked/routes/checkout.ts";
+        assert!(r.root.join(linked).is_file(), "the link resolves");
+        let mut model = r.model.clone();
+        let ctr = model.containers.iter_mut().find(|c| c.id == api()).unwrap();
+        let mut e = ctr
+            .entrypoints
+            .iter()
+            .find(|e| e.evidence.lines.is_some())
+            .unwrap()
+            .clone();
+        e.evidence.path = Arc::from(linked);
+        ctr.entrypoints.push(e);
+        let plan = r
+            .service
+            .prepare_flows(r.id(), &model, &[], &o())
+            .await
+            .unwrap();
+        assert_eq!(plan.unreadable, [linked]);
+        assert!(plan.windows.iter().all(|w| w.path != linked));
+        assert!(plan.windows.iter().any(|w| w.path == CHECKOUT));
+        assert!(plan.plan.excluded.iter().all(|x| &*x.path != linked));
+        assert_eq!(r.calls(), 0);
+    });
+}
+
+#[test]
 fn unchecking_a_file_prepares_without_its_windows() {
     smol::block_on(async {
         let r = rig().await;

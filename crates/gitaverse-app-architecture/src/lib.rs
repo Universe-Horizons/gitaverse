@@ -13,7 +13,8 @@
 //!
 //! Flows with Claude (ADR-0009, "Flows with Claude"): [`ArchitectureService::prepare_flows`]
 //! chooses evidence windows of the repository's source code, renders and scans the prompt and
-//! asks for consent; [`ArchitectureService::run_flows`] sends it once through the
+//! asks for consent before every request the cache does not answer;
+//! [`ArchitectureService::run_flows`] sends it once through the
 //! `ModelGateway` of `gitaverse-app-analysis`, verifies the answer against the model and caches
 //! it; [`ArchitectureService::cached_flows`] finds the newest result again. Git repositories
 //! only, and only while "Analyse with Claude" is turned on.

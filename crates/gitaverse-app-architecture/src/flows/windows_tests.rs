@@ -1,5 +1,7 @@
 //! Window choice: the sources, the merge, the caps, the order and the line cleaning.
 
+use std::fmt::Write as _;
+
 use super::*;
 use crate::flows::tests::{
     CHECKOUT, ORDERS, WEBHOOKS, api, db, ev, relation, shop_model, stripe, user,
@@ -31,6 +33,37 @@ fn context_merging_and_the_cap_make_the_spans() {
     assert_eq!(spans(&[(500, 500)], 100), []);
     assert_eq!(spans(&[(95, 120)], 100), [(83, 100)]);
     assert_eq!(spans(&[(1, 1)], 0), []);
+}
+
+#[test]
+fn a_window_over_a_whole_short_file_says_so() {
+    let short = text_of(6);
+    let w = windows_of(&Arc::from("queue.ts"), &api(), &short, &[(3, 3)]);
+    assert_eq!(w.len(), 1);
+    assert_eq!((w[0].start, w[0].len()), (1, 6));
+    assert!(
+        w[0].whole_file,
+        "lines 1-6 of a 6-line file are the whole file"
+    );
+    let long = text_of(200);
+    let w = windows_of(&Arc::from("orders.ts"), &api(), &long, &[(100, 100)]);
+    assert_eq!(w.len(), 1);
+    assert_eq!((w[0].start, w[0].end()), (88, 112));
+    assert!(
+        !w[0].whole_file,
+        "a window in a 200-line file is not the whole file"
+    );
+    // A window from line 1 that stops before the end is not whole either.
+    let w = windows_of(&Arc::from("head.ts"), &api(), &long, &[(1, 1)]);
+    assert_eq!((w[0].start, w[0].end()), (1, 13));
+    assert!(!w[0].whole_file);
+}
+
+fn text_of(n: u32) -> String {
+    (1..=n).fold(String::new(), |mut out, i| {
+        let _ = writeln!(out, "line {i}");
+        out
+    })
 }
 
 #[test]

@@ -21,6 +21,7 @@ fn window(path: &str, start: u32, lines: &[&str]) -> Window {
         path: Arc::from(path),
         start,
         lines: lines.iter().map(|l| (*l).to_owned()).collect(),
+        whole_file: false,
     }
 }
 

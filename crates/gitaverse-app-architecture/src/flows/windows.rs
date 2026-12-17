@@ -5,14 +5,16 @@
 //! of the relations of kind calls, reads and writes, publishes, consumes, sends, authenticates and
 //! webhook, when it lies in source code (a file the detectors read as source). Pipelines and their
 //! workflow files are never a source: the deploy flow is already known, and a workflow's `env:`
-//! block can hold a value. Evidence without lines is never a window: whole files are never sent.
+//! block can hold a value. Evidence without lines is never a window.
 //!
 //! A window is the cited lines with [`CONTEXT_LINES`] before and after, merged with the next when
-//! they touch, at most [`MAX_WINDOW_LINES`] lines. Windows are ordered by container, then path,
-//! then line; the prompt numbers them W1, W2, ... in that order.
+//! they touch, at most [`MAX_WINDOW_LINES`] lines. A short file can so go whole: its window spans
+//! line 1 to its last line, and [`Window::whole_file`] says so (the dialog marks it). Windows are
+//! ordered by container, then path, then line; the prompt numbers them W1, W2, ... in that order.
 //!
 //! Each file is checked before its lines are read: a path the credential rules name, a file the
-//! user left out, a path that leaves the working folder or passes a symbolic link, a submodule,
+//! user left out, a path that leaves the working folder or passes a symbolic link (a linked
+//! folder inside the repository too, checked before git is asked), a submodule,
 //! a missing file, a file larger than the excerpt limit, an ignored file (git's own answer; if it
 //! cannot answer, nothing is prepared), a binary file, and finally a window that holds a
 //! credential-looking line. A missing file (a link and a path outside the folder included) gives
@@ -75,6 +77,8 @@ pub(crate) struct Window {
     pub(crate) start: u32,
     /// The lines, each cut at [`MAX_LINE_CHARS`] characters, control characters replaced.
     pub(crate) lines: Vec<String>,
+    /// True when it spans line 1 to the file's last line: the whole file goes.
+    pub(crate) whole_file: bool,
 }
 
 impl Window {
@@ -272,6 +276,7 @@ pub(crate) fn windows_of(
         .map(|(s, e)| Window {
             container: container.clone(),
             path: Arc::clone(path),
+            whole_file: s == 1 && e == total,
             start: s,
             lines: all
                 .iter()
@@ -315,6 +320,48 @@ async fn in_submodule(
             .await?
             .is_some()
         {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// True when a folder between `root` and the file at `rel` is a symbolic link, even one that
+/// points inside the repository: git refuses such a path ("beyond a symbolic link"), so it is
+/// never asked about it. `links` remembers the folders already looked at.
+async fn passes_linked_folder(
+    fs: &dyn FileSystemPort,
+    root: &Root,
+    rel: &str,
+    links: &mut BTreeMap<String, bool>,
+    opts: &CallOptions,
+) -> Result<bool> {
+    let parts: Vec<&str> = rel.split('/').collect();
+    let mut dir = String::new();
+    for part in parts.iter().take(parts.len().saturating_sub(1)) {
+        opts.cancel.check()?;
+        let parent = dir.clone();
+        if !dir.is_empty() {
+            dir.push('/');
+        }
+        dir.push_str(part);
+        let linked = if let Some(&linked) = links.get(&dir) {
+            linked
+        } else {
+            let folder = if parent.is_empty() {
+                root.path.clone()
+            } else {
+                root.join(&parent)
+            };
+            let linked = fs
+                .read_dir(&folder, opts)
+                .await?
+                .into_iter()
+                .any(|e| e.name == *part && e.kind == FileKind::Symlink);
+            links.insert(dir.clone(), linked);
+            linked
+        };
+        if linked {
             return Ok(true);
         }
     }
@@ -370,6 +417,7 @@ pub(crate) async fn select(
     }
     let mut out = Selected::default();
     let mut candidates: Vec<Candidate> = Vec::new();
+    let mut links: BTreeMap<String, bool> = BTreeMap::new();
     for (path, (container, ranges)) in by_path {
         opts.cancel.check()?;
         if check_relative(&path).is_err() {
@@ -396,6 +444,18 @@ pub(crate) async fn select(
             unreadable_or(e)?;
             out.unreadable.push(path.to_string());
             continue;
+        }
+        match passes_linked_folder(fs, root, &path, &mut links, opts).await {
+            Ok(false) => {}
+            Ok(true) => {
+                out.unreadable.push(path.to_string());
+                continue;
+            }
+            Err(e) => {
+                unreadable_or(e)?;
+                out.unreadable.push(path.to_string());
+                continue;
+            }
         }
         match in_submodule(fs, root, &path, opts).await {
             Ok(true) => {

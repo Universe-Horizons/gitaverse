@@ -5,7 +5,9 @@
 //! The trust model is "Analyse with Claude"'s (ADR-0007): [`prepare_flows`] and
 //! [`preview_flows`] are local; [`run_flows`] sends the prompt that was previewed, once, after
 //! consent, through the [`ModelGateway`] of `gitaverse-app-analysis` (the backends, the key and
-//! the error mapping), with its cost estimate, consent rules and spending cap. Flows are offered
+//! the error mapping), with its cost estimate and spending cap. Unlike the analysis, flows ask
+//! before every request that sends (ADR-0009): a recorded consent only keeps the reasons; only
+//! an answer from the cache, which sends nothing, needs no consent. Flows are offered
 //! for git repositories only (only git says which files are ignored), and the two
 //! `analysis.enabled` switches turn them off before anything else is done.
 //!
@@ -27,16 +29,16 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gitaverse_app_analysis::consent::{
-    ConsentRecord, SendFacts, consent_document, need_with_version,
+    ConsentRecord, SendFacts, consent_document, need_with_version, path_hash,
 };
 use gitaverse_app_analysis::cost::{
     estimate_cost_for, estimate_input_tokens, estimate_output_tokens, max_tokens_for,
 };
 use gitaverse_app_analysis::prompt::Rendered;
 use gitaverse_app_analysis::{
-    AnalysisBackend, AnalysisPlan, AnalysisSettings, ConsentNeed, CostEstimate, Cuts, Enabled,
-    ExcludeDetail, ExcludeReason, Excluded, ModelGateway, Phase, PlannedFile, budget_usd, errors,
-    repo_key, sha256_hex,
+    AnalysisBackend, AnalysisPlan, AnalysisSettings, ConsentNeed, ConsentReason, CostEstimate,
+    Cuts, Enabled, ExcludeDetail, ExcludeReason, Excluded, ModelGateway, Phase, PlannedFile,
+    budget_usd, errors, repo_key, sha256_hex,
 };
 use gitaverse_domain::{RepoId, RepositoryInfo};
 use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Message, Result, Secret};
@@ -84,6 +86,10 @@ pub struct WindowRef {
     pub start: u32,
     /// How many lines.
     pub lines: u32,
+    /// True when the window spans line 1 to the file's last line: the whole file goes (a
+    /// short file within the context lines of what was found).
+    #[serde(default)]
+    pub whole_file: bool,
 }
 
 /// What [`prepare_flows`](ArchitectureService::prepare_flows) shows before anything is sent.
@@ -195,6 +201,27 @@ impl Drop for FlightGuard<'_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.key);
+    }
+}
+
+/// The consent of a flows request that sends: what the record asks, or, when the record
+/// would let it through, [`ConsentReason::EveryRequest`], because flows ask before every
+/// request (ADR-0009). `new_paths` counts the included paths the record does not list.
+fn every_request(record: Option<&ConsentRecord>, paths: &[&str], need: ConsentNeed) -> ConsentNeed {
+    match need {
+        ConsentNeed::NotNeeded => ConsentNeed::Required {
+            reasons: vec![ConsentReason::EveryRequest],
+            new_paths: record.map_or(0, |r| {
+                u32::try_from(
+                    paths
+                        .iter()
+                        .filter(|p| r.paths.binary_search(&path_hash(p)).is_err())
+                        .count(),
+                )
+                .unwrap_or(u32::MAX)
+            }),
+        },
+        required @ ConsentNeed::Required { .. } => required,
     }
 }
 
@@ -489,6 +516,7 @@ impl ArchitectureService {
                 path: w.window.path.to_string(),
                 start: w.window.start,
                 lines: w.window.len(),
+                whole_file: w.window.whole_file,
             })
             .collect();
 
@@ -530,14 +558,22 @@ impl ArchitectureService {
             rendered,
             result_key,
         };
-        let record = self.flows_consent(&prepared.repo_key, opts).await;
-        let paths: Vec<&str> = prepared.plan.included.iter().map(|f| &*f.path).collect();
-        let consent = need_with_version(
-            record.as_ref(),
-            &Self::send_facts(&prepared, &paths),
-            FLOWS_PROMPT_VERSION,
-        );
-        prepared.plan.consent = consent;
+        prepared.plan.consent = if cached {
+            // The answer comes from the cache: nothing is sent, so nothing is asked.
+            ConsentNeed::NotNeeded
+        } else {
+            let record = self.flows_consent(&prepared.repo_key, opts).await;
+            let paths: Vec<&str> = prepared.plan.included.iter().map(|f| &*f.path).collect();
+            every_request(
+                record.as_ref(),
+                &paths,
+                need_with_version(
+                    record.as_ref(),
+                    &Self::send_facts(&prepared, &paths),
+                    FLOWS_PROMPT_VERSION,
+                ),
+            )
+        };
         let out = FlowsPlan {
             plan: prepared.plan.clone(),
             windows,
@@ -584,10 +620,11 @@ impl ArchitectureService {
         Ok(Arc::from(prepared.rendered.text()))
     }
 
-    /// Sends a prepared flows plan, once consent is recorded, verifies the answer against the
-    /// model and caches it. `progress` hears each phase of the analysis run; from
-    /// [`Phase::Waiting`] on, cancelling no longer refunds. A plan whose request is already in
-    /// the cache answers from it without a request. The key is read once (the `api-key`
+    /// Sends a prepared flows plan, verifies the answer against the model and caches it.
+    /// `progress` hears each phase of the analysis run; from [`Phase::Waiting`] on, cancelling
+    /// no longer refunds. A plan whose request is already in the cache answers from it, with
+    /// no request and no consent. Every other run sends, so it needs `accept_consent`, every
+    /// time (ADR-0009: flows ask before every request). The key is read once (the `api-key`
     /// backend), before the consent check; the consent record is written when the user
     /// accepted.
     ///
@@ -614,23 +651,6 @@ impl ArchitectureService {
         if settings.backend != prepared.settings.backend {
             return Err(errors::plan_expired());
         }
-        let key: Option<Secret> = match prepared.settings.backend {
-            AnalysisBackend::ApiKey => Some(gateway.key().await.ok_or_else(errors::no_key)?.0),
-            AnalysisBackend::ClaudeCode => None,
-        };
-        let paths: Vec<&str> = prepared.plan.included.iter().map(|f| &*f.path).collect();
-        let facts = Self::send_facts(&prepared, &paths);
-        let record = self.flows_consent(&prepared.repo_key, opts).await;
-        if need_with_version(record.as_ref(), &facts, FLOWS_PROMPT_VERSION).required()
-            && !accept_consent
-        {
-            return Err(errors::consent_required());
-        }
-        if accept_consent {
-            let record = facts.record_with_version(self.now_ms(), FLOWS_PROMPT_VERSION);
-            self.write_flows_consent(&prepared.repo_key, &record, opts)
-                .await?;
-        }
         let flight_key = prepared.result_key.clone();
         {
             let mut set = self
@@ -646,10 +666,24 @@ impl ArchitectureService {
             set: &self.flows.in_flight,
             key: flight_key,
         };
+        // A cached answer sends nothing, so it needs no key and no consent.
         if let Some(hit) = self.flows.cache.get(&prepared.result_key, opts).await? {
             progress(Phase::Done);
             return Ok(hit.result);
         }
+        let key: Option<Secret> = match prepared.settings.backend {
+            AnalysisBackend::ApiKey => Some(gateway.key().await.ok_or_else(errors::no_key)?.0),
+            AnalysisBackend::ClaudeCode => None,
+        };
+        // Flows ask before every request that sends (ADR-0009): no record lets one through.
+        if !accept_consent {
+            return Err(errors::consent_required());
+        }
+        let paths: Vec<&str> = prepared.plan.included.iter().map(|f| &*f.path).collect();
+        let record = Self::send_facts(&prepared, &paths)
+            .record_with_version(self.now_ms(), FLOWS_PROMPT_VERSION);
+        self.write_flows_consent(&prepared.repo_key, &record, opts)
+            .await?;
         self.send_flows(&gateway, &prepared, key.as_ref(), progress, opts)
             .await
     }

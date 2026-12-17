@@ -993,6 +993,95 @@ fn consent_then_run_verifies_caches_and_records_the_flows_consent() {
 }
 
 #[test]
+fn every_request_that_sends_asks_even_after_consent() {
+    let r = rig();
+    let first = r.prepare().unwrap();
+    r.answer(&good_answer());
+    r.run(&first, true).unwrap();
+    assert_eq!(r.model_calls(), 1);
+    // An edited cited line: a new request, with the same model, effort, backend, prompt
+    // version and about the same bytes. The record would let it through; flows ask anyway.
+    r.fs.seed([(
+        format!("/repo/{CHECKOUT}"),
+        text(
+            40,
+            "checkout",
+            &[(10, "checkoutRouter.post('/v2', async (req, res) => {")],
+        ),
+    )]);
+    let plan = r.prepare().unwrap();
+    assert!(!plan.plan.cached);
+    assert_eq!(
+        plan.plan.consent,
+        ConsentNeed::Required {
+            reasons: vec![ConsentReason::EveryRequest],
+            new_paths: 0,
+        }
+    );
+    let e = r.run(&plan, false).unwrap_err();
+    assert_eq!(reason(&e), Some("consent_required"));
+    assert_eq!(r.model_calls(), 1, "nothing sent without the dialog");
+    r.answer(&good_answer());
+    r.run(&plan, true).unwrap();
+    assert_eq!(r.model_calls(), 2, "sent once the user accepted");
+    // A new file the record does not list is counted.
+    r.fs.seed([(
+        "/repo/services/api/src/extra.ts".to_owned(),
+        text(30, "extra", &[]),
+    )]);
+    let mut model = r.model.clone();
+    model
+        .containers
+        .iter_mut()
+        .find(|c| c.id == api())
+        .unwrap()
+        .entrypoints
+        .push(entry(
+            EntrypointKind::Http,
+            "GET",
+            "/extra",
+            "services/api/src/extra.ts",
+            15,
+        ));
+    let wider = r.prepare_with(&model, &[]).unwrap();
+    assert_eq!(
+        wider.plan.consent,
+        ConsentNeed::Required {
+            reasons: vec![ConsentReason::EveryRequest],
+            new_paths: 1,
+        }
+    );
+    let e = r.run(&wider, false).unwrap_err();
+    assert_eq!(reason(&e), Some("consent_required"));
+    assert_eq!(r.model_calls(), 2);
+}
+
+#[test]
+fn a_cached_answer_needs_no_consent_and_sends_nothing() {
+    let r = rig();
+    let first = r.prepare().unwrap();
+    r.answer(&good_answer());
+    let result = r.run(&first, true).unwrap();
+    let names = r.store.names();
+    let plan = r.prepare().unwrap();
+    assert!(plan.plan.cached);
+    assert_eq!(plan.plan.consent, ConsentNeed::NotNeeded);
+    let calls = r.model_calls();
+    let phases = Mutex::new(Vec::new());
+    let hit = block_on(r.service.run_flows(
+        &plan.plan.plan_id,
+        false,
+        &|p| phases.lock().unwrap().push(p),
+        &o(),
+    ))
+    .unwrap();
+    assert_eq!(hit, result);
+    assert_eq!(*phases.lock().unwrap(), [Phase::Done]);
+    assert_eq!(r.model_calls(), calls, "the cache answers, nothing is sent");
+    assert_eq!(r.store.names(), names, "no consent is written for a hit");
+}
+
+#[test]
 fn a_cut_off_answer_is_not_cached_and_reports_its_cost() {
     let r = rig();
     let plan = r.prepare().unwrap();
@@ -1131,7 +1220,7 @@ fn the_records_of_the_api_serialise_with_camel_case_names_and_read_back() {
     assert!(v.get("unreadable").is_some());
     assert_eq!(
         v["windows"][0],
-        json!({ "id": "W1", "path": CHECKOUT, "start": 1, "lines": 24 })
+        json!({ "id": "W1", "path": CHECKOUT, "start": 1, "lines": 24, "wholeFile": false })
     );
     let back: FlowsPlan = serde_json::from_value(v).unwrap();
     assert_eq!(back, plan);
