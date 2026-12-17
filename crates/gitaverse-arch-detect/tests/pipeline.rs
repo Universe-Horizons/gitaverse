@@ -407,7 +407,82 @@ fn deployment_files_under_examples_give_no_part_and_are_counted() {
         );
         assert_eq!(
             coverage_notes(&m),
-            ["3 deployment files under examples were not read."]
+            [
+                "3 files under examples (manifests, deployment files, schemas, env files) were not read."
+            ]
+        );
+    }
+}
+
+#[test]
+fn an_example_app_under_examples_is_no_service_and_is_counted() {
+    let (tree, files) = files_of(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "scripts": {"start": "node src/server.js"}}"#,
+        ),
+        ("src/server.ts", "import Stripe from 'stripe';\n"),
+        (
+            "examples/shop/package.json",
+            r#"{"name": "shop-example", "scripts": {"start": "node index.js"}, "dependencies": {"pg": "8.0.0"}}"#,
+        ),
+        (
+            "examples/shop/index.ts",
+            "import sendgrid from '@sendgrid/mail';\n",
+        ),
+        (
+            "examples/shop/.env.example",
+            "SHOP_EXAMPLE_TOKEN=placeholder\n",
+        ),
+        (
+            "packages/sdk/examples/widget/package.json",
+            r#"{"name": "widget-example", "scripts": {"start": "node index.js"}}"#,
+        ),
+        (
+            "examples/shop/fixtures/package.json",
+            r#"{"name": "fixture-app", "scripts": {"start": "node index.js"}}"#,
+        ),
+        (
+            "my-examples/demo/package.json",
+            r#"{"name": "demo-app", "scripts": {"start": "node index.js"}}"#,
+        ),
+    ]);
+    let planned = plan(&tree, &Budget::default());
+    let chosen: Vec<&str> = planned.wanted.iter().map(|w| &*w.path).collect();
+    assert_eq!(
+        chosen,
+        [
+            "my-examples/demo/package.json",
+            "package.json",
+            "src/server.ts"
+        ]
+    );
+    let by_plan: Vec<SourceFile> = files
+        .iter()
+        .filter(|f| chosen.contains(&&*f.path))
+        .cloned()
+        .collect();
+    for given in [by_plan, files] {
+        let m = discover(&tree, &given, &DiscoverOptions::default()).unwrap();
+        let all = format!("{m:?}");
+        for absent in [
+            "shop-example",
+            "widget-example",
+            "fixture-app",
+            "sendgrid",
+            "SendGrid",
+            "SHOP_EXAMPLE_TOKEN",
+        ] {
+            assert!(!all.contains(absent), "{absent}: {all}");
+        }
+        assert!(all.contains("demo-app"), "my-examples/ is read: {all}");
+        assert_eq!(
+            coverage_notes(&m),
+            [
+                "1 build, bench or example source file (build.rs, benches, examples) was not read.",
+                "1 file in test data folders (fixtures, testdata, golden, snapshots) was not read.",
+                "3 files under examples (manifests, deployment files, schemas, env files) were not read.",
+            ]
         );
     }
 }

@@ -193,10 +193,66 @@ fn near_misses_of_build_scripts_benches_and_examples_are_kept() {
 }
 
 #[test]
-fn manifests_under_examples_are_still_read() {
+fn manifests_schemas_and_env_files_under_examples_are_left_out() {
+    let paths = [
+        "examples/demo/package.json",
+        "examples/demo/index.ts",
+        "examples/demo/.env.example",
+        "examples/demo/prisma/schema.prisma",
+        "examples/py/pyproject.toml",
+        "examples/go/go.mod",
+        "examples/jvm/pom.xml",
+        "examples/jvm/build.gradle.kts",
+        "examples/net/Shop.csproj",
+        "examples/rs/Cargo.toml",
+        "examples/db/migrations/001_init.sql",
+    ];
+    for path in paths {
+        assert!(
+            super::wanted_by_detectors(path, None).is_some(),
+            "a detector wants {path}"
+        );
+    }
+    let mut all = paths.to_vec();
+    all.push("services/api/package.json");
     assert_eq!(
-        chosen(&["examples/demo/package.json", "examples/demo/index.ts"]),
-        [("examples/demo/package.json".to_owned(), FileRole::Manifest)]
+        chosen(&all),
+        [("services/api/package.json".to_owned(), FileRole::Manifest)]
+    );
+}
+
+#[test]
+fn an_examples_folder_at_any_depth_is_left_out() {
+    assert_eq!(
+        chosen(&[
+            "packages/sdk/examples/shop/package.json",
+            "a/b/c/examples/d/Dockerfile",
+            "crates/x/examples/Cargo.toml",
+            "packages/sdk/package.json",
+        ]),
+        [("packages/sdk/package.json".to_owned(), FileRole::Manifest)]
+    );
+}
+
+#[test]
+fn near_misses_of_examples_folders_are_read() {
+    let wanted: Vec<String> = chosen(&[
+        "examples-foo/package.json",
+        "my-examples/package.json",
+        "packages/examples.d/package.json",
+        "examples/package.json",
+    ])
+    .into_iter()
+    .map(|(p, _)| p)
+    .collect();
+    // `examples/package.json` sits in a folder named `examples` (the root's examples folder).
+    assert_eq!(
+        wanted,
+        [
+            "examples-foo/package.json",
+            "my-examples/package.json",
+            "packages/examples.d/package.json",
+        ]
     );
 }
 
@@ -224,13 +280,10 @@ fn deployment_files_under_examples_are_left_out() {
         );
     }
     let mut paths = EXAMPLE_DEPLOYMENTS.to_vec();
-    paths.extend(["k8s/deployment.yaml", "examples/demo/package.json"]);
+    paths.push("k8s/deployment.yaml");
     assert_eq!(
         chosen(&paths),
-        [
-            ("examples/demo/package.json".to_owned(), FileRole::Manifest),
-            ("k8s/deployment.yaml".to_owned(), FileRole::Deployment),
-        ]
+        [("k8s/deployment.yaml".to_owned(), FileRole::Deployment)]
     );
 }
 
@@ -256,25 +309,32 @@ fn near_misses_of_example_deployments_are_kept() {
 }
 
 #[test]
-fn deployment_files_under_examples_are_counted_once_each() {
+fn files_under_examples_are_counted_once_each() {
     let mut paths: Vec<(&str, u64)> = EXAMPLE_DEPLOYMENTS.iter().map(|p| (*p, 10)).collect();
     paths.extend([
         // Listed twice: counted once.
         ("examples/k8s/deployment.yaml", 10),
         // Test data first.
         ("crates/x/tests/fixtures/examples/Dockerfile", 10),
-        // Read as now.
+        // Test data first, at any depth under examples too.
+        ("examples/demo/fixtures/package.json", 10),
+        // Read.
         ("k8s/deployment.yaml", 10),
+        ("examples-foo/package.json", 10),
+        // Left out like the deployment files.
         ("examples/demo/package.json", 10),
+        ("examples/demo/prisma/schema.prisma", 10),
+        // Wanted by no detector (pipelines are read at the root only): not counted.
+        ("examples/README.md", 10),
         ("examples/.github/workflows/ci.yml", 10),
     ]);
     assert_eq!(
         left_out_counts(&tree(&paths)),
         LeftOut {
-            test_data: 1,
+            test_data: 2,
             test_code: 0,
             not_the_program: 0,
-            example_deployments: 9,
+            example_files: 11,
         }
     );
 }
@@ -296,7 +356,7 @@ fn a_file_left_out_by_two_rules_counts_once_as_a_test() {
             test_data: 1,
             test_code: 2,
             not_the_program: 2,
-            example_deployments: 0,
+            example_files: 0,
         }
     );
 }

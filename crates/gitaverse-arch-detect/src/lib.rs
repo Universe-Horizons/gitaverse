@@ -117,9 +117,9 @@ pub struct ReadPlan {
 /// ([`Budget::source_files`] is `false`). Source files that are not what the program does are left out: those that
 /// `gitaverse_change_map::path_kind` calls tests, those under a folder named `examples` or
 /// `benches`, and Cargo build scripts (a `build.rs` beside a `Cargo.toml` of `tree`; any other
-/// `build.rs` is ordinary code). Deployment files under a folder named `examples` are left out
-/// too: an example is not the system. Other manifests, pipelines, schemas and env files are read
-/// wherever they are. The rest are ordered by
+/// `build.rs` is ordinary code). Every other file under a folder named exactly `examples`, at any
+/// depth, is left out too (package manifests, deployment files, schemas, env files):
+/// an example is not the system. The rest are ordered by
 /// role (manifests, deployment files, pipelines, schemas, env names, source) then by path, so a
 /// cut costs the least certain evidence first. Each budget that is hit adds a [`Cut`] saying how
 /// many files it left out: the listing (the first files by path are kept), bytes per file (a file
@@ -184,10 +184,10 @@ pub fn assemble(facts: Facts, options: &DiscoverOptions) -> Result<ArchModel> {
 ///
 /// Whatever the caller passes, files under test-data folders, source files that
 /// `gitaverse_change_map::path_kind` calls tests, build, bench and example source files, and
-/// deployment files under a folder named `examples` (as [`plan`] leaves them out) are left out
+/// every other file under a folder named `examples` (as [`plan`] leaves them out) are left out
 /// first, and up to four coverage notes say how many of each the tree holds (a file both a test
-/// and an example counts once, as a test). The detectors do not see an example's deployment file
-/// in the tree either, so none counts a detector as found. Those notes
+/// and an example counts once, as a test). The detectors do not see any file under `examples` in
+/// the tree either, so none counts a detector as found. Those notes
 /// name and cite nothing, so the export leaves them out. The coverage counts the files listed and
 /// read and the bytes read; the model's `detectors` is [`DETECTORS_VERSION`].
 ///

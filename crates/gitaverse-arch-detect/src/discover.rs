@@ -1,8 +1,8 @@
-//! The whole pure pipeline: test data, test code, build scripts, benches, examples and the
-//! deployment files of examples left out, every detector, assembly and the coverage.
+//! The whole pure pipeline: test data, test code, build scripts, benches and every file under
+//! examples left out, every detector, assembly and the coverage.
 //!
 //! Up to four coverage notes count what was left out: test-data files, test source files,
-//! build, bench and example source files, and deployment files under examples. These notes name
+//! build, bench and example source files, and the other files under examples. These notes name
 //! nothing and cite nothing on purpose (no `about`, no evidence): the export leaves such a note
 //! out, because a count that changes whenever a file is added does not belong in an exported
 //! document. The model and the view still show them.
@@ -14,8 +14,8 @@ use gitaverse_kernel::Result;
 use crate::DiscoverOptions;
 use crate::assemble::{assemble, note};
 use crate::plan::{
-    LeftOut, cargo_dirs, is_build_bench_or_example, is_example_deployment, is_test_source,
-    left_out_counts, wanted_by_detectors,
+    LeftOut, cargo_dirs, is_build_bench_or_example, is_test_source, is_under_examples,
+    left_out_counts,
 };
 use crate::walk::is_test_data;
 
@@ -28,7 +28,7 @@ pub(crate) fn discover(
         test_data,
         test_code,
         not_the_program,
-        example_deployments,
+        example_files,
     } = left_out_counts(tree);
     let listed = u64::try_from(tree.len()).unwrap_or(u64::MAX);
     let cargo = cargo_dirs(tree);
@@ -38,19 +38,15 @@ pub(crate) fn discover(
             !is_test_data(&f.path)
                 && !is_test_source(&f.path, f.role)
                 && !is_build_bench_or_example(&f.path, f.role, &cargo)
-                && !is_example_deployment(&f.path, f.role)
+                && !is_under_examples(&f.path)
         })
         .cloned()
         .collect();
-    // The detectors see no deployment file of an example in the tree either: no fact comes from
-    // one, and a detector is not counted as found because of one.
+    // The detectors see no file under examples in the tree either: no fact comes from one, and a
+    // detector is not counted as found because of one.
     let tree: Vec<TreeEntry> = tree
         .iter()
-        .filter(|t| {
-            !is_test_data(&t.path)
-                && !wanted_by_detectors(&t.path, t.size)
-                    .is_some_and(|w| is_example_deployment(&w.path, w.role))
-        })
+        .filter(|t| !is_test_data(&t.path) && !is_under_examples(&t.path))
         .cloned()
         .collect();
 
@@ -102,14 +98,14 @@ pub(crate) fn discover(
             Vec::new(),
         ));
     }
-    if example_deployments > 0 {
+    if example_files > 0 {
         facts.notes.push(note(
             NoteKind::Coverage,
-            if example_deployments == 1 {
-                "1 deployment file under examples was not read.".to_owned()
-            } else {
-                format!("{example_deployments} deployment files under examples were not read.")
-            },
+            format!(
+                "{example_files} {} under examples (manifests, deployment files, schemas, env files) {} not read.",
+                if example_files == 1 { "file" } else { "files" },
+                if example_files == 1 { "was" } else { "were" }
+            ),
             Vec::new(),
             Vec::new(),
         ));

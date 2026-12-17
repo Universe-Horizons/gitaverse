@@ -75,16 +75,14 @@ pub(crate) fn is_build_bench_or_example(
     in_folder || (name == "build.rs" && cargo.contains(dir))
 }
 
-/// A deployment file under a folder named `examples` (an example's Dockerfile, Kubernetes
-/// manifest, Helm chart, Terraform module, ...): an example is not the system, as for
-/// [`is_build_bench_or_example`]. The folder is named exactly `examples` (`my-examples/` is not
-/// one, and neither is a file named `examples.yaml`); manifests, pipelines, schemas and env
-/// names under it are read as usual.
-pub(crate) fn is_example_deployment(path: &str, role: FileRole) -> bool {
-    role == FileRole::Deployment
-        && path
-            .rsplit_once('/')
-            .is_some_and(|(dir, _)| dir.split('/').any(|segment| segment == "examples"))
+/// A file under a folder named exactly `examples`, at any depth (an example app's package
+/// manifest, its Dockerfile, Kubernetes manifest, Helm chart or Terraform module, its schema
+/// or env file): an example is not the system, as for [`is_build_bench_or_example`].
+/// `my-examples/` and `examples-foo/` are not such a folder, and neither is a file named
+/// `examples.yaml`.
+pub(crate) fn is_under_examples(path: &str) -> bool {
+    path.rsplit_once('/')
+        .is_some_and(|(dir, _)| dir.split('/').any(|segment| segment == "examples"))
 }
 
 /// A cut of `left_out` files by `limit`, whose value was `max`.
@@ -118,8 +116,8 @@ pub(crate) fn plan(tree: &[TreeEntry], budget: &Budget) -> ReadPlan {
         ));
     }
 
-    // What the detectors want, test data, test code, build scripts, benches, examples and the
-    // deployment files of examples left out.
+    // What the detectors want, test data, test code, build scripts, benches and every file
+    // under examples left out.
     let cargo = cargo_dirs(tree);
     let mut wanted: Vec<(Wanted, Option<u64>)> = Vec::new();
     for entry in listed {
@@ -134,7 +132,7 @@ pub(crate) fn plan(tree: &[TreeEntry], budget: &Budget) -> ReadPlan {
         if (!budget.source_files && w.role == FileRole::Source)
             || is_test_source(&w.path, w.role)
             || is_build_bench_or_example(&w.path, w.role, &cargo)
-            || is_example_deployment(&w.path, w.role)
+            || is_under_examples(&w.path)
         {
             continue;
         }
@@ -217,14 +215,15 @@ pub(crate) struct LeftOut {
     pub(crate) test_code: u64,
     /// Source files a detector wants that are build scripts, benches or examples (and not tests).
     pub(crate) not_the_program: u64,
-    /// Deployment files a detector wants that lie under a folder named `examples`.
-    pub(crate) example_deployments: u64,
+    /// The other files a detector wants that lie under a folder named `examples` (manifests,
+    /// deployment files, schemas, env files).
+    pub(crate) example_files: u64,
 }
 
 /// How many files of `tree` are test data, how many are source files a detector wants that the
-/// repository's rule calls tests, and how many of the others are build scripts, benches or
-/// examples, and how many are deployment files under a folder named `examples`. A file counts
-/// once: test data first, then test code.
+/// repository's rule calls tests, how many of the others are build, bench or example source
+/// files, and how many are any other file a detector wants under a folder named `examples`. A
+/// file counts once: test data first, then test code, then source files.
 pub(crate) fn left_out_counts(tree: &[TreeEntry]) -> LeftOut {
     let cargo = cargo_dirs(tree);
     let mut seen: BTreeSet<&str> = BTreeSet::new();
@@ -244,8 +243,8 @@ pub(crate) fn left_out_counts(tree: &[TreeEntry]) -> LeftOut {
             out.test_code += 1;
         } else if is_build_bench_or_example(&w.path, w.role, &cargo) {
             out.not_the_program += 1;
-        } else if is_example_deployment(&w.path, w.role) {
-            out.example_deployments += 1;
+        } else if is_under_examples(&w.path) {
+            out.example_files += 1;
         }
     }
     out
