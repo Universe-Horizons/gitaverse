@@ -204,12 +204,19 @@ fn registers_every_method_and_event_in_order() {
             "architecture.summary",
             "architecture.excerptAt",
             "architecture.cache.clear",
+            "architecture.flows.prepare",
+            "architecture.flows.preview",
+            "architecture.flows.run",
+            "architecture.flows.cached",
         ]
     );
     let group = architecture_methods(ArchitectureApiDeps { service: service() });
     assert_eq!(group.name(), "architecture");
     assert_eq!(group.event_names(), ARCHITECTURE_EVENT_NAMES);
-    assert_eq!(ARCHITECTURE_EVENT_NAMES, ["architecture.progress"]);
+    assert_eq!(
+        ARCHITECTURE_EVENT_NAMES,
+        ["architecture.progress", "architecture.flows.progress"]
+    );
 }
 
 #[test]

@@ -5,6 +5,7 @@
 //! [`ArchitectureBaselineRevisions`].
 
 use gitaverse_api::{Issues, Validate, check};
+use gitaverse_application::analysis::Phase as RunPhase;
 use gitaverse_application::architecture::model::{ArchDocument, ArchModel, ExportSections};
 use gitaverse_application::architecture::{
     Baselines, ExportChoice, MAX_SINCE_CHARS, Phase, RevInfo, RootSummary,
@@ -343,4 +344,106 @@ impl From<Baselines> for ArchitectureBaselineRevisions {
                 .collect(),
         }
     }
+}
+
+/// The most paths of the `excluded` list of `architecture.flows.prepare`.
+pub const MAX_FLOWS_EXCLUDED: usize = 10_000;
+
+/// `architecture.flows.prepare`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureFlowsPrepareParams {
+    /// The open repository (a git repository: only git says which files are ignored).
+    pub repo_id: String,
+    /// The model whose catalogue and evidence the flows are found from.
+    pub model: ArchModel,
+    /// Source files whose default inclusion the user flipped.
+    #[serde(default)]
+    pub excluded: Vec<String>,
+}
+
+impl Validate for ArchitectureFlowsPrepareParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("repoId", |i| check::repo_id(i, &self.repo_id));
+        issues.field("excluded", |i| {
+            check::max_items(i, self.excluded.len(), MAX_FLOWS_EXCLUDED);
+            check::each(i, &self.excluded, |i, p| check::repo_relative_path(i, p));
+        });
+    }
+}
+
+/// The id of a prepared plan: 1 to 64 hexadecimal characters.
+fn plan_id(issues: &mut Issues, id: &str) {
+    check::len_between(issues, id, 1, 64);
+    check::refine(
+        issues,
+        id.chars().all(|c| c.is_ascii_hexdigit()),
+        "a plan id is hexadecimal",
+    );
+}
+
+/// `architecture.flows.preview`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureFlowsPreviewParams {
+    /// The prepared plan.
+    pub plan_id: String,
+}
+
+impl Validate for ArchitectureFlowsPreviewParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("planId", |i| plan_id(i, &self.plan_id));
+    }
+}
+
+/// `architecture.flows.preview` result: the exact prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchitectureFlowsPreviewResult {
+    /// The prompt text, as it will be sent.
+    pub text: String,
+}
+
+/// `architecture.flows.run`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureFlowsRunParams {
+    /// The prepared plan.
+    pub plan_id: String,
+    /// The user confirmed what will be sent.
+    #[serde(default)]
+    pub accept_consent: bool,
+}
+
+impl Validate for ArchitectureFlowsRunParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("planId", |i| plan_id(i, &self.plan_id));
+    }
+}
+
+/// `architecture.flows.cached`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureFlowsCachedParams {
+    /// The open repository.
+    pub repo_id: String,
+    /// The current model, which the stored flows are checked against.
+    pub model: ArchModel,
+}
+
+impl Validate for ArchitectureFlowsCachedParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("repoId", |i| check::repo_id(i, &self.repo_id));
+    }
+}
+
+/// `architecture.flows.progress`: the phase a flows run reached. The phase is the analysis
+/// run's (`gitaverse_application::analysis::Phase`), not discovery's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchitectureFlowsProgressPayload {
+    /// The plan being run.
+    pub plan_id: String,
+    /// The phase reached.
+    pub phase: RunPhase,
 }

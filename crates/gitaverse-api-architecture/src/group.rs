@@ -6,30 +6,35 @@ use std::sync::Arc;
 use gitaverse_api::{
     EmptyParams, EventScope, Method, MethodGroup, MethodGroupBuilder, NoParams, RequestContext,
 };
+use gitaverse_application::analysis::Phase as RunPhase;
 use gitaverse_application::architecture::model::{ArchDocument, ArchModel};
 use gitaverse_application::architecture::{
-    Ages, ArchitectureService, Discovered, DiscoveredAt, Excerpt, ExportChanges, ExportPlan,
-    ExportRequest, Progress,
+    Ages, ArchitectureService, CachedFlows, Discovered, DiscoveredAt, Excerpt, ExportChanges,
+    ExportPlan, ExportRequest, FlowsPlan, FlowsResult, Progress,
 };
 use gitaverse_domain::RepoId;
 use gitaverse_kernel::Result;
 
-use crate::events::ArchitectureProgress;
+use crate::events::{ArchitectureFlowsProgress, ArchitectureProgress};
 use crate::methods::{
     ArchitectureAges, ArchitectureBaselines, ArchitectureCacheClear, ArchitectureDiscover,
     ArchitectureDiscoverAt, ArchitectureExcerpt, ArchitectureExcerptAt, ArchitectureExportPreview,
-    ArchitectureExportWrite, ArchitectureSavedRead, ArchitectureSavedWrite, ArchitectureSummary,
+    ArchitectureExportWrite, ArchitectureFlowsCached, ArchitectureFlowsPrepare,
+    ArchitectureFlowsPreview, ArchitectureFlowsRun, ArchitectureSavedRead, ArchitectureSavedWrite,
+    ArchitectureSummary,
 };
 use crate::schemas::{
     ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
     ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportParams,
-    ArchitectureExportWritten, ArchitectureProgressPayload, ArchitectureRepoParams,
-    ArchitectureRootParams, ArchitectureSavedWriteParams, ArchitectureSummaries,
-    ArchitectureSummaryParams,
+    ArchitectureExportWritten, ArchitectureFlowsCachedParams, ArchitectureFlowsPrepareParams,
+    ArchitectureFlowsPreviewParams, ArchitectureFlowsPreviewResult,
+    ArchitectureFlowsProgressPayload, ArchitectureFlowsRunParams, ArchitectureProgressPayload,
+    ArchitectureRepoParams, ArchitectureRootParams, ArchitectureSavedWriteParams,
+    ArchitectureSummaries, ArchitectureSummaryParams,
 };
 
 /// Every method name, in registration order.
-pub const ARCHITECTURE_METHOD_NAMES: [&str; 12] = [
+pub const ARCHITECTURE_METHOD_NAMES: [&str; 16] = [
     "architecture.discover",
     "architecture.saved.read",
     "architecture.saved.write",
@@ -42,10 +47,15 @@ pub const ARCHITECTURE_METHOD_NAMES: [&str; 12] = [
     "architecture.summary",
     "architecture.excerptAt",
     "architecture.cache.clear",
+    "architecture.flows.prepare",
+    "architecture.flows.preview",
+    "architecture.flows.run",
+    "architecture.flows.cached",
 ];
 
 /// Every event name.
-pub const ARCHITECTURE_EVENT_NAMES: [&str; 1] = ["architecture.progress"];
+pub const ARCHITECTURE_EVENT_NAMES: [&str; 2] =
+    ["architecture.progress", "architecture.flows.progress"];
 
 /// What the group serves.
 #[derive(Clone)]
@@ -207,6 +217,55 @@ async fn cache_clear(
     s.clear_cache(ctx.options()).await.map(|()| EmptyParams {})
 }
 
+async fn flows_prepare(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    p: ArchitectureFlowsPrepareParams,
+) -> Result<FlowsPlan> {
+    let repo = RepoId::parse(&p.repo_id)?;
+    s.prepare_flows(&repo, &p.model, &p.excluded, ctx.options())
+        .await
+}
+
+async fn flows_preview(
+    s: Arc<ArchitectureService>,
+    _ctx: RequestContext,
+    p: ArchitectureFlowsPreviewParams,
+) -> Result<ArchitectureFlowsPreviewResult> {
+    Ok(ArchitectureFlowsPreviewResult {
+        text: s.preview_flows(&p.plan_id)?.to_string(),
+    })
+}
+
+async fn flows_run(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    p: ArchitectureFlowsRunParams,
+) -> Result<FlowsResult> {
+    let emitter = ctx.clone();
+    let plan_id = p.plan_id.clone();
+    let progress = move |phase: RunPhase| {
+        emitter.emit::<ArchitectureFlowsProgress>(
+            ArchitectureFlowsProgressPayload {
+                plan_id: plan_id.clone(),
+                phase,
+            },
+            EventScope::all(),
+        );
+    };
+    s.run_flows(&p.plan_id, p.accept_consent, &progress, ctx.options())
+        .await
+}
+
+async fn flows_cached(
+    s: Arc<ArchitectureService>,
+    ctx: RequestContext,
+    p: ArchitectureFlowsCachedParams,
+) -> Result<Option<CachedFlows>> {
+    let repo = RepoId::parse(&p.repo_id)?;
+    s.cached_flows(&repo, &p.model, ctx.options()).await
+}
+
 /// Builds the `architecture` group.
 pub fn architecture_methods(deps: ArchitectureApiDeps) -> MethodGroup {
     let s = deps.service;
@@ -223,5 +282,11 @@ pub fn architecture_methods(deps: ArchitectureApiDeps) -> MethodGroup {
     let b = on::<ArchitectureSummary, _, _>(b, &s, summary);
     let b = on::<ArchitectureExcerptAt, _, _>(b, &s, excerpt_at);
     let b = on::<ArchitectureCacheClear, _, _>(b, &s, cache_clear);
-    b.event::<ArchitectureProgress>().build()
+    let b = on::<ArchitectureFlowsPrepare, _, _>(b, &s, flows_prepare);
+    let b = on::<ArchitectureFlowsPreview, _, _>(b, &s, flows_preview);
+    let b = on::<ArchitectureFlowsRun, _, _>(b, &s, flows_run);
+    let b = on::<ArchitectureFlowsCached, _, _>(b, &s, flows_cached);
+    b.event::<ArchitectureProgress>()
+        .event::<ArchitectureFlowsProgress>()
+        .build()
 }

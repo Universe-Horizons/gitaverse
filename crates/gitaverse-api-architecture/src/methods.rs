@@ -2,13 +2,17 @@
 
 use gitaverse_api::{EmptyParams, NoParams, api_method};
 use gitaverse_application::architecture::model::ArchDocument;
-use gitaverse_application::architecture::{Ages, Discovered, DiscoveredAt, Excerpt, ExportPlan};
+use gitaverse_application::architecture::{
+    Ages, CachedFlows, Discovered, DiscoveredAt, Excerpt, ExportPlan, FlowsPlan, FlowsResult,
+};
 
 use crate::schemas::{
     ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
     ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportParams,
-    ArchitectureExportWritten, ArchitectureRepoParams, ArchitectureRootParams,
-    ArchitectureSavedWriteParams, ArchitectureSummaries, ArchitectureSummaryParams,
+    ArchitectureExportWritten, ArchitectureFlowsCachedParams, ArchitectureFlowsPrepareParams,
+    ArchitectureFlowsPreviewParams, ArchitectureFlowsPreviewResult, ArchitectureFlowsRunParams,
+    ArchitectureRepoParams, ArchitectureRootParams, ArchitectureSavedWriteParams,
+    ArchitectureSummaries, ArchitectureSummaryParams,
 };
 
 api_method! {
@@ -38,4 +42,15 @@ api_method! {
     pub ArchitectureExcerptAt = "architecture.excerptAt" (ArchitectureExcerptAtParams) -> Excerpt;
     /// `architecture.cache.clear`: empties the cache of models.
     pub ArchitectureCacheClear = "architecture.cache.clear" (NoParams) -> EmptyParams;
+    /// `architecture.flows.prepare`: chooses the evidence windows of a git repository's source,
+    /// renders and scans the prompt and answers what would be sent; nothing is sent.
+    pub ArchitectureFlowsPrepare = "architecture.flows.prepare" (ArchitectureFlowsPrepareParams) -> FlowsPlan;
+    /// `architecture.flows.preview`: the exact prompt of a prepared plan; local.
+    pub ArchitectureFlowsPreview = "architecture.flows.preview" (ArchitectureFlowsPreviewParams) -> ArchitectureFlowsPreviewResult;
+    /// `architecture.flows.run`: sends a prepared plan once, after consent, and verifies the
+    /// answer against the model. `architecture.flows.progress` events follow its phases.
+    pub ArchitectureFlowsRun = "architecture.flows.run" (ArchitectureFlowsRunParams) -> FlowsResult;
+    /// `architecture.flows.cached`: the newest stored flows of the repository, checked against
+    /// the current model; reads no repository file and sends nothing.
+    pub ArchitectureFlowsCached = "architecture.flows.cached" (ArchitectureFlowsCachedParams) -> Option<CachedFlows>;
 }

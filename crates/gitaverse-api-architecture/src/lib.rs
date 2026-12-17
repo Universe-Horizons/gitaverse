@@ -6,8 +6,10 @@
 //! `architecture.saved.read`, `architecture.saved.write`, `architecture.export.preview`,
 //! `architecture.export.write`, `architecture.excerpt`; from wave 4 `architecture.discoverAt`,
 //! `architecture.baselines`, `architecture.ages`, `architecture.summary`,
-//! `architecture.excerptAt` and `architecture.cache.clear`) and its event
-//! (`architecture.progress`) return the application layer's records as they are, the model
+//! `architecture.excerptAt` and `architecture.cache.clear`; from wave 5 the flows with Claude:
+//! `architecture.flows.prepare`, `architecture.flows.preview`, `architecture.flows.run` and
+//! `architecture.flows.cached`) and its events (`architecture.progress`, and
+//! `architecture.flows.progress`, whose phase is the analysis run's) return the application layer's records as they are, the model
 //! included, named through the facade (`gitaverse_application::architecture`); the baselines,
 //! which the service answers as pairs, are served as plain records. `ElementId` is
 //! serde-transparent, so the wire carries plain strings.
