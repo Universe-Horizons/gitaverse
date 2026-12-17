@@ -418,7 +418,8 @@ pub struct FakeFlows {
     pub runs: Vec<(String, bool)>,
     /// `architecture_flows_cached` calls: repository path.
     pub cached_calls: Vec<String>,
-    /// The next `prepare` answer (default: [`fake_flows_plan`], consent asked the first time).
+    /// The next `prepare` answer (default: [`fake_flows_plan`], consent asked unless
+    /// `cached_answer`).
     pub next_prepare: Option<Result<ArchFlowsPlan, AnalysisError>>,
     /// The next `run` answer (default: [`fake_flows`]).
     pub next_run: Option<Result<ArchFlows, AnalysisError>>,
@@ -434,10 +435,14 @@ pub struct FakeFlows {
     pub hold_prepare: bool,
     /// The gates of held prepares.
     pub prepare_held: Vec<Gate>,
-    /// Consent was given once (later plans need none, unless `always_ask`).
+    /// Consent was given once: as the core, later plans still ask, with
+    /// [`ConsentReason::EveryRequest`] (flows ask before every request, ADR-0009).
     pub consented: bool,
     /// Plans always ask for consent.
     pub always_ask: bool,
+    /// Plans are answered from the cache (the core's `cached`): they send nothing and need no
+    /// consent.
+    pub cached_answer: bool,
 }
 
 /// The flows plan a [`FakeBridge`] prepares: the windows of two source files of the demo
@@ -448,6 +453,7 @@ pub fn fake_flows_plan(consent: ConsentAsk) -> ArchFlowsPlan {
         path: path.into(),
         start,
         lines,
+        whole_file: false,
     };
     ArchFlowsPlan {
         plan_id: "f1a2b3".into(),
@@ -2348,13 +2354,18 @@ impl GitBridge for FakeBridge {
         f.calls.push("prepare");
         f.prepares.push((repo_path, excluded.clone()));
         let result = f.next_prepare.take().unwrap_or_else(|| {
-            let consent = if f.always_ask {
+            let consent = if f.cached_answer {
+                ConsentAsk::default()
+            } else if f.always_ask {
                 ConsentAsk {
                     reasons: vec![ConsentReason::AlwaysConfirm],
                     new_paths: 0,
                 }
             } else if f.consented {
-                ConsentAsk::default()
+                ConsentAsk {
+                    reasons: vec![ConsentReason::EveryRequest],
+                    new_paths: 0,
+                }
             } else {
                 ConsentAsk {
                     reasons: vec![ConsentReason::First],

@@ -562,4 +562,8 @@ fn backends_and_cli_statuses_read_as_the_dialogs_show_them() {
     AnalysisSettingChange::Backend(Backend::ApiKey).apply(&mut s);
     assert_eq!(s.backend, Backend::ApiKey);
     assert_eq!(ConsentReason::BackendChanged.label(), "Backend changed");
+    assert_eq!(
+        ConsentReason::EveryRequest.label(),
+        "Flows ask before every request"
+    );
 }

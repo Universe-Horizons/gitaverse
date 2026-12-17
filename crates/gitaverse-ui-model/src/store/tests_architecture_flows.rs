@@ -153,13 +153,15 @@ fn prepare_then_consent_then_run_then_the_flows_are_ready() {
     let request = consent_request(&w.st()).unwrap();
     assert_eq!(request.purpose, ConsentPurpose::Flows);
     assert_eq!(request.title, "Send these lines to Claude?");
-    // Preview is local: no run.
-    w.store.preview_prompt();
-    w.ex.settle();
+    // The dialog opens with the exact prompt already loaded (local: no run).
     assert!(w.view().flows.preview.is_some());
-    assert!(consent_request(&w.st()).unwrap().preview.is_some());
+    assert!(request.preview.is_some(), "the prompt is shown at once");
     w.store.close_preview();
     assert!(w.view().flows.preview.is_none());
+    assert!(consent_request(&w.st()).unwrap().preview.is_none());
+    w.store.preview_prompt();
+    w.ex.settle();
+    assert!(consent_request(&w.st()).unwrap().preview.is_some());
     assert!(w.runs().is_empty());
     // Send.
     w.store.confirm_consent();
@@ -183,19 +185,68 @@ fn prepare_then_consent_then_run_then_the_flows_are_ready() {
     assert_eq!(v.flows.layout.as_deref().unwrap().title, "Checkout");
     assert_eq!(
         w.calls(),
-        ["cached", "prepare", "preview", "run"],
-        "the cached lookup of the first opening sends nothing"
+        ["cached", "prepare", "preview", "preview", "run"],
+        "the cached lookup of the first opening sends nothing; both previews are local"
     );
 }
 
 #[test]
-fn no_consent_is_asked_the_second_time() {
+fn consent_is_asked_before_every_request() {
     let w = found();
+    w.find();
+    assert_eq!(w.st().modal, Some(Modal::FlowsConsent));
+    let request = consent_request(&w.st()).unwrap();
+    assert_eq!(request.reasons, [ConsentReason::EveryRequest]);
+    assert_eq!(
+        request.again.as_deref(),
+        Some("Flows ask before every request")
+    );
+    assert!(request.preview.is_some(), "with the exact prompt");
+    assert_eq!(w.runs().len(), 1, "nothing sent before Send");
+    w.store.confirm_consent();
+    w.ex.settle();
+    assert_eq!(w.runs().len(), 2);
+    assert!(w.runs()[1].1, "sent with the user's yes");
+    assert!(matches!(w.view().flows.status, FlowsStatus::Ready(_)));
+}
+
+#[test]
+fn a_cached_answer_runs_without_the_dialog() {
+    let w = found();
+    w.bridge.lock().architecture.flows.cached_answer = true;
     w.find();
     assert_eq!(w.st().modal, None);
     assert_eq!(w.runs().len(), 2);
-    assert!(!w.runs()[1].1, "the recorded consent covers it");
+    assert!(!w.runs()[1].1, "the cache answers: nothing is sent");
+    assert!(w.view().flows.preview.is_none(), "no prompt to show");
+    assert_eq!(
+        w.calls().iter().filter(|c| **c == "preview").count(),
+        1,
+        "only the first dialog's prompt was loaded"
+    );
     assert!(matches!(w.view().flows.status, FlowsStatus::Ready(_)));
+}
+
+#[test]
+fn a_cache_that_no_longer_answers_asks_with_the_prompt() {
+    let w = found();
+    {
+        let mut b = w.bridge.lock();
+        b.architecture.flows.cached_answer = true;
+        b.architecture.flows.next_run = Some(Err(AnalysisError::new(
+            AnalysisErrorKind::ConsentRequired,
+            "consent required",
+        )));
+    }
+    w.find();
+    assert_eq!(w.st().modal, Some(Modal::FlowsConsent));
+    assert!(matches!(w.view().flows.status, FlowsStatus::Review(_)));
+    assert!(
+        consent_request(&w.st()).unwrap().preview.is_some(),
+        "the dialog shows the exact prompt"
+    );
+    assert_eq!(w.runs().len(), 2);
+    assert!(!w.runs()[1].1, "nothing was accepted, so nothing was sent");
 }
 
 #[test]
@@ -257,12 +308,10 @@ fn cancelling_the_dialog_by_its_button_or_escape_sends_nothing() {
 #[test]
 fn a_second_find_while_one_runs_sends_nothing() {
     let w = flows_tab();
-    {
-        let mut b = w.bridge.lock();
-        b.architecture.flows.consented = true;
-        b.architecture.flows.hold_run = true;
-    }
+    w.bridge.lock().architecture.flows.hold_run = true;
     w.find();
+    w.store.confirm_consent();
+    w.ex.settle();
     assert!(matches!(w.view().flows.status, FlowsStatus::Running { .. }));
     w.find();
     w.find();
@@ -300,10 +349,11 @@ fn cancel_before_sending_and_after() {
     {
         let mut b = w.bridge.lock();
         b.architecture.flows.hold_prepare = false;
-        b.architecture.flows.consented = true;
         b.architecture.flows.hold_run = true;
     }
     w.find();
+    w.store.confirm_consent();
+    w.ex.settle();
     w.bridge.emit_flows_progress("f1a2b3", Phase::Waiting);
     let v = w.view();
     assert!(matches!(
@@ -341,7 +391,6 @@ fn cancel_before_sending_and_after() {
 #[test]
 fn every_failure_kind_keeps_its_usage_and_cost() {
     let w = flows_tab();
-    w.bridge.lock().architecture.flows.consented = true;
     let kinds = [
         AnalysisErrorKind::CutOff,
         AnalysisErrorKind::Refused,
@@ -365,6 +414,8 @@ fn every_failure_kind_keeps_its_usage_and_cost() {
         e.cost_usd = Some(0.12);
         w.bridge.lock().architecture.flows.next_run = Some(Err(e.clone()));
         w.find();
+        w.store.confirm_consent();
+        w.ex.settle();
         let v = w.view();
         assert_eq!(v.flows.status, FlowsStatus::Failed(Arc::new(e)), "{kind:?}");
         assert!(v.announce_error);

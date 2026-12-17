@@ -72,6 +72,8 @@ pub struct FlowWindow {
     pub start: u32,
     /// How many lines.
     pub lines: u32,
+    /// True when the window spans line 1 to the file's last line: the whole (short) file goes.
+    pub whole_file: bool,
 }
 
 /// What a flows run would send, before anything is sent (`architecture.flows.prepare`): the
@@ -122,8 +124,8 @@ impl ArchFlowsPlan {
         backend_text(self.backend, self.budget_usd)
     }
 
-    /// The facts the consent dialog lists: as the analysis's, with numbered lines instead of
-    /// hunks.
+    /// The facts the consent dialog lists: as the analysis's, with numbered lines around what
+    /// was found instead of hunks (a short file can go whole, and its row says so).
     pub fn facts(&self) -> Vec<(&'static str, String)> {
         send_facts(
             self.backend,
@@ -132,7 +134,7 @@ impl ArchFlowsPlan {
             self.effort,
             self.included.len(),
             self.bytes,
-            "of numbered lines",
+            "of numbered lines around what was found",
             self.est_input_tokens,
             self.est_output_tokens,
             self.est_cost_usd,
@@ -149,6 +151,13 @@ impl ArchFlowsPlan {
             .collect();
         out.sort_unstable();
         out
+    }
+
+    /// True when a window of `path` covers it whole (a short file within the context lines).
+    pub fn whole_file(&self, path: &str) -> bool {
+        self.windows
+            .iter()
+            .any(|w| *w.path == *path && w.whole_file)
     }
 
     /// "lines 12-30, 41-58" (or "line 12") for `path`'s windows; empty without one.

@@ -147,7 +147,8 @@ impl ConsentRequest {
         }
     }
 
-    /// The request of the flows' `plan`: each file with the line ranges of its windows.
+    /// The request of the flows' `plan`: each file with the line ranges of its windows, and
+    /// "the whole file" when a window covers it whole.
     pub fn of_flows(plan: &ArchFlowsPlan, preview: Option<Arc<str>>) -> Self {
         Self {
             purpose: ConsentPurpose::Flows,
@@ -158,7 +159,10 @@ impl ConsentRequest {
                 .included
                 .iter()
                 .map(|f| {
-                    let ranges = plan.ranges_text(&f.path);
+                    let mut ranges = plan.ranges_text(&f.path);
+                    if plan.whole_file(&f.path) {
+                        ranges.push_str(", the whole file");
+                    }
                     let tokens = format!("about {} tokens", thousands(f.est_tokens));
                     ConsentFile {
                         path: Arc::clone(&f.path),

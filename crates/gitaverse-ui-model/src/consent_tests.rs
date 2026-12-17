@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::analysis::{AnalysisTarget, ConsentAsk, ExcludeReason};
-use crate::architecture::{ArchView, FlowsStatus};
+use crate::analysis::{AnalysisTarget, ConsentAsk, ExcludeReason, PlannedFile};
+use crate::architecture::{ArchView, FlowWindow, FlowsStatus};
 use crate::test_support::{fake_flows_plan, fake_plan};
 
 fn first() -> ConsentAsk {
@@ -99,6 +99,47 @@ fn the_request_of_a_flows_plan_lists_each_files_line_ranges() {
     assert_eq!(ConsentPurpose::Flows.send_id(), "consent-send");
     plan.included.clear();
     assert!(!ConsentRequest::of_flows(&plan, None).can_send());
+}
+
+#[test]
+fn a_file_a_window_covers_whole_says_so_and_the_fact_names_no_whole_files_rule() {
+    let mut plan = fake_flows_plan(ConsentAsk {
+        reasons: vec![ConsentReason::EveryRequest],
+        new_paths: 0,
+    });
+    plan.included.push(PlannedFile {
+        path: "services/api/src/queue.ts".into(),
+        bytes: 230,
+        est_tokens: 68,
+        layer: "Other".into(),
+    });
+    plan.windows.push(FlowWindow {
+        id: "W4".into(),
+        path: "services/api/src/queue.ts".into(),
+        start: 1,
+        lines: 6,
+        whole_file: true,
+    });
+    let r = ConsentRequest::of_flows(&plan, None);
+    let labels: Vec<String> = r.files.iter().map(ConsentFile::label).collect();
+    assert_eq!(
+        labels,
+        [
+            "services/api/src/routes/orders.ts · lines 5-8, 10-17 · about 260 tokens",
+            "services/worker/src/index.ts · line 5 · about 90 tokens",
+            "services/api/src/queue.ts · lines 1-6, the whole file · about 68 tokens"
+        ]
+    );
+    let facts: Vec<String> = r.facts.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+    assert_eq!(
+        facts[3],
+        "Files sent: 3 (6.2 KiB of numbered lines around what was found)"
+    );
+    assert!(
+        facts.iter().all(|f| !f.contains("never whole files")),
+        "{facts:?}"
+    );
+    assert_eq!(r.again.as_deref(), Some("Flows ask before every request"));
 }
 
 #[test]

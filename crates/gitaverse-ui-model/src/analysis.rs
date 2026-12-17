@@ -1121,6 +1121,8 @@ pub enum ConsentReason {
     AlwaysConfirm,
     /// Another backend.
     BackendChanged,
+    /// Flows ask before every request that sends (ADR-0009).
+    EveryRequest,
 }
 
 impl ConsentReason {
@@ -1136,6 +1138,7 @@ impl ConsentReason {
             Self::UnknownCost => "The price of this model is unknown",
             Self::AlwaysConfirm => "Always confirm is on",
             Self::BackendChanged => "Backend changed",
+            Self::EveryRequest => "Flows ask before every request",
         }
     }
 }
@@ -1374,8 +1377,8 @@ pub fn bytes_text(n: u64) -> String {
 }
 
 /// The facts a consent dialog lists before anything is sent: how it is sent, the model, the
-/// effort, the files and their bytes (`what` says what of them goes: "of hunks", "of numbered
-/// lines"), the token estimates and the cost.
+/// effort, the files and their bytes (`what` says what of them goes: "of hunks, never whole
+/// files", "of numbered lines around what was found"), the token estimates and the cost.
 #[expect(
     clippy::too_many_arguments,
     reason = "the facts of either plan, which share no type"
@@ -1398,7 +1401,7 @@ pub(crate) fn send_facts(
         ("Effort", effort.label().to_owned()),
         (
             "Files sent",
-            format!("{files} ({} {what}, never whole files)", bytes_text(bytes)),
+            format!("{files} ({} {what})", bytes_text(bytes)),
         ),
         (
             "Input tokens",
@@ -1425,7 +1428,7 @@ pub fn plan_facts(p: &AnalysisPlan) -> Vec<(&'static str, String)> {
         p.effort,
         p.included.len(),
         p.bytes,
-        "of hunks",
+        "of hunks, never whole files",
         p.est_input_tokens,
         p.est_output_tokens,
         p.est_cost_usd,

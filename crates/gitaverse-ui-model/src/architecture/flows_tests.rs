@@ -339,7 +339,7 @@ fn the_plan_lists_the_line_ranges_of_each_files_windows() {
         facts[3],
         (
             "Files sent",
-            "2 (6.2 KiB of numbered lines, never whole files)".to_owned()
+            "2 (6.2 KiB of numbered lines around what was found)".to_owned()
         )
     );
 }

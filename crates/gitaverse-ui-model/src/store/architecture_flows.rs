@@ -3,7 +3,9 @@
 //! and the keyboard's message, and the sequence's layout as state.
 //!
 //! Nothing is sent before the user presses Send in the consent dialog: [`AppStore::find_flows`]
-//! only prepares (local), and the run starts at once only when the recorded consent covers it.
+//! only prepares (local) and opens the dialog with the exact prompt already loaded (local); the
+//! run starts at once only when the cache answers it, which sends nothing (flows ask before
+//! every request that sends, ADR-0009).
 //! A second Find while one runs does nothing. Flows are offered for git repositories only; on
 //! a folder tab Find only says why. The demo shows its two hand-written flows
 //! ([`demo_flows`]) without a bridge call. A result found earlier is looked up when the Flows
@@ -255,8 +257,8 @@ impl AppStore {
     // ------------------------------------------------------------------ the run
 
     /// "Find flows with Claude" (and "Find flows again", "Try again"): prepares what would be
-    /// sent (local), then opens the consent dialog, or starts the run when the recorded consent
-    /// covers it. Does nothing while a run is prepared or sent; on a folder without git, and
+    /// sent (local), then opens the consent dialog with the exact prompt, or starts the run when
+    /// the cache answers it (nothing is sent then; flows ask before every request that sends). Does nothing while a run is prepared or sent; on a folder without git, and
     /// while the analysis waits for its own consent, a toast says why. The demo shows its two
     /// hand-written flows at once, without the bridge.
     pub fn find_flows(&self) {
@@ -333,7 +335,8 @@ impl AppStore {
     }
 
     /// A plan arrived: a failure card when flows are off, the consent dialog when consent is
-    /// needed, else the run.
+    /// needed, opened with the exact prompt already loaded (local), else the run (a cached
+    /// answer, which sends nothing).
     fn on_flows_prepared(&self, key: &str, result: Result<ArchFlowsPlan, AnalysisError>) {
         let plan = match result {
             Ok(plan) => Arc::new(plan),
@@ -369,6 +372,9 @@ impl AppStore {
             }
             true
         });
+        if waiting && consent {
+            self.load_flows_preview(key, &plan.plan_id);
+        }
         if waiting && !consent {
             self.start_flows_run(key, &plan, false);
         }
@@ -418,18 +424,23 @@ impl AppStore {
             match result {
                 Ok(r) => store.show_flows(&key, Arc::new(r), None, 0),
                 Err(e) if e.kind() == AnalysisErrorKind::ConsentRequired => {
-                    // The recorded consent no longer covers it: ask.
+                    // The cache no longer answers it, so it would send: ask, with the prompt.
+                    let mut waiting = false;
                     store.update(|s| {
                         let open = Self::flows_dialog_may_open(s, &key);
                         let Some(v) = s.architecture.views.get_mut(&key) else {
                             return false;
                         };
                         v.flows.status = FlowsStatus::Review(Arc::clone(&plan));
+                        waiting = true;
                         if open {
                             s.modal = Some(Modal::FlowsConsent);
                         }
                         true
                     });
+                    if waiting {
+                        store.load_flows_preview(&key, &plan.plan_id);
+                    }
                 }
                 Err(e) => store.fail_flows(&key, e),
             }
@@ -566,34 +577,48 @@ impl AppStore {
             match result {
                 Ok(plan) => {
                     let plan = Arc::new(plan);
+                    let mut shown = false;
                     store.edit_arch(&key, |v| {
                         if !matches!(v.flows.status, FlowsStatus::Review(_)) {
                             return false;
                         }
+                        shown = v.flows.preview.is_some();
                         v.flows.status = FlowsStatus::Review(Arc::clone(&plan));
-                        v.flows.plan = Some(plan);
+                        v.flows.plan = Some(Arc::clone(&plan));
                         v.flows.preview = None;
                         true
                     });
+                    // The prompt shown is always the new plan's.
+                    if shown {
+                        store.load_flows_preview(&key, &plan.plan_id);
+                    }
                 }
                 Err(e) => store.fail_flows(&key, e),
             }
         });
     }
 
-    /// "Preview exact prompt" in the flows consent dialog: loads the prepared prompt's text
-    /// (local).
+    /// "Preview exact prompt" in the flows consent dialog (after "Hide prompt"): loads the
+    /// prepared prompt's text (local). The dialog opens with it already loaded.
     pub fn preview_flows_prompt(&self) {
         let Some(key) = self.arch_key() else {
             return;
         };
-        let Some(bridge) = self.deps.bridge.clone().filter(|_| !self.arch_demo(&key)) else {
-            return;
-        };
         let plan_id = match self.state().active_architecture().map(|v| &v.flows.status) {
-            Some(FlowsStatus::Review(plan)) => plan.plan_id.to_string(),
+            Some(FlowsStatus::Review(plan)) => Arc::clone(&plan.plan_id),
             _ => return,
         };
+        self.load_flows_preview(&key, &plan_id);
+    }
+
+    /// Loads the prompt of `key`'s plan `plan_id` while that plan waits for consent: the local
+    /// bridge call, nothing is sent. Nothing in the demo.
+    fn load_flows_preview(&self, key: &str, plan_id: &str) {
+        let Some(bridge) = self.deps.bridge.clone().filter(|_| !self.arch_demo(key)) else {
+            return;
+        };
+        let key = key.to_owned();
+        let plan_id = plan_id.to_owned();
         let pending = bridge.architecture_flows_preview(plan_id.clone(), self.call_options());
         let me = self.me.clone();
         self.spawn(async move {
