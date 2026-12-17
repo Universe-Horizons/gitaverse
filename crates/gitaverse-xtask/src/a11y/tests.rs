@@ -1063,6 +1063,94 @@ fn architecture_changes() -> Value {
     t
 }
 
+/// The demo's Flows tab with its flows found: the flow picker, the sequence of the first flow
+/// with two participants, and its steps as a numbered list.
+fn architecture_flows() -> Value {
+    let mut t = architecture(false);
+    let nodes = t["nodes"].as_object_mut().unwrap();
+    nodes.insert(
+        "picker".to_owned(),
+        node(
+            &json!({ "role": "Group", "label": "Flow" }),
+            &["pick-checkout", "pick-emails"],
+        ),
+    );
+    nodes.insert("pick-checkout".to_owned(), control("Button", "Checkout"));
+    nodes.insert("pick-emails".to_owned(), control("Button", "Order emails"));
+    nodes.insert(
+        "sequence".to_owned(),
+        node(
+            &json!({
+                "role": "Group",
+                "label": "Checkout, sequence diagram",
+                "on_action": ["Focus"]
+            }),
+            &["web", "api", "steps"],
+        ),
+    );
+    nodes.insert("web".to_owned(), control("Button", "web, frontend"));
+    nodes.insert("api".to_owned(), control("Button", "api, service"));
+    nodes.insert(
+        "steps".to_owned(),
+        node(
+            &json!({ "role": "List", "label": "Checkout, Steps" }),
+            &["step1", "step2"],
+        ),
+    );
+    for (id, label) in [
+        ("step1", "1. user to web: place the order"),
+        ("step2", "2. web to api: POST /checkout"),
+    ] {
+        nodes.insert(
+            id.to_owned(),
+            node(&json!({ "role": "ListItem", "label": label }), &[]),
+        );
+    }
+    let top = nodes["root"]["children"].as_array_mut().unwrap();
+    for id in ["picker", "sequence"] {
+        top.push(json!(id));
+    }
+    t
+}
+
+/// "Send these lines to Claude?" over the Flows tab, in its review state: the files that go as
+/// check boxes with their line ranges, the exact prompt, Cancel and Send, the focus in the
+/// dialog.
+fn architecture_flows_consent() -> Value {
+    let mut t = architecture(false);
+    let nodes = t["nodes"].as_object_mut().unwrap();
+    nodes.insert(
+        "dialog".to_owned(),
+        node(
+            &json!({ "role": "Dialog", "label": "Send these lines to Claude?" }),
+            &["file1", "file2", "preview", "cancel", "send"],
+        ),
+    );
+    for (id, label) in [
+        (
+            "file1",
+            "services/api/src/routes/orders.ts \u{b7} lines 5-18 \u{b7} about 260 tokens",
+        ),
+        (
+            "file2",
+            "services/worker/src/index.ts \u{b7} lines 5-5 \u{b7} about 90 tokens",
+        ),
+    ] {
+        nodes.insert(id.to_owned(), control("CheckBox", label));
+    }
+    for (id, label) in [
+        ("preview", "Preview exact prompt"),
+        ("cancel", "Cancel"),
+        ("send", "Send"),
+    ] {
+        nodes.insert(id.to_owned(), control("Button", label));
+    }
+    let top = nodes["root"]["children"].as_array_mut().unwrap();
+    top.push(json!("dialog"));
+    t["gpui_focus"] = json!("send");
+    t
+}
+
 /// "Export architecture diagrams" in its Ready state: the three targets, the seven sections,
 /// Cancel and Export, the focus on the dialog.
 fn arch_export_dialog() -> Value {
@@ -1139,6 +1227,8 @@ fn passing() -> Value {
             { "name": "architecture-containers", "tree": architecture(true) },
             { "name": "dialog-arch-export", "tree": arch_export_dialog() },
             { "name": "architecture-changes", "tree": architecture_changes() },
+            { "name": "architecture-flows", "tree": architecture_flows() },
+            { "name": "architecture-flows-consent", "tree": architecture_flows_consent() },
             { "name": "diff-drawing", "tree": diff_drawing() },
             { "name": "imagination-gallery", "tree": imagination(false) },
             { "name": "imagination-editor", "tree": imagination(true) },
@@ -1184,7 +1274,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 43);
+    assert_eq!(dump.screens.len(), 45);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -1444,10 +1534,11 @@ fn a_dump_that_stopped_early_fails() {
     // of merged-work, the two of merged-lanes, the four of Go to branch, the five of the
     // changed-files screens, the seventeen of the analysis screens, the thirty-one of
     // Architecture's (eleven of its two screens, seven of its Containers diagram and thirteen
-    // of its Export dialog), the six of its changes screen, the thirty-four of Imagination's,
+    // of its Export dialog), the six of its changes screen, the five of its Flows tab and the six
+    // of the dialog that asks before lines are sent, the thirty-four of Imagination's,
     // the two of the diff pane's drawing, the ten of the folder home, the ten of the init dialog
     // and the nine of "What's new".
-    assert_eq!(f.len(), 154, "{f:?}");
+    assert_eq!(f.len(), 165, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1526,7 +1617,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 43 screens, 328 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 45 screens, 369 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -2010,6 +2101,122 @@ fn the_details_of_a_selected_part_end_with_a_named_button_back_to_the_changes() 
             "{label}: {f:?}"
         );
     }
+}
+
+#[test]
+fn the_flows_screen_needs_its_sequence_numbered_steps_participants_and_picker() {
+    // The screen as the dump writes it passes; without its flow, each name is asked for.
+    let f = messages(&findings(&passing()));
+    assert!(f.is_empty(), "{f:?}");
+    let bare = with_tree(passing(), "architecture-flows", architecture(false));
+    let f = messages(&findings(&bare));
+    for name in [
+        "no Group named Is(\"Checkout, sequence diagram\")",
+        "no List named Is(\"Checkout, Steps\")",
+        "no ListItem named Is(\"2. web to api: POST /checkout\")",
+        "no Button named Is(\"api, service\")",
+        "no Group named Is(\"Flow\")",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("architecture-flows:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    assert_eq!(f.len(), 5, "{f:?}");
+}
+
+#[test]
+fn a_step_or_a_participant_that_loses_its_words_fails() {
+    for (id, label, missing) in [
+        ("steps", "Steps", "Checkout, Steps"),
+        ("step2", "web to api: POST /checkout", "2. web to api"),
+        ("step2", "2. POST /checkout", "2. web to api"),
+        ("api", "api", "api, service"),
+        ("picker", "Pick a flow", "Is(\"Flow\")"),
+        ("sequence", "Checkout", "Checkout, sequence diagram"),
+    ] {
+        let mut t = architecture_flows();
+        t["nodes"][id]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(passing(), "architecture-flows", t)));
+        assert_eq!(f.len(), 1, "{label}: {f:?}");
+        assert!(
+            f[0].starts_with("architecture-flows:") && f[0].contains(missing),
+            "{label}: {f:?}"
+        );
+    }
+    // An item of the list without a name is an interactive node without one.
+    let mut t = architecture_flows();
+    t["nodes"]["step1"]["aria"]["label"] = json!("");
+    let f = messages(&findings(&with_tree(passing(), "architecture-flows", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("unnamed ListItem"), "{f:?}");
+}
+
+#[test]
+fn the_flows_consent_dialog_needs_its_title_files_and_buttons() {
+    let f = messages(&findings(&passing()));
+    assert!(f.is_empty(), "{f:?}");
+    // Without the dialog.
+    let bare = with_tree(passing(), "architecture-flows-consent", architecture(false));
+    let f = messages(&findings(&bare));
+    for name in [
+        "no Dialog",
+        "no Dialog named Is(\"Send these lines to Claude?\")",
+        "no CheckBox named StartsWith(\"services/api/src/routes/orders.ts \u{b7} lines \")",
+        "no Button named Is(\"Preview exact prompt\")",
+        "no Button named Is(\"Cancel\")",
+        "no Button named Is(\"Send\")",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("architecture-flows-consent:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    // The old dialog's title, a file that is not a check box, a button with another name.
+    for (id, label, missing) in [
+        (
+            "dialog",
+            "Send this change to Claude?",
+            "Send these lines to Claude?",
+        ),
+        ("send", "Analyse", "Is(\"Send\")"),
+        ("preview", "Preview", "Preview exact prompt"),
+        ("cancel", "Close", "Is(\"Cancel\")"),
+    ] {
+        let mut t = architecture_flows_consent();
+        t["nodes"][id]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(
+            passing(),
+            "architecture-flows-consent",
+            t,
+        )));
+        assert_eq!(f.len(), 1, "{label}: {f:?}");
+        assert!(
+            f[0].starts_with("architecture-flows-consent:") && f[0].contains(missing),
+            "{label}: {f:?}"
+        );
+    }
+    let mut t = architecture_flows_consent();
+    t["nodes"]["file1"]["aria"]["role"] = json!("Button");
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "architecture-flows-consent",
+        t,
+    )));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("no CheckBox named"), "{f:?}");
+    // The focus must be in the dialog.
+    let mut t = architecture_flows_consent();
+    t["gpui_focus"] = json!("toggle");
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "architecture-flows-consent",
+        t,
+    )));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("the focus is not in the dialog"), "{f:?}");
 }
 
 #[test]

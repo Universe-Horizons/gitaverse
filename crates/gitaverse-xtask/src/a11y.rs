@@ -872,6 +872,64 @@ pub const RULES: &[Rule] = &[
         why: "the legend's Fairly new group says in words how old each step is",
     },
     Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["Group"], Name::Is("Checkout, sequence diagram")),
+        why: "a flow's sequence diagram is one group named after the flow",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["List"], Name::Is("Checkout, Steps")),
+        why: "the steps of the shown flow are a numbered list named after it, because the lines of a canvas are invisible to a screen reader",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["ListItem"], Name::Is("2. web to api: POST /checkout")),
+        why: "each step is a named item with its number, its sender, its receiver and what it does",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["Button"], Name::Is("api, service")),
+        why: "a participant of a sequence is named after itself and its kind in words, as its card is",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["Group"], Name::Is("Flow")),
+        why: "once flows are found the flow picker (a named group of buttons) stands where the button Find flows with Claude was",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Dialog,
+        why: "the dialog that asks before lines of code are sent takes the focus",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Dialog"], Name::Is("Send these lines to Claude?")),
+        why: "the dialog is named by its question, which says that lines of code, not a change, are sent",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(
+            &["CheckBox"],
+            Name::StartsWith("services/api/src/routes/orders.ts · lines "),
+        ),
+        why: "each file that goes is a named check box with its line ranges, so that it can be left out",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Button"], Name::Is("Preview exact prompt")),
+        why: "the exact prompt can be read before anything is sent, with a named button",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Button"], Name::Is("Cancel")),
+        why: "the dialog is cancelled with a named button",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Button"], Name::Is("Send")),
+        why: "the lines are sent only with a named button",
+    },
+    Rule {
         screens: Screens::Prefix("imagination-"),
         expect: Expect::Node(&["Tab"], Name::EndsWith(" · Imagination")),
         why: "Imagination opens in a tab named after its repository",
