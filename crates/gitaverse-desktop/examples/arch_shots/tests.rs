@@ -84,13 +84,13 @@ fn with_a_size_every_picture_is_of_that_size_and_named_so() {
 }
 
 #[test]
-fn the_flows_scene_reaches_the_consent_and_the_preview_and_sends_nothing() {
+fn the_flows_scene_reaches_the_consent_with_its_prompt_and_sends_nothing() {
     // The scene itself asserts that the fake bridge was asked only to look up, prepare and
-    // preview, never to run.
+    // preview (once, as the dialog opened), never to run.
     let states = vec![
         "flows-polyglot-before-dark",
         "flows-polyglot-consent-dark",
-        "flows-polyglot-preview-dark",
+        "flows-polyglot-prompt-hidden-dark",
     ];
     let run = Rc::new(Run {
         cfg: config(None, None),
@@ -131,6 +131,26 @@ fn the_rebuilt_flows_plan_of_the_polyglot_shop_follows_the_cores_rule() {
         .map(|(p, s, e)| ((*p).to_owned(), *s, *e))
         .collect();
     assert_eq!(windows, want, "the cited source files, twelve lines around");
+    // A window over a whole short file says so, as the core's.
+    let whole: Vec<&str> = plan
+        .windows
+        .iter()
+        .filter(|w| w.whole_file)
+        .map(|w| &*w.path)
+        .collect();
+    assert!(whole.contains(&"services/api/src/queue.ts"), "{whole:?}");
+    for w in &plan.windows {
+        let total = std::fs::read_to_string(crate::fixtures::polyglot_v3_dir().join(&*w.path))
+            .unwrap()
+            .lines()
+            .count();
+        assert_eq!(
+            w.whole_file,
+            w.start == 1 && (w.start + w.lines - 1) as usize == total,
+            "{}",
+            w.path
+        );
+    }
     assert_eq!(plan.included.len(), 6);
     assert!(plan.excluded.is_empty());
     // The prompt: the rules first, the fenced data, the final instruction; no manifest, no

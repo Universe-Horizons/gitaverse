@@ -102,8 +102,9 @@ impl Group {
                  sent anywhere. The polyglot shop v3 of the detectors' fixtures on a fake bridge: \
                  its Flows tab before a run, then the dialog that asks before lines are sent, \
                  with the plan the core would prepare for it (its windows rebuilt by the core's \
-                 rule from v3's files; the backend and cost lines are the fake bridge's) and the \
-                 exact prompt's preview (rebuilt the same way: the fake bridge has no prompt). \
+                 rule from v3's files; the backend and cost lines are the fake bridge's), opened \
+                 with the exact prompt (rebuilt the same way: the fake bridge has no prompt), \
+                 then with the prompt hidden. \
                  Then the demo's two flows as sequence diagrams with their failure branch, a \
                  participant under the pointer with Motion on, off and with reduced motion, in \
                  the three themes; and curation on the demo: the Details menu, a part renamed, a \
@@ -982,14 +983,16 @@ pub(crate) const STATES: &[State] = &[
         G::Flows,
         S::FlowsPolyglot,
         "Find flows with Claude pressed: Send these lines to Claude? in its review state, each \
-         file with the line ranges that go",
+         file with the line ranges that go (a short file marked the whole file), opened with \
+         the exact prompt the core would render for v3 (rebuilt by the harness), its lines \
+         wrapped at the dialog's width",
     ),
     s(
-        "flows-polyglot-preview-dark",
+        "flows-polyglot-prompt-hidden-dark",
         G::Flows,
         S::FlowsPolyglot,
-        "Preview exact prompt: the prompt the core would render for v3, rebuilt by the harness \
-         (local; then the dialog is cancelled and nothing is sent)",
+        "Hide prompt pressed: the dialog without the prompt, with Preview exact prompt to show \
+         it again (then the dialog is cancelled and nothing is sent)",
     ),
     s(
         "flows-checkout-dark",

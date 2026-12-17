@@ -677,8 +677,9 @@ fn participant<D: Driver>(d: &D, title: &str) -> ElementId {
 }
 
 /// The polyglot shop v3 on a fake bridge: the Flows tab before a run, the consent dialog for
-/// flows with the plan the core would prepare, the exact prompt's preview; then the dialog is
-/// cancelled and the harness checks that nothing was sent.
+/// flows with the plan the core would prepare, opened with its exact prompt shown (wrapped),
+/// then with the prompt hidden; then the dialog is cancelled and the harness checks that
+/// nothing was sent.
 fn flows_polyglot<D: Driver>(run: &Rc<Run>) {
     let (bridge, preview) = fixtures::flows_bridge();
     let mut d = D::open(
@@ -701,11 +702,13 @@ fn flows_polyglot<D: Driver>(run: &Rc<Run>) {
         Some(gitaverse_ui_model::Modal::FlowsConsent),
         "the first run asks for consent"
     );
-    d.shot("flows-polyglot-consent-dark");
-    // "Preview exact prompt" asks the bridge for the plan's text (local); the fake bridge has
-    // no prompt of its own, so the text the core would render is put in its place.
-    d.store().preview_prompt();
-    d.settle();
+    // The dialog opens with the exact prompt, which it asked the bridge for (local); the fake
+    // bridge has no prompt of its own, so the text the core would render is put in its place.
+    let shown = d
+        .st()
+        .active_architecture()
+        .is_some_and(|v| v.flows.preview.is_some());
+    assert!(shown, "the dialog opens with the exact prompt");
     d.store().update(|s| {
         let Some(key) = s.architecture_key() else {
             return false;
@@ -717,7 +720,12 @@ fn flows_polyglot<D: Driver>(run: &Rc<Run>) {
         true
     });
     d.rest();
-    d.shot("flows-polyglot-preview-dark");
+    d.shot("flows-polyglot-consent-dark");
+    // "Hide prompt": the dialog without the prompt, with "Preview exact prompt" to show it again.
+    d.store().close_preview();
+    d.settle();
+    d.rest();
+    d.shot("flows-polyglot-prompt-hidden-dark");
     // Escape's action: the dialog closes and nothing is sent.
     d.store().close_all_overlays();
     d.settle();
@@ -728,7 +736,7 @@ fn flows_polyglot<D: Driver>(run: &Rc<Run>) {
     assert_eq!(
         flows.calls,
         ["cached", "prepare", "preview"],
-        "only local calls"
+        "only local calls: the prompt was loaded once, as the dialog opened"
     );
 }
 

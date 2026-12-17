@@ -597,13 +597,15 @@ fn show_dump_flows(store: &AppStore) {
 }
 
 /// What the flows consent dialog lists on the dump (fictional): two source files with the lines
-/// of their windows, and the `.env.example` file, which is never sent.
+/// of their windows (the worker's six lines go whole), and the `.env.example` file, which is
+/// never sent.
 fn dump_flows_plan() -> ArchFlowsPlan {
     let window = |id: &str, path: &str, start: u32, lines: u32| FlowWindow {
         id: id.into(),
         path: path.into(),
         start,
         lines,
+        whole_file: path == "services/worker/src/index.ts",
     };
     let file = |path: &str, bytes: u64, est_tokens: u64| PlannedFile {
         path: path.into(),
@@ -627,7 +629,7 @@ fn dump_flows_plan() -> ArchFlowsPlan {
         windows: vec![
             window("W1", "services/api/src/routes/orders.ts", 5, 4),
             window("W2", "services/api/src/routes/orders.ts", 10, 8),
-            window("W3", "services/worker/src/index.ts", 5, 1),
+            window("W3", "services/worker/src/index.ts", 1, 6),
         ],
         bytes: 6_400,
         est_input_tokens: 1_900,
@@ -646,8 +648,18 @@ fn dump_flows_plan() -> ArchFlowsPlan {
     }
 }
 
+/// The exact prompt the flows dialog shows on the dump (fictional, six lines, one wider than
+/// the dialog).
+const DUMP_FLOWS_PROMPT: &str = "You find the key runtime flows of a repository.
+<gitaverse-data id=\"gv-d3m0f\">
+# windows
+{\"window\":\"W1\",\"path\":\"services/api/src/routes/orders.ts\",\"start\":5,\"lines\":4,\"container\":\"ctr:services/api#api\"}
+5 ordersRouter.post('/', async (req, res) => {
+</gitaverse-data>";
+
 /// The dialog "Send these lines to Claude?" over the demo's Flows tab, in its review state: the
-/// view waits in [`FlowsStatus::Review`] with [`dump_flows_plan`], and nothing is sent.
+/// view waits in [`FlowsStatus::Review`] with [`dump_flows_plan`] and shows its exact prompt
+/// ([`DUMP_FLOWS_PROMPT`]), as the dialog opens; nothing is sent.
 fn show_dump_flows_consent(store: &AppStore) {
     store.close_all_overlays();
     store.update(|s| {
@@ -658,6 +670,7 @@ fn show_dump_flows_consent(store: &AppStore) {
             return false;
         };
         v.flows.status = FlowsStatus::Review(Arc::new(dump_flows_plan()));
+        v.flows.preview = Some(Arc::from(DUMP_FLOWS_PROMPT));
         s.modal = Some(Modal::FlowsConsent);
         true
     });
@@ -1351,6 +1364,21 @@ mod tests {
                         request.files[0].label()
                     );
                     assert!(request.can_send());
+                    // A short file that goes whole says so, and the dialog opens with the
+                    // exact prompt; the facts never say that whole files are never sent.
+                    assert_eq!(
+                        request.files[1].label(),
+                        "services/worker/src/index.ts \u{b7} lines 1-6, the whole file \u{b7} about 90 tokens"
+                    );
+                    assert_eq!(request.preview.as_deref(), Some(DUMP_FLOWS_PROMPT));
+                    assert!(
+                        request
+                            .facts
+                            .iter()
+                            .all(|(_, v)| !v.contains("never whole files")),
+                        "{:?}",
+                        request.facts
+                    );
                 }
                 "diff-drawing" => {
                     assert!(!s.architecture_shown());

@@ -407,7 +407,7 @@ pub(crate) fn polyglot_bridge() -> Arc<FakeBridge> {
 // ------------------------------------------------------------------ wave 5: flows with Claude
 
 /// The folder of the polyglot shop v3 of the detectors' fixtures.
-fn polyglot_v3_dir() -> std::path::PathBuf {
+pub(crate) fn polyglot_v3_dir() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../gitaverse-arch-detect/tests/fixtures/polyglot/v3")
 }
@@ -460,6 +460,8 @@ struct FlowWin {
     path: String,
     start: u32,
     lines: Vec<String>,
+    /// It spans line 1 to the file's last line (the core's `whole_file`).
+    whole_file: bool,
 }
 
 impl FlowWin {
@@ -670,6 +672,7 @@ pub(crate) fn polyglot_flows_plan(
                 container: container.clone(),
                 path: path.clone(),
                 start: s,
+                whole_file: s == 1 && e == total,
                 lines: all[(s - 1) as usize..e as usize]
                     .iter()
                     .map(|l| {
@@ -825,6 +828,7 @@ pub(crate) fn polyglot_flows_plan(
                 path: w.path.as_str().into(),
                 start: w.start,
                 lines: u32::try_from(w.lines.len()).unwrap(),
+                whole_file: w.whole_file,
             })
             .collect(),
         bytes,
