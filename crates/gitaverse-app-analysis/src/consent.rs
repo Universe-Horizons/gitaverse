@@ -38,7 +38,13 @@ fn legacy_backend() -> String {
 
 /// The document of a repository's consent.
 pub fn document_name(repo_key: &str) -> String {
-    format!("analysis-consent/{repo_key}")
+    consent_document("analysis-consent", repo_key)
+}
+
+/// The consent document of a repository under `prefix` (`analysis-consent` for "Analyse with
+/// Claude"), so another feature keeps its own records apart from the analysis'.
+pub fn consent_document(prefix: &str, repo_key: &str) -> String {
+    format!("{prefix}/{repo_key}")
 }
 
 /// The hashed form of a path.
@@ -71,14 +77,21 @@ pub struct SendFacts<'a> {
 }
 
 impl SendFacts<'_> {
-    /// The record that consents to exactly this send.
+    /// The record that consents to exactly this send of the analysis prompt
+    /// ([`PROMPT_VERSION`]).
     pub fn record(&self, at_ms: u64) -> ConsentRecord {
+        self.record_with_version(at_ms, PROMPT_VERSION)
+    }
+
+    /// The record that consents to exactly this send of a prompt of `prompt_version`, for a
+    /// feature whose prompt is versioned on its own.
+    pub fn record_with_version(&self, at_ms: u64, prompt_version: u32) -> ConsentRecord {
         let mut paths: Vec<String> = self.paths.iter().map(|p| path_hash(p)).collect();
         paths.sort();
         paths.dedup();
         ConsentRecord {
             at_ms,
-            prompt_version: PROMPT_VERSION,
+            prompt_version,
             model: self.model.to_owned(),
             effort: self.effort.to_owned(),
             bytes: self.bytes,
@@ -88,14 +101,25 @@ impl SendFacts<'_> {
     }
 }
 
-/// Whether `facts` needs the user's confirmation, given the recorded consent.
+/// Whether `facts` needs the user's confirmation, given the recorded consent, for the analysis
+/// prompt ([`PROMPT_VERSION`]).
 pub fn need(record: Option<&ConsentRecord>, facts: &SendFacts<'_>) -> ConsentNeed {
+    need_with_version(record, facts, PROMPT_VERSION)
+}
+
+/// Whether `facts` needs the user's confirmation, given the recorded consent, for a prompt of
+/// `prompt_version`: a record of another version asks again ([`ConsentReason::PromptChanged`]).
+pub fn need_with_version(
+    record: Option<&ConsentRecord>,
+    facts: &SendFacts<'_>,
+    prompt_version: u32,
+) -> ConsentNeed {
     let mut reasons = Vec::new();
     let mut new_paths = 0_u32;
     match record {
         None => reasons.push(ConsentReason::First),
         Some(r) => {
-            if r.prompt_version != PROMPT_VERSION {
+            if r.prompt_version != prompt_version {
                 reasons.push(ConsentReason::PromptChanged);
             }
             if r.backend != facts.backend {
@@ -225,6 +249,64 @@ mod tests {
         assert_eq!(
             reasons(&need(Some(&old), &facts(&paths))),
             [ConsentReason::PromptChanged]
+        );
+    }
+
+    #[test]
+    fn a_versioned_record_answers_only_for_its_own_prompt_version() {
+        let paths = ["a.rs", "b.rs"];
+        let f = facts(&paths);
+        let other = PROMPT_VERSION + 100;
+        let rec = f.record_with_version(7, other);
+        assert_eq!(rec.prompt_version, other);
+        assert_eq!(rec.at_ms, 7);
+        assert_eq!(
+            need_with_version(Some(&rec), &f, other),
+            ConsentNeed::NotNeeded
+        );
+        assert_eq!(
+            reasons(&need_with_version(Some(&rec), &f, other + 1)),
+            [ConsentReason::PromptChanged]
+        );
+        assert_eq!(
+            reasons(&need(Some(&rec), &f)),
+            [ConsentReason::PromptChanged],
+            "the analysis prompt never accepts another prompt's consent"
+        );
+        assert_eq!(
+            reasons(&need_with_version(None, &f, other)),
+            [ConsentReason::First]
+        );
+    }
+
+    #[test]
+    fn the_unversioned_functions_answer_for_the_analysis_prompt() {
+        let paths = ["a.rs"];
+        let f = facts(&paths);
+        let rec = f.record(3);
+        assert_eq!(rec, f.record_with_version(3, PROMPT_VERSION));
+        assert_eq!(need(Some(&rec), &f), ConsentNeed::NotNeeded);
+        assert_eq!(
+            need(Some(&rec), &f),
+            need_with_version(Some(&rec), &f, PROMPT_VERSION)
+        );
+        assert_eq!(
+            reasons(&need_with_version(Some(&rec), &f, PROMPT_VERSION + 1)),
+            [ConsentReason::PromptChanged],
+            "another prompt never accepts the analysis prompt's consent"
+        );
+    }
+
+    #[test]
+    fn consent_documents_are_kept_apart_by_prefix() {
+        assert_eq!(document_name("abc"), "analysis-consent/abc");
+        assert_eq!(
+            consent_document("analysis-consent", "abc"),
+            document_name("abc")
+        );
+        assert_eq!(
+            consent_document("architecture-consent", "abc"),
+            "architecture-consent/abc"
         );
     }
 }

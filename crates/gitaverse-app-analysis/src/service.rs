@@ -22,21 +22,22 @@ use gitaverse_domain::{DiffStatus, Oid, RepoId, RepositoryInfo};
 use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Message, Result, Secret};
 use gitaverse_ports::{
     BackendStatus, ClockPort, DocumentStorePort, Effort, EnvPort, GitEngine, LanguageModelPort,
-    ModelRequest, ModelResponse, ModelStopReason, SecretBackend, SecretStorePort, SecureRandomPort,
+    ModelRequest, ModelStopReason, SecretBackend, SecretStorePort, SecureRandomPort,
 };
 
 use crate::cache::Cache;
 use crate::collect::{Collected, CollectedFile, Target, collect};
 use crate::consent::{ConsentRecord, SendFacts, document_name, need};
 use crate::cost::{
-    cost_of, estimate_cost_for, estimate_input_tokens, estimate_output_tokens, max_tokens_for,
+    estimate_cost_for, estimate_input_tokens, estimate_output_tokens, max_tokens_for,
 };
 use crate::errors;
 use crate::evidence::{BlockingPool, dependents, extract, prune};
+use crate::gateway::{KEY_ACCOUNT, KEY_SERVICE, ModelGateway};
 use crate::model::{
     AnalysisBackend, AnalysisPlan, AnalysisResult, CatalogueEntry, ConsentNeed, Cuts,
-    EXCLUSION_RULES_VERSION, Enabled, EvidenceConfidence, ExcludeReason, Excluded, KeySource,
-    KeyStatus, LineSpan, Mark, PROMPT_VERSION, Phase, PlannedFile,
+    EXCLUSION_RULES_VERSION, Enabled, EvidenceConfidence, ExcludeReason, Excluded, KeyStatus,
+    LineSpan, Mark, PROMPT_VERSION, Phase, PlannedFile,
 };
 use crate::prompt::{BOARDS, PromptInput, RULES, Rendered, render, scan};
 use crate::sha256::{hex, sha256_hex};
@@ -44,13 +45,6 @@ use crate::validate::validate;
 
 /// The output schema sent with every request.
 pub const SCHEMA: &str = include_str!("schema.json");
-
-/// The keychain entry of the API key.
-pub const KEY_SERVICE: &str = "gitaverse";
-/// See [`KEY_SERVICE`].
-pub const KEY_ACCOUNT: &str = "anthropic-api-key";
-/// The environment variable read before the keychain.
-pub const KEY_ENV: &str = "ANTHROPIC_API_KEY";
 
 /// Prepared prompts kept for `run`.
 const MAX_PLANS: usize = 8;
@@ -250,6 +244,7 @@ impl Drop for FlightGuard<'_> {
 /// "Analyse with Claude".
 pub struct AnalysisService {
     deps: AnalysisDeps,
+    gateway: Arc<ModelGateway>,
     cache: Cache,
     in_flight: Mutex<HashSet<String>>,
     plans: Mutex<VecDeque<(String, Arc<Prepared>)>>,
@@ -430,26 +425,19 @@ fn micro_usd(dollars: f64) -> u64 {
     micro
 }
 
-/// The backend's analysis reason for the Claude Code CLI's own states (not installed, not
-/// logged in), so the UI can show what to do; other failures pass through.
-fn map_cli_error(e: AppError) -> AppError {
-    match e
-        .details()
-        .get("claudeCode")
-        .and_then(gitaverse_kernel::DetailValue::as_str)
-    {
-        Some("not_found") => errors::cli_not_found(&e),
-        Some("not_logged_in") => errors::cli_not_logged_in(),
-        _ => e,
-    }
-}
-
 impl AnalysisService {
     /// A service over `deps`.
     pub fn new(deps: AnalysisDeps) -> Self {
         let cache = Cache::new(Arc::clone(&deps.documents), Arc::clone(&deps.clock));
+        let gateway = Arc::new(ModelGateway::new(
+            Arc::clone(&deps.model),
+            Arc::clone(&deps.claude_code),
+            Arc::clone(&deps.secrets),
+            Arc::clone(&deps.env),
+        ));
         Self {
             deps,
+            gateway,
             cache,
             in_flight: Mutex::new(HashSet::new()),
             plans: Mutex::new(VecDeque::new()),
@@ -471,23 +459,10 @@ impl AnalysisService {
         hex(&bytes)
     }
 
-    /// The API key: `ANTHROPIC_API_KEY`, then the keychain.
-    async fn key(&self) -> Option<(Secret, KeySource)> {
-        if let Some(v) = self.deps.env.get(KEY_ENV).filter(|v| !v.trim().is_empty()) {
-            return Some((Secret::new(v.trim()), KeySource::Env));
-        }
-        match self.deps.secrets.get(KEY_SERVICE, KEY_ACCOUNT).await {
-            Ok(Some(s)) if !s.expose().is_empty() => Some((s, KeySource::Stored)),
-            _ => None,
-        }
-    }
-
-    /// The language model of `backend`.
-    fn model_of(&self, backend: AnalysisBackend) -> &Arc<dyn LanguageModelPort> {
-        match backend {
-            AnalysisBackend::ClaudeCode => &self.deps.claude_code,
-            AnalysisBackend::ApiKey => &self.deps.model,
-        }
+    /// The gateway this service sends through (its backends, key lookup and error mapping),
+    /// for another feature that sends a request to a language model the same way.
+    pub fn gateway(&self) -> Arc<ModelGateway> {
+        Arc::clone(&self.gateway)
     }
 
     /// The Claude Code CLI's status: installed or not, its version and whether it is logged in.
@@ -502,11 +477,7 @@ impl AnalysisService {
 
     /// Where the key comes from and which keychain there is; never the key.
     pub async fn key_status(&self) -> KeyStatus {
-        let source = self.key().await.map_or(KeySource::None, |(_, s)| s);
-        KeyStatus {
-            source,
-            backend: self.deps.secrets.backend().await,
-        }
+        self.gateway.key_status().await
     }
 
     /// Stores the key in the keychain.
@@ -854,7 +825,7 @@ impl AnalysisService {
             return Err(errors::plan_expired());
         }
         let key = match prepared.settings.backend {
-            AnalysisBackend::ApiKey => Some(self.key().await.ok_or_else(errors::no_key)?.0),
+            AnalysisBackend::ApiKey => Some(self.gateway.key().await.ok_or_else(errors::no_key)?.0),
             AnalysisBackend::ClaudeCode => None,
         };
         let paths: Vec<&str> = prepared.plan.included.iter().map(|f| &*f.path).collect();
@@ -885,8 +856,7 @@ impl AnalysisService {
             progress(Phase::Done);
             return Ok(hit);
         }
-        let key = key.unwrap_or_else(|| Secret::new(""));
-        self.send(&prepared, &key, progress, opts).await
+        self.send(&prepared, key.as_ref(), progress, opts).await
     }
 
     /// The input tokens of `rendered`: the API's own count, or for the Claude Code backend
@@ -895,7 +865,7 @@ impl AnalysisService {
         &self,
         prepared: &Prepared,
         rendered: &Rendered,
-        key: &Secret,
+        key: Option<&Secret>,
         progress: &(dyn Fn(Phase) + Send + Sync),
         opts: &CallOptions,
     ) -> Result<u64> {
@@ -904,9 +874,10 @@ impl AnalysisService {
                 rendered.bytes() + u64::try_from(SCHEMA.len()).unwrap_or(0),
             )),
             AnalysisBackend::ApiKey => {
+                // `run` read the key before consent; the API backend never gets here without it.
+                let key = key.ok_or_else(errors::no_key)?;
                 progress(Phase::Counting);
-                self.deps
-                    .model
+                self.gateway
                     .count_tokens(&Self::request(prepared, rendered), key, opts)
                     .await
             }
@@ -916,7 +887,7 @@ impl AnalysisService {
     async fn send(
         &self,
         prepared: &Prepared,
-        key: &Secret,
+        key: Option<&Secret>,
         progress: &(dyn Fn(Phase) + Send + Sync),
         opts: &CallOptions,
     ) -> Result<AnalysisResult> {
@@ -956,12 +927,8 @@ impl AnalysisService {
         }
         progress(Phase::Waiting);
         let req = Self::request(prepared, &rendered);
-        let response = self
-            .model_of(backend)
-            .messages(&req, key, opts)
-            .await
-            .map_err(map_cli_error)?;
-        let (cost, cost_reported) = cost_and_source(&response);
+        let response = self.gateway.send(backend, &req, key, opts).await?;
+        let (cost, cost_reported) = ModelGateway::cost(&response);
         match &response.stop {
             ModelStopReason::EndTurn => {}
             ModelStopReason::MaxTokens => return Err(errors::cut_off(&response.usage, cost)),
@@ -1110,18 +1077,6 @@ impl AnalysisService {
     /// The store's errors.
     pub async fn clear_cache(&self, opts: &CallOptions) -> Result<()> {
         self.cache.clear(opts).await
-    }
-}
-
-/// The cost of a response: the backend's own report when it made one, else the price table's.
-fn cost_and_source(response: &ModelResponse) -> (Option<f64>, bool) {
-    match response.reported_cost_micro_usd {
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "micro-dollars of one request, far below 2^52"
-        )]
-        Some(micro) => (Some(micro as f64 / 1_000_000.0), true),
-        None => (cost_of(&response.served_model, &response.usage), false),
     }
 }
 
