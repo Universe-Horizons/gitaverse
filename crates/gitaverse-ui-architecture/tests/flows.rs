@@ -355,9 +355,7 @@ fn the_find_button_calls_the_store_and_the_run_shows_its_cards(cx: &mut TestAppC
 
 #[gpui::test]
 fn each_failure_shows_its_card_and_its_actions(cx: &mut TestAppContext) {
-    let bridge = FakeBridge::new();
-    bridge.lock().architecture.flows.consented = true;
-    let mut w = shop(cx, bridge);
+    let mut w = shop(cx, FakeBridge::new());
     let cases: [(AnalysisErrorKind, &[&str]); 6] = [
         (AnalysisErrorKind::NoKey, &["flows-add-key"]),
         (AnalysisErrorKind::Disabled, &["flows-settings"]),
@@ -376,6 +374,9 @@ fn each_failure_shows_its_card_and_its_actions(cx: &mut TestAppContext) {
         let e = AnalysisError::new(kind, format!("{kind:?} happened"));
         w.bridge().lock().architecture.flows.next_run = Some(Err(e));
         w.store.find_flows();
+        w.settle();
+        // Flows ask before every request that sends.
+        w.store.confirm_consent();
         w.settle();
         assert!(
             matches!(w.v().flows.status, FlowsStatus::Failed(_)),
@@ -396,6 +397,8 @@ fn each_failure_shows_its_card_and_its_actions(cx: &mut TestAppContext) {
         w.bridge().lock().architecture.flows.prepares.len(),
         prepares + 1
     );
+    w.store.confirm_consent();
+    w.settle();
     assert!(matches!(w.v().flows.status, FlowsStatus::Ready(_)));
     // The settings button opens the analysis settings.
     w.bridge().lock().architecture.flows.next_run = Some(Err(AnalysisError::new(
@@ -403,6 +406,8 @@ fn each_failure_shows_its_card_and_its_actions(cx: &mut TestAppContext) {
         "turned off",
     )));
     w.store.find_flows();
+    w.settle();
+    w.store.confirm_consent();
     w.settle();
     w.click("button-flows-settings");
     assert_eq!(w.store.state().modal, Some(Modal::AnalysisSettings));
@@ -541,7 +546,8 @@ fn a_result_found_earlier_shows_its_date_what_was_left_out_and_find_again(cx: &m
     w.click("button-flows-find-again");
     assert_eq!(
         w.bridge().lock().architecture.flows.calls,
-        ["cached", "prepare"]
+        ["cached", "prepare", "preview"],
+        "the dialog opens with the exact prompt (local)"
     );
 }
 
