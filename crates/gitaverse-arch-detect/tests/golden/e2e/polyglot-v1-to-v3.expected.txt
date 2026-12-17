@@ -150,10 +150,10 @@ flowchart LR
 | Payment → Order: orderId (link) | NEW | — |
 | Stripe → api: webhook POST /webhooks/stripe (link) | NEW | — |
 | build-image → GitHub Container Registry: pushes image (link) | NEW | — |
-| api (component) | CHANGED | Technology: Express, Node.js, TypeScript → BullMQ, Express, Node.js, TypeScript |
+| api (component) | CHANGED | Technology: added BullMQ |
 | db (container) | CHANGED | Image: postgres:15 → postgres:16 |
-| api (container) | CHANGED | Config names: DATABASE_URL, JWT_SECRET, PORT → DATABASE_URL, JWT_SECRET, PORT, REDIS_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET; Entry points: http: GET /orders, http: POST /auth/login, http: POST /auth/signup, http: POST /orders → http: GET /orders, http: POST /auth/login, http: POST /auth/signup, http: POST /checkout, http: POST /orders, webhook: POST /webhooks/stripe |
-| local (environment) | CHANGED | Deployments: db on Docker Compose, api on Docker Compose, mailer on Docker Compose → db on Docker Compose, redis on Docker Compose, api on Docker Compose, worker on Docker Compose |
+| api (container) | CHANGED | Config names: added REDIS_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET; Entry points: added http: POST /checkout, webhook: POST /webhooks/stripe |
+| local (environment) | CHANGED | Deployments: added redis on Docker Compose, worker on Docker Compose · removed mailer on Docker Compose |
 | SMTP_HOST (configuration name) | REMOVED | — |
 | SMTP_USER (configuration name) | REMOVED | — |
 | mailer (component) | REMOVED | — |

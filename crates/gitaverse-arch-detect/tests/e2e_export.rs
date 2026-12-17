@@ -305,7 +305,7 @@ fn the_shop_since_v1_shows_what_is_new_changed_and_removed() {
         .position(|c| c == "local (environment)")
         .expect("the row of the environment local");
     assert!(
-        cells[local + 2].starts_with("Deployments: db on Docker Compose, api on Docker Compose"),
+        cells[local + 2].starts_with("Deployments: added redis on Docker Compose"),
         "{}",
         cells[local + 2]
     );
