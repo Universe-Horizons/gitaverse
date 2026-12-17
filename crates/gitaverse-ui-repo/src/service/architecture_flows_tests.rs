@@ -68,12 +68,14 @@ fn plan() -> core::FlowsPlan {
                 path: "services/api/src/routes/auth.ts".to_owned(),
                 start: 12,
                 lines: 19,
+                whole_file: false,
             },
             core::WindowRef {
                 id: "W2".to_owned(),
                 path: "services/api/src/routes/auth.ts".to_owned(),
                 start: 41,
                 lines: 18,
+                whole_file: true,
             },
         ],
         unreadable: vec![],
@@ -129,6 +131,8 @@ fn a_plan_with_windows_maps_its_windows_files_cost_consent_and_availability() {
     assert_eq!(&*p.windows[0].id, "W1");
     assert_eq!(&*p.windows[1].path, "services/api/src/routes/auth.ts");
     assert_eq!((p.windows[1].start, p.windows[1].lines), (41, 18));
+    assert!(!p.windows[0].whole_file);
+    assert!(p.windows[1].whole_file, "whole_file is handed on");
     assert_eq!(
         p.ranges_text("services/api/src/routes/auth.ts"),
         "lines 12-30, 41-58"

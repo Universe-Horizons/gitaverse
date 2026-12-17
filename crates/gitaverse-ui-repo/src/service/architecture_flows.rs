@@ -50,6 +50,7 @@ pub fn flows_plan_of(p: &core::FlowsPlan) -> ArchFlowsPlan {
                 path: Arc::from(w.path.as_str()),
                 start: w.start,
                 lines: w.lines,
+                whole_file: w.whole_file,
             })
             .collect(),
         bytes: a.bytes,

@@ -120,6 +120,14 @@ fn a_plan_maps_its_consent_exclusions_cost_and_key_source() {
     assert_eq!(c.budget_usd, Some(0.5));
     assert_eq!(c.key, None);
     assert_eq!(c.consent.reasons, [ConsentReason::BackendChanged]);
+    let mut every = cli.clone();
+    every.consent = core::ConsentNeed::Required {
+        reasons: vec![core::ConsentReason::EveryRequest],
+        new_paths: 1,
+    };
+    let e = plan_of(&every, AnalysisTarget::Commit("x".into()));
+    assert_eq!(e.consent.reasons, [ConsentReason::EveryRequest]);
+    assert_eq!(e.consent.new_paths, 1);
     assert!(c.cost_text().contains("local estimate"));
     assert!(c.backend_text().contains("Claude Code"));
     let mut unknown = plan();

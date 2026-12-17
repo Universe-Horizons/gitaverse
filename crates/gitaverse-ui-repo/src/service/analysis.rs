@@ -213,6 +213,7 @@ pub(super) fn consent_of(c: &core::ConsentNeed) -> ConsentAsk {
                     core::ConsentReason::UnknownCost => ConsentReason::UnknownCost,
                     core::ConsentReason::AlwaysConfirm => ConsentReason::AlwaysConfirm,
                     core::ConsentReason::BackendChanged => ConsentReason::BackendChanged,
+                    core::ConsentReason::EveryRequest => ConsentReason::EveryRequest,
                 })
                 .collect(),
             new_paths: *new_paths,
