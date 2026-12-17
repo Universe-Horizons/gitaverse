@@ -1,12 +1,15 @@
 //! "Analyse with Claude" dialogs (Rust addition, ADR-0007).
 //!
-//! - **"Send this change to Claude?"** (consent): how it is sent (the Claude Code CLI with the
+//! - **"Send this change to Claude?"** and, for flows, **"Send these lines to Claude?"**
+//!   (consent; one dialog for both purposes, read from the view model's
+//!   [`ConsentRequest`](gitaverse_ui_model::ConsentRequest)): how it is sent (the Claude Code CLI with the
 //!   user's login and its spending cap, or the API key), the model, effort, file count, bytes,
 //!   estimated input tokens, the output range (thinking included) and the cost range, all
 //!   labelled "estimate"; why consent is asked again; the files that go (a virtual list of check
 //!   boxes) and those that do not, with the reason and, for a content rule, the rule and line
 //!   (never the text); final exclusions are disabled with an explanation. "Preview exact prompt"
-//!   shows the prepared prompt read-only (local). Nothing is sent until Analyse.
+//!   shows the prepared prompt read-only (local). Nothing is sent until Analyse (Send for flows,
+//!   whose files each list the line ranges that go).
 //! - **"Claude analysis settings"**: the backend (Claude Code, the default, or an API key); for
 //!   Claude Code, the CLI's status (found, version, logged in), checked when the dialog opens
 //!   and on "Check"; for the API key only, where the key comes from (never the key) and a masked
@@ -20,9 +23,10 @@ use std::sync::Arc;
 
 use gitaverse_kernel::Secret;
 use gitaverse_ui_model::analysis::{
-    AnalysisPlan, AnalysisSettingChange, Backend, CliStatus, Effort, KeyBackend, thousands,
+    AnalysisPlan, AnalysisSettingChange, Backend, CliStatus, Effort, KeyBackend, plan_facts,
 };
-use gitaverse_ui_model::{AnalysisStatus, AppState, AppStore};
+use gitaverse_ui_model::consent::{CHANGE_CONSENT_TITLE, ConsentPurpose, consent_request_for};
+use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{font, radius, space};
 use gitaverse_ui_theme::widgets::{Button, Seg, SegButton, field, labelled};
 use gitaverse_ui_theme::{IconName, fonts, theme};
@@ -38,8 +42,10 @@ use super::Modals;
 use super::dialogs::{cancel_button, modal_body};
 use crate::widgets::{CheckBox, modal_actions, modal_text, modal_title};
 
-/// The consent dialog's title, also its accessible name.
-pub const CONSENT_TITLE: &str = "Send this change to Claude?";
+/// The consent dialog's title for "Analyse with Claude", also its accessible name.
+pub const CONSENT_TITLE: &str = CHANGE_CONSENT_TITLE;
+/// The consent dialog's title for flows.
+pub const FLOWS_CONSENT_TITLE: &str = gitaverse_ui_model::architecture::FLOWS_CONSENT_TITLE;
 /// The settings dialog's title.
 pub const SETTINGS_TITLE: &str = "Claude analysis settings";
 /// The dialogs' width.
@@ -86,45 +92,13 @@ fn labelled_field(
 
 /// "1,234 bytes" as KiB or MiB.
 pub fn bytes_text(n: u64) -> String {
-    #[expect(clippy::cast_precision_loss, reason = "a display size")]
-    let f = n as f64;
-    if n < 1024 {
-        format!("{n} bytes")
-    } else if n < 1024 * 1024 {
-        format!("{:.1} KiB", f / 1024.0)
-    } else {
-        format!("{:.1} MiB", f / (1024.0 * 1024.0))
-    }
+    gitaverse_ui_model::analysis::bytes_text(n)
 }
 
-/// The facts the consent dialog lists before anything is sent.
+/// The facts the consent dialog lists before anything is sent (the view model's
+/// [`plan_facts`], which the dialog reads through its request).
 pub fn consent_facts(p: &AnalysisPlan) -> Vec<(&'static str, String)> {
-    vec![
-        ("Sent with", p.backend_text()),
-        ("Model", p.model.to_string()),
-        ("Effort", p.effort.label().to_owned()),
-        (
-            "Files sent",
-            format!(
-                "{} ({} of hunks, never whole files)",
-                p.included.len(),
-                bytes_text(p.bytes)
-            ),
-        ),
-        (
-            "Input tokens",
-            format!("about {} (estimate)", thousands(p.est_input_tokens)),
-        ),
-        (
-            "Output tokens",
-            format!(
-                "{} to {}, thinking included (estimate)",
-                thousands(p.est_output_tokens.0),
-                thousands(p.est_output_tokens.1)
-            ),
-        ),
-        ("Cost", p.cost_text()),
-    ]
+    plan_facts(p)
 }
 
 impl Modals {
@@ -250,18 +224,13 @@ impl Modals {
     ) -> Vec<AnyElement> {
         let store = Arc::clone(self.store.read(cx).store());
         let s = store.state();
-        let AnalysisStatus::Consent(plan) = &s.analysis.status else {
+        let Some(request) = gitaverse_ui_model::consent_request(&s) else {
             return Vec::new();
         };
         range
             .filter_map(|i| {
-                let f = plan.included.get(i)?;
-                let label = format!(
-                    "{} · {} · about {} tokens",
-                    f.path,
-                    f.layer,
-                    thousands(f.est_tokens)
-                );
+                let f = request.files.get(i)?;
+                let label = f.label();
                 let store = Arc::clone(&store);
                 let path = Arc::clone(&f.path);
                 Some(
@@ -308,17 +277,20 @@ impl Modals {
             .collect()
     }
 
-    /// "Send this change to Claude?".
+    /// "Send this change to Claude?" for `purpose` [`ConsentPurpose::Change`], "Send these
+    /// lines to Claude?" for [`ConsentPurpose::Flows`]: the same dialog, read from the view
+    /// model's request.
     pub(super) fn consent_dialog(
         &mut self,
         s: &AppState,
         store: &Arc<AppStore>,
+        purpose: ConsentPurpose,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let t = *theme(cx);
-        let AnalysisStatus::Consent(plan) = &s.analysis.status else {
+        let Some(request) = consent_request_for(s, purpose) else {
             return modal_body(WIDTH)
-                .child(modal_title(CONSENT_TITLE))
+                .child(modal_title(purpose.title()))
                 .child(
                     modal_text("consent-wait", "Preparing what will be sent…", &t)
                         .child("Preparing what will be sent…"),
@@ -326,7 +298,7 @@ impl Modals {
                 .child(modal_actions().child(cancel_button(store)))
                 .into_any_element();
         };
-        let again = plan.consent.again_text().map(|text| {
+        let again = request.again.clone().map(|text| {
             let name = format!("Why you are seeing this again: {text}");
             labelled("consent-again", name.clone())
                 .px(space::PX10)
@@ -342,7 +314,7 @@ impl Modals {
                 .flex()
                 .flex_col()
                 .gap(space::PX4)
-                .children(consent_facts(plan).into_iter().map(|(k, v)| {
+                .children(request.facts.iter().cloned().map(|(k, v)| {
                     let name = format!("{k}: {v}");
                     labelled(
                         SharedString::from(format!(
@@ -357,7 +329,7 @@ impl Modals {
                     .child(div().w(px(120.0)).flex_none().text_color(t.muted).child(k))
                     .child(div().min_w_0().child(v))
                 }));
-        let n = plan.included.len();
+        let n = request.files.len();
         let sizes = Rc::new(vec![size(WIDTH, FILE_ROW); n]);
         let files = div()
             .id("consent-files")
@@ -378,38 +350,35 @@ impl Modals {
                 )
                 .size_full(),
             );
-        let excluded =
-            div()
-                .flex()
-                .flex_col()
-                .gap(space::PX4)
-                .children(plan.excluded.iter().enumerate().map(|(i, x)| {
-                    let label = format!("{} — {}", x.path, x.explanation());
-                    if x.overridable {
-                        let store = Arc::clone(store);
-                        let path = Arc::clone(&x.path);
-                        CheckBox::new(
-                            SharedString::from(format!("consent-excluded-{i}")),
-                            label,
-                            false,
-                        )
-                        .muted()
-                        .on_toggle(move |_, _| store.toggle_exclude(&path))
+        let excluded = div().flex().flex_col().gap(space::PX4).children(
+            request.excluded.iter().enumerate().map(|(i, x)| {
+                let label = format!("{} — {}", x.path, x.explanation());
+                if x.overridable {
+                    let store = Arc::clone(store);
+                    let path = Arc::clone(&x.path);
+                    CheckBox::new(
+                        SharedString::from(format!("consent-excluded-{i}")),
+                        label,
+                        false,
+                    )
+                    .muted()
+                    .on_toggle(move |_, _| store.toggle_exclude(&path))
+                    .into_any_element()
+                } else {
+                    let name = format!("{label}. Never sent.");
+                    labelled(SharedString::from(format!("consent-never-{i}")), name)
+                        .flex()
+                        .gap(space::PX6)
+                        .text_size(font::UI)
+                        .text_color(t.muted)
+                        .child(div().flex_none().child("✕"))
+                        .child(div().min_w_0().child(label))
+                        .child(div().flex_none().text_color(t.faint).child("never sent"))
                         .into_any_element()
-                    } else {
-                        let name = format!("{label}. Never sent.");
-                        labelled(SharedString::from(format!("consent-never-{i}")), name)
-                            .flex()
-                            .gap(space::PX6)
-                            .text_size(font::UI)
-                            .text_color(t.muted)
-                            .child(div().flex_none().child("✕"))
-                            .child(div().min_w_0().child(label))
-                            .child(div().flex_none().text_color(t.faint).child("never sent"))
-                            .into_any_element()
-                    }
-                }));
-        let preview: Option<Div> = s.analysis.preview.clone().map(|text| {
+                }
+            }),
+        );
+        let preview: Option<Div> = request.preview.clone().map(|text| {
             let lines = self.preview_lines(&text);
             let count = lines.len();
             let sizes = Rc::new(vec![size(WIDTH, PREVIEW_ROW); count]);
@@ -449,7 +418,7 @@ impl Modals {
                         .on_click(move |_, _, _| store.close_preview())
                 })
         });
-        let show_preview = s.analysis.preview.is_none().then(|| {
+        let show_preview = request.preview.is_none().then(|| {
             let store = Arc::clone(store);
             Button::new("consent-preview-open", "Preview exact prompt")
                 .small()
@@ -458,38 +427,34 @@ impl Modals {
         });
         let analyse = {
             let store = Arc::clone(store);
-            Button::new("consent-analyse", "Analyse")
+            Button::new(purpose.send_id(), purpose.send_label())
                 .primary()
                 .medium()
-                .disabled(plan.included.is_empty())
+                .disabled(!request.can_send())
                 .on_click(move |_, _, _| store.confirm_consent())
         };
+        let files_head = request.files_heading();
+        let nothing_sent = purpose.nothing_sent_text();
         modal_body(WIDTH)
-            .child(modal_title(CONSENT_TITLE))
+            .child(modal_title(request.title))
             .children(again)
             .child(facts)
-            .child(
-                modal_text("consent-files-head", format!("Sent: {n} files (uncheck to leave one out)"), &t)
-                    .child(format!("Sent: {n} files (uncheck to leave one out)")),
-            )
+            .child(modal_text("consent-files-head", files_head.clone(), &t).child(files_head))
             .child(files)
-            .when(!plan.excluded.is_empty(), |d| {
+            .when(!request.excluded.is_empty(), |d| {
                 d.child(
-                    modal_text("consent-excluded-head", format!("Not sent: {}", plan.excluded.len()), &t)
-                        .child(format!("Not sent: {}", plan.excluded.len())),
+                    modal_text(
+                        "consent-excluded-head",
+                        format!("Not sent: {}", request.excluded.len()),
+                        &t,
+                    )
+                    .child(format!("Not sent: {}", request.excluded.len())),
                 )
                 .child(excluded)
             })
             .child(div().flex().children(show_preview))
             .children(preview)
-            .child(
-                modal_text(
-                    "consent-nothing-sent",
-                    "Nothing is sent until you press Analyse. Cancelling after that may still be charged.",
-                    &t,
-                )
-                .child("Nothing is sent until you press Analyse. Cancelling after that may still be charged."),
-            )
+            .child(modal_text("consent-nothing-sent", nothing_sent, &t).child(nothing_sent))
             .child(modal_actions().child(cancel_button(store)).child(analyse))
             .into_any_element()
     }

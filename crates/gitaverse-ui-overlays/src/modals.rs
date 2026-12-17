@@ -1,7 +1,8 @@
 //! The modal layer (TS `components/modals/Modals.tsx`): one dialog at a time, the confirmation
 //! first; then interactive rebase, force push, push to a new upstream, reset, checkout with
 //! local changes, create branch, the keyboard shortcut sheet, clone, create pull request, the
-//! credential prompt, the analysis dialogs, the profile editor, "Initialize git repository",
+//! credential prompt, the analysis dialogs (one consent dialog for "Analyse with Claude" and
+//! flows), the profile editor, "Initialize git repository",
 //! "What's new in Gitaverse" and "Export architecture diagrams".
 //!
 //! A dialog is announced as a dialog named by its title, takes focus when it opens (its first
@@ -26,6 +27,7 @@ mod whats_new;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use gitaverse_ui_model::consent::ConsentPurpose;
 use gitaverse_ui_model::demo::short_sha;
 use gitaverse_ui_model::{AppState, CredentialKind, Modal};
 use gitaverse_ui_theme::metrics::overlay;
@@ -38,7 +40,9 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 
-pub use self::analysis::{CONSENT_TITLE, SETTINGS_TITLE, bytes_text, consent_facts};
+pub use self::analysis::{
+    CONSENT_TITLE, FLOWS_CONSENT_TITLE, SETTINGS_TITLE, bytes_text, consent_facts,
+};
 pub use self::architecture::{
     CHANGES_ID, EXPORT_SECTIONS, EXPORT_WRITING_TEXT, FILES_HEADING, OTHER_FILE_DEFAULT,
     OTHER_FILE_LABEL, VIEW_CHOICE_ID, chosen_target, section_on, target_name, tone_key,
@@ -110,6 +114,7 @@ impl Dialog {
                 Modal::Init => "init",
                 Modal::WhatsNew => "whats-new",
                 Modal::ArchExport => "arch-export",
+                Modal::FlowsConsent => "flows-consent",
             },
         }
     }
@@ -144,6 +149,7 @@ pub fn dialog_title(s: &AppState) -> Option<String> {
             Modal::Init => gitaverse_ui_model::init::INIT_DIALOG_TITLE.to_owned(),
             Modal::WhatsNew => gitaverse_ui_model::WHATS_NEW_TITLE.to_owned(),
             Modal::ArchExport => gitaverse_ui_model::architecture::EXPORT_TITLE.to_owned(),
+            Modal::FlowsConsent => FLOWS_CONSENT_TITLE.to_owned(),
             Modal::Credential => {
                 let p = s.credential.as_ref()?;
                 if p.kind == CredentialKind::HostKey {
@@ -495,7 +501,10 @@ impl Render for Modals {
                 Modal::Clone => self.clone_dialog(&s, &store, window, cx),
                 Modal::PullRequest => self.pull_request_dialog(&s, &store, window, cx),
                 Modal::Credential => self.credential_dialog(&s, &store, cx),
-                Modal::AnalysisConsent => self.consent_dialog(&s, &store, cx),
+                Modal::AnalysisConsent => {
+                    self.consent_dialog(&s, &store, ConsentPurpose::Change, cx)
+                }
+                Modal::FlowsConsent => self.consent_dialog(&s, &store, ConsentPurpose::Flows, cx),
                 Modal::AnalysisSettings => self.analysis_settings_dialog(&s, &store, cx),
                 Modal::Profile => self.profile_dialog(&s, &store, window, cx),
                 Modal::Init => self.init_dialog(&s, &store, window, cx),
