@@ -520,11 +520,16 @@ fn the_parameter_records_survive_a_json_round_trip() {
         path: SERVER.into(),
         start: 1,
         lines: 20,
+        whole_file: true,
     };
     assert_eq!(
         round_trip(&window),
-        json!({ "id": "W1", "path": SERVER, "start": 1, "lines": 20 })
+        json!({ "id": "W1", "path": SERVER, "start": 1, "lines": 20, "wholeFile": true })
     );
+    let older: WindowRef =
+        serde_json::from_value(json!({ "id": "W1", "path": SERVER, "start": 1, "lines": 20 }))
+            .unwrap();
+    assert!(!older.whole_file, "a window without the field is not whole");
 }
 
 #[test]
