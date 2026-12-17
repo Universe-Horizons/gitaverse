@@ -987,8 +987,9 @@ fn architecture(containers: bool) -> Value {
                 control("Button", "Service or API, 1 part, highlight"),
             ),
             ("motion".to_owned(), control("Button", "Motion")),
+            ("back".to_owned(), control("Button", "Back to the changes")),
         ]);
-        top.extend(["canvas", "legend", "kind", "motion"]);
+        top.extend(["canvas", "legend", "kind", "motion", "back"]);
     }
     let refs: Vec<(&str, Value)> = nodes
         .iter()
@@ -1441,11 +1442,12 @@ fn a_dump_that_stopped_early_fails() {
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, the seventeen of the profile editor, confirm, toast, the three
     // of merged-work, the two of merged-lanes, the four of Go to branch, the five of the
-    // changed-files screens, the seventeen of the analysis screens, the thirty of
-    // Architecture's (eleven of its two screens, six of its Containers diagram and thirteen of
-    // its Export dialog), the six of its changes screen, the thirty-four of Imagination's, the two of the diff pane's drawing,
-    // the ten of the folder home, the ten of the init dialog and the nine of "What's new".
-    assert_eq!(f.len(), 153, "{f:?}");
+    // changed-files screens, the seventeen of the analysis screens, the thirty-one of
+    // Architecture's (eleven of its two screens, seven of its Containers diagram and thirteen
+    // of its Export dialog), the six of its changes screen, the thirty-four of Imagination's,
+    // the two of the diff pane's drawing, the ten of the folder home, the ten of the init dialog
+    // and the nine of "What's new".
+    assert_eq!(f.len(), 154, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1524,7 +1526,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 43 screens, 327 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 43 screens, 328 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1960,6 +1962,7 @@ fn the_containers_screen_needs_its_canvas_named_parts_legend_and_motion_chip() {
         "no Button named Is(\"Legend\")",
         "no Button named Is(\"Service or API, 1 part, highlight\")",
         "no Button or ToggleButton named Is(\"Motion\")",
+        "no Button named Is(\"Back to the changes\")",
     ] {
         assert!(
             f.iter()
@@ -1967,7 +1970,7 @@ fn the_containers_screen_needs_its_canvas_named_parts_legend_and_motion_chip() {
             "{name}: {f:?}"
         );
     }
-    assert_eq!(f.len(), 6, "{f:?}");
+    assert_eq!(f.len(), 7, "{f:?}");
     // A part whose name leaves out its kind, and an inferred part that does not say so.
     let mut t = architecture(true);
     t["nodes"]["api"]["aria"]["label"] = json!("api");
@@ -1980,6 +1983,33 @@ fn the_containers_screen_needs_its_canvas_named_parts_legend_and_motion_chip() {
     assert_eq!(f.len(), 2, "{f:?}");
     assert!(f.iter().any(|m| m.contains("api, service")), "{f:?}");
     assert!(f.iter().any(|m| m.contains("approximate")), "{f:?}");
+}
+
+#[test]
+fn the_details_of_a_selected_part_end_with_a_named_button_back_to_the_changes() {
+    // The screen as the dump writes it passes.
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "architecture-containers",
+        architecture(true),
+    )));
+    assert!(f.is_empty(), "{f:?}");
+    // With a button that says something else, it fails.
+    for label in ["Back", "Clear the selection"] {
+        let mut t = architecture(true);
+        t["nodes"]["back"]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(
+            passing(),
+            "architecture-containers",
+            t,
+        )));
+        assert_eq!(f.len(), 1, "{label}: {f:?}");
+        assert!(
+            f[0].starts_with("architecture-containers:")
+                && f[0].contains("no Button named Is(\"Back to the changes\")"),
+            "{label}: {f:?}"
+        );
+    }
 }
 
 #[test]

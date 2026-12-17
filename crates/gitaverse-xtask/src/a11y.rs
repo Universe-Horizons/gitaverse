@@ -769,6 +769,11 @@ pub const RULES: &[Rule] = &[
         why: "motion along the links is switched with a named toggle",
     },
     Rule {
+        screens: Screens::Named("architecture-containers"),
+        expect: Expect::Node(&["Button"], Name::Is("Back to the changes")),
+        why: "a selected part's Details ends with a named button back to the list of changes, as Escape",
+    },
+    Rule {
         screens: Screens::Named("dialog-arch-export"),
         expect: Expect::Node(&["Dialog"], Name::Is("Export architecture diagrams")),
         why: "the Export dialog is a dialog named by its title",
