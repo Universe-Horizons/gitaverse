@@ -25,7 +25,7 @@ use crate::analysis::{
 use crate::architecture::{
     ArchAges, ArchBaseline, ArchBaselines, ArchCachedFlows, ArchDiscovery, ArchDocument,
     ArchExportPlan, ArchExportRequest, ArchFlows, ArchFlowsPlan, ArchModel, ArchPhase,
-    ArchRootSummary, Excerpt, FlowWindow,
+    ArchRemovals, ArchRootSummary, ElementId, Excerpt, FlowWindow,
 };
 use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CommitDetail,
@@ -327,7 +327,7 @@ pub struct FakeState {
     pub architecture: FakeArchitecture,
 }
 
-/// The Architecture half of a [`FakeBridge`]: what its five methods answer and the calls they
+/// The Architecture half of a [`FakeBridge`]: what its methods answer and the calls they
 /// received.
 #[derive(Debug, Clone)]
 pub struct FakeArchitecture {
@@ -380,6 +380,11 @@ pub struct FakeArchitecture {
     pub ages: BTreeMap<String, BridgeResult<ArchAges>>,
     /// `architecture_ages` calls: repository.
     pub ages_calls: Vec<String>,
+    /// What `architecture_removals` answers, by repository and baseline (default:
+    /// `Unsupported`).
+    pub removals: BTreeMap<(String, String), BridgeResult<ArchRemovals>>,
+    /// `architecture_removals` calls: repository, baseline and the ids asked about.
+    pub removals_calls: Vec<(String, String, Vec<ElementId>)>,
     /// What `architecture_summaries` answers per root (a root without an entry is left out of
     /// the answer).
     pub summaries: BTreeMap<String, ArchRootSummary>,
@@ -573,6 +578,8 @@ impl Default for FakeArchitecture {
             baselines_calls: Vec::new(),
             ages: BTreeMap::new(),
             ages_calls: Vec::new(),
+            removals: BTreeMap::new(),
+            removals_calls: Vec::new(),
             summaries: BTreeMap::new(),
             summaries_error: None,
             summaries_calls: Vec::new(),
@@ -2266,6 +2273,26 @@ impl GitBridge for FakeBridge {
         ready(
             a.ages
                 .get(&repo_path)
+                .cloned()
+                .unwrap_or_else(|| Err(fake_arch_unsupported())),
+        )
+    }
+
+    fn architecture_removals(
+        &self,
+        repo_path: String,
+        base: String,
+        ids: Vec<ElementId>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchRemovals>> {
+        let mut s = self.lock();
+        s.token("architecture_removals", &opts);
+        let a = &mut s.architecture;
+        a.removals_calls
+            .push((repo_path.clone(), base.clone(), ids.clone()));
+        ready(
+            a.removals
+                .get(&(repo_path, base))
                 .cloned()
                 .unwrap_or_else(|| Err(fake_arch_unsupported())),
         )

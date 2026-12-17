@@ -7,8 +7,8 @@
 use std::fmt::Write as _;
 
 use super::{
-    ArchModel, ArchPhase, Confidence, ContainerKind, Diagram, ElementId, ElementKind, ExportChange,
-    ExportFile, ExternalCategory, RelationKind, SavedState, Tone,
+    ArchModel, ArchPhase, ArchView, Confidence, ContainerKind, Diagram, ElementId, ElementKind,
+    ExportChange, ExportFile, ExternalCategory, RelationKind, SavedState, Tone,
 };
 
 // ------------------------------------------------------------------ icons
@@ -17,13 +17,13 @@ use super::{
 /// `IconName::from_name`), plus the two marks of the outline ([`ICON_KEY`], [`ICON_NOTE`]).
 pub const ICONS: [&str; 15] = [
     "person",
-    "desktop_windows",
+    "kind_frontend",
     "widgets",
-    "construction",
+    "kind_worker",
     "reorder",
     "bolt",
-    "inventory_2",
-    "unarchive",
+    "kind_database",
+    "kind_storage",
     "cloud",
     "alt_route",
     "folder",
@@ -40,7 +40,10 @@ pub const ICON_KEY: &str = "key";
 pub const ICON_NOTE: &str = "warning";
 
 /// The icon of a part: by its tone, except that a component, an entity and an environment have
-/// their own (ui-spec.md section 0). Anything else of no kind is "widgets".
+/// their own (ui-spec.md section 0). Anything else of no kind is "widgets". A frontend, a
+/// worker, a database and object storage wear the four glyphs Gitaverse draws from the
+/// approved mock (a browser window, a sun, a cylinder and a bucket: the owner's decision D4 of
+/// 2026-12-17).
 pub fn tone_icon(kind: Option<ElementKind>, tone: Tone) -> &'static str {
     match kind {
         Some(ElementKind::Component) => return "folder",
@@ -50,12 +53,12 @@ pub fn tone_icon(kind: Option<ElementKind>, tone: Tone) -> &'static str {
     }
     match tone {
         Tone::Actor => "person",
-        Tone::Frontend => "desktop_windows",
-        Tone::Worker => "construction",
+        Tone::Frontend => "kind_frontend",
+        Tone::Worker => "kind_worker",
         Tone::Queue => "reorder",
         Tone::Cache => "bolt",
-        Tone::Database => "inventory_2",
-        Tone::Storage => "unarchive",
+        Tone::Database => "kind_database",
+        Tone::Storage => "kind_storage",
         Tone::External => "cloud",
         Tone::Pipeline => "alt_route",
         Tone::Service | Tone::Neutral => "widgets",
@@ -678,6 +681,29 @@ pub const LABELS_TOOLTIP: &str = "Show every link's label, not only those of the
 
 /// The hint of Details without a selection.
 pub const DETAILS_HINT: &str = "Select a part to see what proves it.";
+
+/// The button at the end of a selected part's Details while a comparison is shown: back to the
+/// list of changes, as Escape (the owner's decision D8 of 2026-12-17).
+pub const BACK_TO_CHANGES_LABEL: &str = "Back to the changes";
+
+/// The same button without a comparison: it clears the selection, as Escape (the mock's word).
+pub const CLEAR_SELECTION_LABEL: &str = "Clear the selection";
+
+/// The words of the button at the end of a selected part's Details:
+/// [`BACK_TO_CHANGES_LABEL`] while a comparison is shown (Details without a selection is then
+/// the list of changes), else [`CLEAR_SELECTION_LABEL`].
+pub fn details_back_label(view: &ArchView) -> &'static str {
+    if view.diff.is_some() {
+        BACK_TO_CHANGES_LABEL
+    } else {
+        CLEAR_SELECTION_LABEL
+    }
+}
+
+/// The canvas's hint, at its bottom left until the canvas is first used on a tab (the owner's
+/// decision D8 of 2026-12-17).
+pub const CANVAS_HINT: &str =
+    "Drag to pan · Ctrl + wheel or pinch to zoom · arrow keys move between parts";
 
 /// The accessible name of the diagram tabs.
 pub const TABS_NAME: &str = "Architecture diagrams";

@@ -23,7 +23,7 @@ use crate::analysis::{
 use crate::architecture::{
     ArchAges, ArchBaseline, ArchBaselines, ArchCachedFlows, ArchDiscovery, ArchDocument,
     ArchExportPlan, ArchExportRequest, ArchFlows, ArchFlowsPlan, ArchModel, ArchPhase,
-    ArchRootSummary, Excerpt,
+    ArchRemovals, ArchRootSummary, ElementId, Excerpt,
 };
 use crate::fold::Fold;
 use crate::folder_repos::{FolderRepo, FolderRepoSummaries, FolderScan};
@@ -1499,6 +1499,21 @@ pub trait GitBridge: Send + Sync {
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<ArchAges>> {
         let _ = (repo_path, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// For each of `ids` that the model of the commit `base` of the repository at `repo_path`
+    /// holds and the model of HEAD lacks, the commit that removed it, searched on HEAD's
+    /// first-parent history (`architecture.removals`; Rust addition, the owner's decision D8 of
+    /// 2026-12-17). A baseline off that history answers no parts. The default answers
+    /// `Unsupported`.
+    fn architecture_removals(
+        &self,
+        repo_path: String,
+        base: String,
+        ids: Vec<ElementId>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchRemovals>> {
+        let _ = (repo_path, base, ids, opts);
         Box::pin(std::future::ready(Err(architecture_unsupported())))
     }
     /// A one-line summary of the services of each repository of `roots`, from its saved model

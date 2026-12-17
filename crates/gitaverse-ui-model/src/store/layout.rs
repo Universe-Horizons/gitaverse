@@ -168,6 +168,16 @@ impl AppStore {
         self.open_modal(Modal::Keys);
     }
 
+    /// The palette's "Toggle left panel": the outline while Architecture is shown (as Ctrl+J;
+    /// the owner's decision D3 of 2026-12-17), the repository's left panel otherwise.
+    pub fn toggle_left_panel(&self) {
+        if self.state().architecture_shown() {
+            self.toggle_arch_outline();
+        } else {
+            self.set(|s| s.left_open = !s.left_open);
+        }
+    }
+
     /// Dark, then light, then high contrast (TS `cycleTheme`).
     pub fn cycle_theme(&self) {
         self.set(|s| {
@@ -325,7 +335,7 @@ impl AppStore {
                 "Commands",
                 "Toggle left panel",
                 "Ctrl J",
-                self.callback(|store| store.set(|s| s.left_open = !s.left_open)),
+                self.callback(AppStore::toggle_left_panel),
             ),
             item(
                 "Commands",

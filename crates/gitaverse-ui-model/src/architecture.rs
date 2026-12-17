@@ -23,9 +23,9 @@ pub use gitaverse_arch_model::{
     Deployment, DiffCounts, ElementId, ElementKind, Entity, EntitySource, Entrypoint,
     EntrypointKind, EnvKind, Environment, Evidence, ExportPrefs, ExportSections, External,
     ExternalCategory, Field, FieldRef, Flow, FlowBranch, FlowKind, FlowStep, Gate, Job, JobKind,
-    LineSpan, ModelDiff, Note, NoteKind, Origin, Override, Pipeline, PipelineSystem, Relation,
-    RelationKind, Status, StepKind, System, Tone, Trigger, TriggerKind, layer_tone, tone_of,
-    tone_of_container, tone_of_external, with_names,
+    LineSpan, ListChange, ModelDiff, Note, NoteKind, Origin, Override, Pipeline, PipelineSystem,
+    Relation, RelationKind, Status, StepKind, System, Tone, Trigger, TriggerKind, layer_tone,
+    list_change, tone_of, tone_of_container, tone_of_external, with_names,
 };
 
 mod ages;
@@ -69,6 +69,7 @@ pub(crate) use self::curation::{
 };
 pub use self::demo::{
     demo_ages, demo_baseline, demo_baselines, demo_flows, demo_head_model, demo_model,
+    demo_removals,
 };
 pub use self::demo_files::{DEMO_ENV_FILE, demo_excerpt, demo_file};
 pub(crate) use self::details::holds;
@@ -88,10 +89,10 @@ pub use self::flows::{
     found_flows, found_on_text, result_lines, shown_flow, tab_flows,
 };
 pub use self::highlight::{
-    ArchFade, EDGE_LIT_WIDTH, EDGE_STEPPED, EDGE_WIDTH, Highlight, HighlightFrame, HighlightSource,
-    LOD_FULL, LOD_NAMES, LinkMark, Lod, NODE_STEPPED, Strength, draws_label, edge_strength,
-    highlight, highlight_frame, label_frac, label_point, label_shown, level_of_detail, link_marks,
-    node_strength, shown_label_boxes,
+    ArchFade, EDGE_LIT_WIDTH, EDGE_QUIET, EDGE_STEPPED, EDGE_WIDTH, Highlight, HighlightFrame,
+    HighlightSource, LOD_FULL, LOD_NAMES, LinkMark, Lod, NAME_MIN_FONT, NODE_STEPPED, Strength,
+    draws_label, edge_strength, highlight, highlight_frame, label_frac, label_point, label_shown,
+    level_of_detail, link_marks, node_strength, shown_label_boxes,
 };
 pub(crate) use self::highlight::{is_drawn, is_drawn_part, touch};
 pub use self::labels::{
@@ -111,7 +112,7 @@ pub use self::layout::{
 pub use self::legend::{
     ArchLegend, LINE_ARROW, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup,
     LegendGroupKind, LineSample, STATUS_HIDDEN_TEXT, STATUS_READING_TEXT, STATUS_UNAVAILABLE_TEXT,
-    arch_legend, legend,
+    StatusCounts, arch_legend, legend, status_counts,
 };
 pub use self::motion::{
     ARRIVE_RISE, ARRIVE_START, ArchFrame, ArchTransition, BADGE_MS, EdgeFrame, FLOW_APPROXIMATE,
@@ -147,29 +148,31 @@ pub use self::sequence::{
 };
 pub use self::since::{
     AUTO_DAYS, ArchAges, ArchBaseline, ArchBaselines, ArchCommit, ArchDrift, ArchFirstSeen,
-    ArchRootSummary, ArchSource, ArchTag, BASELINE_EVIDENCE_TEXT, BaselineState, CHANGES_HIDDEN,
-    LAST_COMMIT_DETAIL, NO_COMMIT_THAT_OLD, ONLY_SAVED_TEXT, REV_FIELD, SINCE_COMMITS, SINCE_DAYS,
-    SINCE_HEADING, SINCE_TAGS, Since, SinceChoice, SinceMenuItem, StatusChip, StatusFilter,
-    TAGS_HEADING, compare, counts_line, day_text, link_prefix, part_counts, resolve_auto,
-    short_oid, since_label, since_menu, since_parts, since_sentence, since_text, status_chips,
-    status_icon, status_sentence, status_title, status_word,
+    ArchRemovals, ArchRemovedBy, ArchRootSummary, ArchSource, ArchTag, BASELINE_EVIDENCE_TEXT,
+    BaselineState, CHANGES_HIDDEN, LAST_COMMIT_DETAIL, NO_COMMIT_THAT_OLD, ONLY_SAVED_TEXT,
+    REV_FIELD, SINCE_COMMITS, SINCE_DAYS, SINCE_HEADING, SINCE_TAGS, Since, SinceChoice,
+    SinceMenuItem, StatusChip, StatusFilter, TAGS_HEADING, compare, counts_line, day_text,
+    link_prefix, part_counts, resolve_auto, short_oid, since_label, since_menu, since_parts,
+    since_sentence, since_text, since_tooltip, status_chips, status_icon, status_sentence,
+    status_title, status_word,
 };
 pub(crate) use self::since::{rev_of, shown_status};
 pub use self::texts::{
-    AccessibleName, DEMO_EXCERPT_TEXT, DEMO_EXPORT_TEXT, DEMO_SAVE_TEXT, DETAILS_HINT,
-    EXPORT_COLOURS_TEXT, EXPORT_MARKERS_TEXT, EXPORT_NO_README_TEXT, EXPORT_NOTHING_TEXT,
-    EXPORT_PREPARING, EXPORT_TITLE, FIRST_TIME_TEXT, ICON_KEY, ICON_NOTE, ICONS, INVALID_TEXT,
-    LABELS_TOOLTIP, MOTION_REDUCED_TOOLTIP, MOTION_TOOLTIP, NEEDS_A_FOLDER, NEWER_TEXT,
-    NOTHING_FOUND_TEXT, PRIVACY_TEXT, READ_BUTTON, REFRESH_BUTTON, REFRESH_TOOLTIP,
-    SAVE_REFUSED_TEXT, SAVE_TOOLTIP, SAVED_TEXT, STALE_TEXT, SaveLabel, TABS_NAME, TRY_AGAIN,
-    and_list, canvas_name, category_words, confidence_chip, confidence_text, confidence_word,
-    container_words, count, cuts_text, drawn_in_text, element_confidence, element_kind_line,
-    element_name, element_path, entity_source_words, env_words, evidence_confidence,
-    export_choice_label, export_file_text, export_kinds, export_no_markers_text,
-    export_recommended_text, exported_text, failed_text, grouped, job_words, kind_line, kind_word,
-    nothing_found, part_description, part_name, part_tooltip, phase_text, pipeline_system_words,
-    plural, ready_text, relation_name, relation_text, relation_verb, save_label, tone_and_icon,
-    tone_icon, toolbar_tooltip, trigger_words,
+    AccessibleName, BACK_TO_CHANGES_LABEL, CANVAS_HINT, CLEAR_SELECTION_LABEL, DEMO_EXCERPT_TEXT,
+    DEMO_EXPORT_TEXT, DEMO_SAVE_TEXT, DETAILS_HINT, EXPORT_COLOURS_TEXT, EXPORT_MARKERS_TEXT,
+    EXPORT_NO_README_TEXT, EXPORT_NOTHING_TEXT, EXPORT_PREPARING, EXPORT_TITLE, FIRST_TIME_TEXT,
+    ICON_KEY, ICON_NOTE, ICONS, INVALID_TEXT, LABELS_TOOLTIP, MOTION_REDUCED_TOOLTIP,
+    MOTION_TOOLTIP, NEEDS_A_FOLDER, NEWER_TEXT, NOTHING_FOUND_TEXT, PRIVACY_TEXT, READ_BUTTON,
+    REFRESH_BUTTON, REFRESH_TOOLTIP, SAVE_REFUSED_TEXT, SAVE_TOOLTIP, SAVED_TEXT, STALE_TEXT,
+    SaveLabel, TABS_NAME, TRY_AGAIN, and_list, canvas_name, category_words, confidence_chip,
+    confidence_text, confidence_word, container_words, count, cuts_text, details_back_label,
+    drawn_in_text, element_confidence, element_kind_line, element_name, element_path,
+    entity_source_words, env_words, evidence_confidence, export_choice_label, export_file_text,
+    export_kinds, export_no_markers_text, export_recommended_text, exported_text, failed_text,
+    grouped, job_words, kind_line, kind_word, nothing_found, part_description, part_name,
+    part_tooltip, phase_text, pipeline_system_words, plural, ready_text, relation_name,
+    relation_text, relation_verb, save_label, tone_and_icon, tone_icon, toolbar_tooltip,
+    trigger_words,
 };
 
 /// The key of the demo repository's tab in [`ArchitectureState::views`] (a real tab's key is its
@@ -551,6 +554,13 @@ pub struct ArchView {
     pub motion: bool,
     /// The legend is open.
     pub legend_open: bool,
+    /// The outline is open: closed as Architecture opens, so the diagram has the room (the
+    /// owner's decision D3 of 2026-12-17), one key away (Ctrl+J). Per tab, kept while the app
+    /// runs, not saved; the repository's left panel is left as the user left it.
+    pub outline_open: bool,
+    /// The canvas's hint ("Drag to pan · …") went: the canvas was first used on this tab (a
+    /// press, the wheel, a pinch or a key). Per tab, not saved.
+    pub hint_dismissed: bool,
     /// The diagram's canvas has the keyboard focus (the view reports it as it reports the
     /// hover; the focus handle stays in the view). The keyboard's part lights up only then.
     pub canvas_focus: bool,
@@ -605,6 +615,9 @@ pub struct ArchView {
     pub head_model: Option<Arc<ArchModel>>,
     /// When the young parts of HEAD's model first appear ("fairly new").
     pub ages: Option<Arc<ArchAges>>,
+    /// The commits that removed the removed parts of a comparison with a commit, for the line
+    /// of Details "removed by 4b1dd0e …"; used only while its `base` is the baseline's commit.
+    pub removals: Option<Arc<ArchRemovals>>,
     /// The Flows tab: the run with Claude, the flow shown, the selected and the keyboard's
     /// message, and the sequence's layout.
     pub flows: FlowsState,
@@ -612,7 +625,8 @@ pub struct ArchView {
 
 impl Default for ArchView {
     /// Hidden, nothing discovered, the Overview at 100 %, motion on, the legend open, the
-    /// baseline not chosen yet, removed parts shown and the outline's "Hidden" collapsed.
+    /// outline closed, the canvas's hint shown, the baseline not chosen yet, removed parts shown
+    /// and the outline's "Hidden" collapsed.
     fn default() -> Self {
         Self {
             shown: false,
@@ -642,6 +656,8 @@ impl Default for ArchView {
             labels_always: false,
             motion: true,
             legend_open: true,
+            outline_open: false,
+            hint_dismissed: false,
             canvas_focus: false,
             fade: None,
             transition: None,
@@ -665,6 +681,7 @@ impl Default for ArchView {
             show_removed: true,
             head_model: None,
             ages: None,
+            removals: None,
             flows: FlowsState::default(),
         }
     }

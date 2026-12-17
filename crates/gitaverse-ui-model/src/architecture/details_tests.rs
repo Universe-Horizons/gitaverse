@@ -167,7 +167,7 @@ fn the_outline_lists_every_section_with_counts_in_order() {
             .unwrap()
     };
     let s3 = item("Amazon S3");
-    assert_eq!((s3.tone, s3.icon), (Tone::Storage, "unarchive"));
+    assert_eq!((s3.tone, s3.icon), (Tone::Storage, "kind_storage"));
     assert_eq!(s3.detail, "Object storage");
     assert_eq!(s3.diagram, Diagram::Containers);
     assert_eq!(s3.aria, "Amazon S3, object storage, external");
@@ -357,7 +357,7 @@ fn the_details_of_a_part_hold_its_header_attributes_evidence_relations_and_notes
     assert_eq!(d.header.name, "worker");
     assert_eq!(
         (d.header.tone, d.header.icon),
-        (Tone::Worker, "construction")
+        (Tone::Worker, "kind_worker")
     );
     assert_eq!(d.header.kind_line, "Worker · BullMQ, Node.js");
     assert_eq!(d.header.path.as_deref(), Some("services/worker"));

@@ -1,6 +1,6 @@
 //! The highlight: what a hover, a legend entry, the keyboard's part and the selection light, in
-//! which order, the strengths and labels that follow, the level of detail, and the fade of a
-//! change of highlight.
+//! which order, the strengths and labels that follow, the level of detail, the fade of a
+//! change of highlight, and the quiet lines of a busy picture.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -583,4 +583,86 @@ fn drawn_means_a_part_or_a_relation_of_the_layout() {
         Some(&l),
         &ElementId::parse("ctr:svc/gone#gone").unwrap()
     ));
+}
+
+// ------------------------------------------------------------------ quiet lines and names far out
+
+/// An api called by `n` workers: `n` links.
+fn busy(n: usize) -> ArchModel {
+    model(|m| {
+        let api = ctr("api", ContainerKind::Api);
+        let workers: Vec<_> = (0..n)
+            .map(|i| ctr(&format!("w{i:02}"), ContainerKind::Worker))
+            .collect();
+        m.relations = workers
+            .iter()
+            .map(|w| rel(&w.id, &api.id, RelationKind::Calls, "calls"))
+            .collect();
+        m.containers = std::iter::once(api).chain(workers).collect();
+    })
+}
+
+#[test]
+fn above_40_links_a_link_at_rest_settles_at_half_strength_and_at_40_at_full() {
+    let v = laid(busy(41), Diagram::Containers);
+    let l = layout(&v);
+    assert_eq!(l.edges.len(), 41);
+    assert!(close(EDGE_QUIET, 0.5));
+    let f = frame(&v, T);
+    assert!(f.done);
+    assert!(
+        f.edges.iter().all(|e| close(*e, EDGE_QUIET)),
+        "{:?}",
+        f.edges
+    );
+    // The cards lead: they stay at full strength.
+    assert!(f.nodes.iter().all(|n| close(*n, 1.0)));
+    let v = laid(busy(40), Diagram::Containers);
+    assert_eq!(layout(&v).edges.len(), 40);
+    let f = frame(&v, T);
+    assert!(f.edges.iter().all(|e| close(*e, 1.0)), "{:?}", f.edges);
+}
+
+#[test]
+fn in_a_busy_layout_a_hovered_parts_links_come_up_and_the_rest_step_back_with_motion_on_and_off() {
+    for motion in [true, false] {
+        let mut v = laid(busy(41), Diagram::Containers);
+        v.motion = motion;
+        let w = ix(&v, "w07");
+        let own = link(&v, "w07", "api");
+        let other = link(&v, "w08", "api");
+        let before = frame(&v, T);
+        assert!(close(before.edges[own], EDGE_QUIET));
+        assert!(hover(&mut v, Some("w07"), false, T));
+        let l = layout(&v);
+        let hl = highlight(&v, &l);
+        assert_eq!(edge_strength(&hl, &l, own), Strength::Lit);
+        assert_eq!(edge_strength(&hl, &l, other), Strength::Stepped);
+        // Settled: the part's own link at full strength, the others stepped back.
+        let end = frame(&v, T + i64::from(HIGHLIGHT_MS));
+        assert!(end.done);
+        assert!(close(end.edges[own], 1.0));
+        assert!(close(end.edges[other], EDGE_STEPPED));
+        assert!(close(end.nodes[w], 1.0));
+        if motion {
+            // The fade starts from the quiet line on screen.
+            let mid = frame(&v, T + i64::from(HIGHLIGHT_MS / 2));
+            assert!(!mid.done);
+            assert!(mid.edges[own] > EDGE_QUIET && mid.edges[own] < 1.0);
+        } else {
+            assert_eq!(v.fade, None);
+            assert!(frame(&v, T).done);
+        }
+        // Pointing away: the links settle back at the quiet strength.
+        hover(&mut v, None, false, T + 1_000);
+        let back = frame(&v, T + 1_000 + i64::from(HIGHLIGHT_MS));
+        assert!(close(back.edges[own], EDGE_QUIET));
+        assert!(close(back.edges[other], EDGE_QUIET));
+    }
+}
+
+#[test]
+fn a_cards_name_has_the_floor_of_the_link_labels() {
+    assert!((NAME_MIN_FONT - crate::architecture::LABEL_MIN_FONT).abs() < f64::EPSILON);
+    assert!((NAME_MIN_FONT - 9.0).abs() < f64::EPSILON);
 }

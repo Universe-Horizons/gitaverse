@@ -153,6 +153,12 @@ pub(super) struct ArchInner {
     pub(super) history: HashMap<String, CancellationToken>,
     /// The running read of each tab key's baseline (a newer choice supersedes it).
     pub(super) baseline: HashMap<String, CancellationToken>,
+    /// The running search of the commits that removed each tab key's removed parts (a newer
+    /// one supersedes it).
+    pub(super) removals: HashMap<String, CancellationToken>,
+    /// The baseline's commit and the removed parts each tab key last asked about: the store asks
+    /// once for each.
+    pub(super) removals_asked: HashMap<String, (String, Vec<ElementId>)>,
     /// What each tab key's comparison was computed from.
     pub(super) compared: HashMap<String, super::architecture_since::CompareInputs>,
     /// The running flows work of each tab key: a prepare, a send or the cached lookup (a newer
@@ -174,6 +180,7 @@ impl ArchInner {
         out.extend(self.excerpt.drain().map(|(_, t)| t));
         out.extend(self.history.drain().map(|(_, t)| t));
         out.extend(self.baseline.drain().map(|(_, t)| t));
+        out.extend(self.removals.drain().map(|(_, t)| t));
         out.extend(self.flows.drain().map(|(_, t)| t));
         out
     }
@@ -927,6 +934,7 @@ impl AppStore {
             inner.arch.compared.remove(key);
             inner.arch.flows_looked.remove(key);
             inner.arch.flow_inputs.remove(key);
+            inner.arch.removals_asked.remove(key);
             (
                 [
                     inner.arch.discover.remove(key),
@@ -934,6 +942,7 @@ impl AppStore {
                     inner.arch.excerpt.remove(key),
                     inner.arch.history.remove(key),
                     inner.arch.baseline.remove(key),
+                    inner.arch.removals.remove(key),
                     inner.arch.flows.remove(key),
                 ],
                 inner.arch.transitions.remove(key),
@@ -1304,6 +1313,28 @@ impl AppStore {
             if !v.legend_open {
                 v.legend_hover = None;
             }
+            true
+        });
+    }
+
+    /// Opens or closes the outline of the active tab's Architecture (Ctrl+J and the palette's
+    /// "Toggle left panel" while Architecture is shown). Each tab keeps its choice while the app
+    /// runs; the repository's left panel is not touched.
+    pub fn toggle_arch_outline(&self) {
+        self.edit_active_arch(|v| {
+            v.outline_open = !v.outline_open;
+            true
+        });
+    }
+
+    /// The canvas was first used on the active tab (a press on it, the wheel, a pinch or a
+    /// key): its hint goes for good on that tab.
+    pub fn dismiss_arch_hint(&self) {
+        self.edit_active_arch(|v| {
+            if v.hint_dismissed {
+                return false;
+            }
+            v.hint_dismissed = true;
             true
         });
     }

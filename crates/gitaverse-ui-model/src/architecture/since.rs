@@ -203,6 +203,30 @@ pub struct ArchAges {
     pub cut: bool,
 }
 
+/// The commit that removed a part of a baseline (`architecture.removals`; the owner's decision
+/// D8 of 2026-12-17).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ArchRemovedBy {
+    /// The oldest commit known to lack it (the commit that removed it when `exact`).
+    pub by_oid: String,
+    /// That commit's first line, as written.
+    pub by_summary: String,
+    /// The newest commit known to hold it.
+    pub last_oid: String,
+    /// `last` is `by`'s first parent: `by` removed the part. Otherwise it went somewhere after
+    /// `last`, up to `by`.
+    pub exact: bool,
+}
+
+/// Where the removed parts of a comparison with a commit went (`architecture.removals`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ArchRemovals {
+    /// The baseline's commit they were searched from.
+    pub base: String,
+    /// Each removed part found, with the commit that removed it.
+    pub parts: BTreeMap<ElementId, ArchRemovedBy>,
+}
+
 /// Where a repository's summary of services comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArchSource {
@@ -400,6 +424,39 @@ pub fn since_parts(view: &ArchView) -> (String, String) {
         BaselineState::None => String::new(),
     };
     (head, tail)
+}
+
+/// The Since button's tooltip (the owner's decision D6 of 2026-12-17): the button counts every
+/// part of the model, and says so beside what the open diagram shows. "30 changes in all
+/// diagrams; this one shows 9", where 9 is the parts of the open diagram that wear a status badge
+/// (the legend's count, [`status_counts`](super::legend::status_counts)); "…; this one shows none"
+/// when it shows no change; on the Overview and Flows, which draw no diagram of parts, only "30
+/// changes in all diagrams". `None` while the button shows no count: no baseline, while it is
+/// read, when it cannot be, and when nothing changed.
+pub fn since_tooltip(view: &ArchView) -> Option<String> {
+    if view.since == Since::Auto || !matches!(view.baseline, BaselineState::Ready { .. }) {
+        return None;
+    }
+    let c = part_counts(view.diff.as_deref()?);
+    let n = u64::from(c.new) + u64::from(c.changed) + u64::from(c.removed);
+    if n == 0 {
+        return None;
+    }
+    let all = format!("{} in all diagrams", count(n, "change", "changes"));
+    let layout = view
+        .layout
+        .as_deref()
+        .filter(|l| super::is_canvas(view.diagram) && l.diagram == view.diagram);
+    let Some(layout) = layout else {
+        return Some(all);
+    };
+    let shown = super::legend::status_counts(layout).badged();
+    let shown = if shown == 0 {
+        "none".to_owned()
+    } else {
+        shown.to_string()
+    };
+    Some(format!("{all}; this one shows {shown}"))
 }
 
 /// The sentence the pane head's live region speaks after a change of Since: "Since 7 days ago:

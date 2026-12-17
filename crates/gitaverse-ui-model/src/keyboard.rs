@@ -196,11 +196,17 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         store.focus_search();
         return KeyOutcome::HANDLED;
     }
+    // Ctrl+J: the outline while Architecture is shown (the owner's decision D3 of 2026-12-17),
+    // the repository's left panel otherwise.
     if mods && kl == "j" && (!sketch || arch) {
-        store.update(|s| {
-            s.left_open = !s.left_open;
-            true
-        });
+        if arch {
+            store.toggle_arch_outline();
+        } else {
+            store.update(|s| {
+                s.left_open = !s.left_open;
+                true
+            });
+        }
         return KeyOutcome::HANDLED;
     }
     if mods && kl == "k" && (!sketch || arch) {

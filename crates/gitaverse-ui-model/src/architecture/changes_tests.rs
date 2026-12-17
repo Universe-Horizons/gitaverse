@@ -668,7 +668,58 @@ fn a_changed_attribute_reads_before_and_after() {
         },
         &names,
     );
-    assert_eq!(line, "Entry points: none → GET /");
+    assert_eq!(line, "Entry points: added GET /");
+}
+
+fn attr(key: &str, before: &str, after: &str) -> AttrChange {
+    let text = |t: &str| (!t.is_empty()).then(|| Arc::from(t));
+    AttrChange {
+        key: Arc::from(key),
+        before: text(before),
+        after: text(after),
+    }
+}
+
+#[test]
+fn a_changed_list_says_what_was_added_and_removed() {
+    let names = id_names(&head());
+    // The decisions page's example: the api's configuration names.
+    assert_eq!(
+        attr_line(
+            &attr(
+                "config",
+                "DATABASE_URL, JWT_SECRET, PORT",
+                "DATABASE_URL, JWT_SECRET, PORT, REDIS_URL, STRIPE_SECRET_KEY, \
+                 STRIPE_WEBHOOK_SECRET"
+            ),
+            &names
+        ),
+        "Config: added REDIS_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET"
+    );
+    assert_eq!(
+        attr_line(&attr("ports", "3000, 9229", "3000"), &names),
+        "Ports: removed 9229"
+    );
+    assert_eq!(
+        attr_line(
+            &attr("config", "DATABASE_URL, PORT", "DATABASE_URL, REDIS_URL"),
+            &names
+        ),
+        "Config: added REDIS_URL · removed PORT"
+    );
+}
+
+#[test]
+fn a_single_value_and_a_list_whose_order_alone_changed_read_before_and_after() {
+    let names = id_names(&head());
+    assert_eq!(
+        attr_line(&attr("image", "postgres:15", "postgres:16"), &names),
+        "Image: postgres:15 → postgres:16"
+    );
+    assert_eq!(
+        attr_line(&attr("ports", "3000, 9229", "9229, 3000"), &names),
+        "Ports: 3000, 9229 → 9229, 3000"
+    );
 }
 
 // ------------------------------------------------------------------ names, not ids
@@ -760,9 +811,8 @@ fn a_changed_environment_names_the_containers_it_runs() {
     // `api-admin` is not read as `api`, and the removed mailer's name resolves.
     assert_eq!(
         env.text,
-        "Deployments: api on Docker Compose, db on Docker Compose, mailer on Docker Compose → \
-         api on Docker Compose, api-admin on Docker Compose, db on Docker Compose, worker on \
-         Docker Compose"
+        "Deployments: added api-admin on Docker Compose, worker on Docker Compose · removed \
+         mailer on Docker Compose"
     );
     assert_eq!(
         env.aria,
@@ -785,16 +835,13 @@ fn an_id_the_model_does_not_hold_stays_as_it_is() {
         &AttrChange {
             key: Arc::from("deployments"),
             before: Some(Arc::from("ctr:zz#queue on Docker Compose")),
-            after: Some(Arc::from(
-                "ctr:zz#queue on Docker Compose, ctr:svc/a#api-admin on Docker Compose",
-            )),
+            after: Some(Arc::from("ctr:svc/a#api-admin on Docker Compose")),
         },
         &names,
     );
     assert_eq!(
         line,
-        "Deployments: ctr:zz#queue on Docker Compose → ctr:zz#queue on Docker Compose, \
-         api-admin on Docker Compose"
+        "Deployments: added api-admin on Docker Compose · removed ctr:zz#queue on Docker Compose"
     );
     // The pairs come longest first, so an id that starts another is read last.
     let at = |id: &str| names.iter().position(|(i, _)| i == id).unwrap();
@@ -898,5 +945,83 @@ fn a_row_s_accessible_name_says_name_kind_status_and_age_once() {
     assert_eq!(
         s3.aria,
         "Amazon S3, object storage, external, new since 7 days ago"
+    );
+}
+
+// ------------------------------------------------------------------ removed by
+
+const REMOVED_BY: &str = "4b1dd0e0000000000000000000000000000000ff";
+const LAST_HELD: &str = "1a2b3c40000000000000000000000000000000ff";
+
+/// [`shop`] with the search of the history answered for `base`: `SendGrid` removed by
+/// [`REMOVED_BY`], exactly or as a range after [`LAST_HELD`].
+fn removed_by(base: &str, exact: bool) -> ArchView {
+    let mut v = shop();
+    v.removals = Some(Arc::new(crate::architecture::ArchRemovals {
+        base: base.to_owned(),
+        parts: [(
+            ElementId::external_product("sendgrid"),
+            crate::architecture::ArchRemovedBy {
+                by_oid: REMOVED_BY.to_owned(),
+                by_summary: "drop SendGrid: Stripe sends the receipts".to_owned(),
+                last_oid: LAST_HELD.to_owned(),
+                exact,
+            },
+        )]
+        .into_iter()
+        .collect(),
+    }));
+    v
+}
+
+fn removed_line(v: &ArchView) -> Vec<String> {
+    let d = arch_details(v, &ElementId::external_product("sendgrid"), NOW).unwrap();
+    d.changes.unwrap().lines
+}
+
+#[test]
+fn a_removed_part_names_the_commit_that_removed_it() {
+    assert_eq!(
+        removed_line(&removed_by(AFTER, true)),
+        [
+            "Removed: last present in c0ffee1 (2 Dec 2026); removed by 4b1dd0e \"drop SendGrid: \
+             Stripe sends the receipts\"."
+        ]
+    );
+}
+
+#[test]
+fn a_removed_part_found_in_a_range_names_the_two_commits() {
+    assert_eq!(
+        removed_line(&removed_by(AFTER, false)),
+        ["Removed: last present in c0ffee1 (2 Dec 2026); removed between 1a2b3c4 and 4b1dd0e."]
+    );
+}
+
+#[test]
+fn a_removed_part_not_known_reads_as_before() {
+    let plain = ["Removed: last present in c0ffee1 (2 Dec 2026).".to_owned()];
+    // Still being asked.
+    assert_eq!(removed_line(&shop()), plain);
+    // Answered for another baseline.
+    assert_eq!(removed_line(&removed_by("feedbeef", true)), plain);
+    // Answered, but this part was not found.
+    let mut v = removed_by(AFTER, true);
+    if let Some(r) = v.removals.as_mut() {
+        Arc::make_mut(r).parts.clear();
+    }
+    assert_eq!(removed_line(&v), plain);
+    // The saved model as the baseline: it has no commit.
+    let mut v = removed_by(AFTER, true);
+    v.since = Since::Saved;
+    v.baseline = BaselineState::Ready {
+        label: "the saved model".to_owned(),
+        oid: None,
+        time_ms: None,
+    };
+    v.diff_label = Some("the saved model".to_owned());
+    assert_eq!(
+        removed_line(&v),
+        ["Removed: last present in the saved model."]
     );
 }

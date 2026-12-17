@@ -1121,6 +1121,8 @@ mod tests_architecture;
 #[cfg(test)]
 mod tests_architecture_curation;
 #[cfg(test)]
+mod tests_architecture_decisions;
+#[cfg(test)]
 mod tests_architecture_export;
 #[cfg(test)]
 mod tests_architecture_flows;

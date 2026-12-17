@@ -12,13 +12,13 @@ use super::details::{DetailChanges, Details, details};
 use super::outline::{OutlineRow, outline_with};
 use super::overview::{Overview, overview};
 use super::since::{
-    BASELINE_EVIDENCE_TEXT, baseline_place, compared_label, counts_line, is_part_kind, part_counts,
-    shown_status, status_icon, status_sentence, status_word,
+    BASELINE_EVIDENCE_TEXT, BaselineState, baseline_place, compared_label, counts_line,
+    is_part_kind, part_counts, short_oid, shown_status, status_icon, status_sentence, status_word,
 };
 use super::texts::{element_name, element_path, part_name, tone_and_icon};
 use super::{
-    ArchModel, ArchView, AttrChange, Change, ConfigKey, ElementId, ElementKind, Status, Tone,
-    with_names,
+    ArchModel, ArchView, AttrChange, Change, ConfigKey, ElementId, ElementKind, ListChange, Status,
+    Tone, list_change, with_names,
 };
 
 /// A row of the list of changes: a part and how it changed.
@@ -83,22 +83,47 @@ fn attr_label(key: &str) -> String {
     }
 }
 
-/// A changed attribute as before → after: "Image: postgres:15 → postgres:16" ("none" for an
-/// empty side), each side with the names of `names` ([`id_names`]) in place of the element ids
-/// the diff writes in some values ("Deployments: db on Docker Compose → db on Docker Compose,
-/// redis on Docker Compose").
+/// A changed attribute in words (the owner's decision D5 of 2026-12-17). A list says what it
+/// gained and lost: "Config: added `REDIS_URL`, `STRIPE_SECRET_KEY`", "Ports: removed 9229",
+/// "Config: added `REDIS_URL` · removed `PORT`". A single value, and a list whose items only
+/// changed order, read before → after: "Image: postgres:15 → postgres:16" ("none" for an empty
+/// side). Each item, and each side, has the names of `names` ([`id_names`]) in place of the
+/// element ids the diff writes in some values ("Deployments: added redis on Docker Compose").
 pub fn attr_line(change: &AttrChange, names: &[(String, String)]) -> String {
+    let label = attr_label(&change.key);
+    if let Some(text) = list_change(change).and_then(|list| gained_and_lost(&list, names)) {
+        return format!("{label}: {text}");
+    }
     let side = |v: &Option<std::sync::Arc<str>>| {
         v.as_deref()
             .filter(|t| !t.is_empty())
             .map_or_else(|| "none".to_owned(), |t| with_names(t, names))
     };
     format!(
-        "{}: {} → {}",
-        attr_label(&change.key),
+        "{label}: {} → {}",
         side(&change.before),
         side(&change.after)
     )
+}
+
+/// "added a, b · removed c", each item with the names of `names` in place of element ids;
+/// `None` when the list gained and lost nothing (only its order changed).
+fn gained_and_lost(list: &ListChange, names: &[(String, String)]) -> Option<String> {
+    let items = |items: &[String]| {
+        items
+            .iter()
+            .map(|item| with_names(item, names))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut parts = Vec::new();
+    if !list.added.is_empty() {
+        parts.push(format!("added {}", items(&list.added)));
+    }
+    if !list.removed.is_empty() {
+        parts.push(format!("removed {}", items(&list.removed)));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Every element id of `model` with its name ([`element_name`]), the longest ids first (then
@@ -274,7 +299,8 @@ pub fn arch_overview(view: &ArchView, now_ms: i64) -> Option<Overview> {
 /// model it draws (so a removed part has Details too), with its age line ("Fairly new: added 3
 /// days ago, in 9f1c2ab."; a link's "This link was added 3 days ago."), the "Changes" section
 /// when it has a status ("New: not present in a1b2c3d (9 Nov 2026).", "Removed: last present in
-/// …", one line per changed attribute, where a moved part was), the relation rows' statuses in
+/// …" with the commit that removed it when the history says, one line per changed attribute,
+/// where a moved part was), the relation rows' statuses in
 /// their accessible names, for a removed part the note that its evidence is read from the
 /// baseline commit, and the user's note first among the notes (ui-spec.md section 11).
 pub fn arch_details(view: &ArchView, id: &ElementId, now_ms: i64) -> Option<Details> {
@@ -299,7 +325,7 @@ pub fn arch_details(view: &ArchView, id: &ElementId, now_ms: i64) -> Option<Deta
         let place = baseline_place(view).unwrap_or_else(|| label.to_owned());
         let lines = match status {
             Status::New => vec![format!("New: not present in {place}.")],
-            Status::Removed => vec![format!("Removed: last present in {place}.")],
+            Status::Removed => vec![removed_line(view, id, &place)],
             _ => {
                 let names = id_names(model);
                 let mut lines = vec![format!("{}.", capitalised(&status_sentence(status, label)))];
@@ -332,6 +358,37 @@ pub fn arch_details(view: &ArchView, id: &ElementId, now_ms: i64) -> Option<Deta
         }
     }
     Some(out)
+}
+
+/// The line of a removed part's Changes: "Removed: last present in {place}." and, when the
+/// search of the history found the commit that removed it from the baseline's commit (the
+/// owner's decision D8 of 2026-12-17), `; removed by 4b1dd0e "<its first line>".` or, for a
+/// range, `; removed between 1a2b3c4 and 4b1dd0e.` (the newest commit known to hold it first).
+/// Not found yet, not found, or with the saved model as the baseline (it has no commit), the
+/// line is as before.
+fn removed_line(view: &ArchView, id: &ElementId, place: &str) -> String {
+    let base = match &view.baseline {
+        BaselineState::Ready { oid: Some(oid), .. } => Some(oid.as_str()),
+        _ => None,
+    };
+    let found = view
+        .removals
+        .as_deref()
+        .filter(|r| base == Some(r.base.as_str()))
+        .and_then(|r| r.parts.get(id));
+    match found {
+        Some(r) if r.exact => format!(
+            "Removed: last present in {place}; removed by {} \"{}\".",
+            short_oid(&r.by_oid),
+            r.by_summary
+        ),
+        Some(r) => format!(
+            "Removed: last present in {place}; removed between {} and {}.",
+            short_oid(&r.last_oid),
+            short_oid(&r.by_oid)
+        ),
+        None => format!("Removed: last present in {place}."),
+    }
 }
 
 fn capitalised(text: &str) -> String {

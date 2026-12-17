@@ -892,8 +892,11 @@ fn a_folder_tab_shows_its_architecture_and_its_side_panel_keys_work() {
         w.bridge.lock().architecture.discover_calls,
         [("/home/ana/art".to_owned(), None)]
     );
+    // Ctrl+J flips the view's outline (closed as Architecture opens); `left_open` stays.
+    assert!(!w.st().active_architecture().unwrap().outline_open);
     handle_key(&w.store, &KeyInput::new("j").ctrl());
-    assert_eq!(w.st().left_open, !left);
+    assert!(w.st().active_architecture().unwrap().outline_open);
+    assert_eq!(w.st().left_open, left);
     handle_key(&w.store, &KeyInput::new("k").ctrl());
     assert!(!w.st().right_open);
     assert!(

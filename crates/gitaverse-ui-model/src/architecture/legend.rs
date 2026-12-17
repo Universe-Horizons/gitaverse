@@ -154,17 +154,15 @@ pub fn legend(model: &ArchModel, layout: &ArchLayout, motion: bool) -> ArchLegen
         }
     }
     if let Some(label) = &layout.since {
+        let counts = status_counts(layout);
         let entries = [Status::New, Status::Changed, Status::Removed]
             .into_iter()
             .map(|status| {
-                let mut n = layout
-                    .nodes
-                    .iter()
-                    .filter(|x| x.status == Some(status))
-                    .count();
-                if status == Status::Removed {
-                    n += layout.hidden_removed;
-                }
+                let n = match status {
+                    Status::New => counts.new,
+                    Status::Changed => counts.changed,
+                    Status::Removed | Status::Unchanged => counts.removed,
+                };
                 LegendEntry {
                     key: Some(LegendKey::Status(status)),
                     tone: None,
@@ -219,6 +217,50 @@ pub fn legend(model: &ArchModel, layout: &ArchLayout, motion: bool) -> ArchLegen
         ],
     });
     ArchLegend { groups }
+}
+
+/// How many parts of `layout` have each status, as the legend's Status group counts them: the
+/// drawn parts that wear a badge (new, changed, removed), and the removed parts that **Show
+/// removed** off leaves out counted with the removed. The Since button's tooltip counts from
+/// here too ([`since_tooltip`](super::since_tooltip)), so the two never disagree.
+pub fn status_counts(layout: &ArchLayout) -> StatusCounts {
+    let of = |status: Status| {
+        layout
+            .nodes
+            .iter()
+            .filter(|x| x.status == Some(status))
+            .count()
+    };
+    StatusCounts {
+        new: of(Status::New),
+        changed: of(Status::Changed),
+        removed: of(Status::Removed) + layout.hidden_removed,
+        removed_drawn: layout.show_removed,
+    }
+}
+
+/// How many parts of a diagram have each status ([`status_counts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct StatusCounts {
+    /// New parts.
+    pub new: usize,
+    /// Changed parts.
+    pub changed: usize,
+    /// Removed parts, drawn or left out.
+    pub removed: usize,
+    /// The removed parts are drawn (**Show removed** is on), so they wear their badge.
+    pub removed_drawn: bool,
+}
+
+impl StatusCounts {
+    /// The parts that wear a status badge: the new, the changed, and the removed while they are
+    /// drawn.
+    pub const fn badged(&self) -> usize {
+        let removed = if self.removed_drawn { self.removed } else { 0 };
+        self.new
+            .saturating_add(self.changed)
+            .saturating_add(removed)
+    }
 }
 
 /// The legend of `layout` as `view` shows it: [`legend`], the status entry of the status filter

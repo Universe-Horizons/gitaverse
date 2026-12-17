@@ -6,11 +6,14 @@
     reason = "tests: an empty list reads best as is_empty"
 )]
 
+use std::collections::BTreeMap;
+
 use super::*;
 use crate::architecture::{
     ArchModel, Diagram, ElementKind, ICONS, LayoutOptions, Tone, arch_layout, export_kinds,
     is_canvas, tone_icon, tone_of,
 };
+use crate::demo::DEMO_NOW;
 
 fn id(text: &str) -> ElementId {
     ElementId::parse(text).unwrap_or_else(|| panic!("{text} is an id"))
@@ -127,13 +130,13 @@ fn components_take_the_tone_of_their_layer() {
 fn every_icon_handed_out_is_in_the_pinned_list() {
     let pinned = [
         "person",
-        "desktop_windows",
+        "kind_frontend",
         "widgets",
-        "construction",
+        "kind_worker",
         "reorder",
         "bolt",
-        "inventory_2",
-        "unarchive",
+        "kind_database",
+        "kind_storage",
         "cloud",
         "alt_route",
         "folder",
@@ -164,16 +167,17 @@ fn every_icon_handed_out_is_in_the_pinned_list() {
             assert!(ICONS.contains(&n.icon), "{}", n.icon);
         }
     }
-    // ui-spec.md section 0: the icon of each kind.
+    // ui-spec.md section 0: the icon of each kind; the owner's decision D4 of 2026-12-17 gives
+    // a frontend, a worker, a database and object storage the mock's four glyphs.
     for (tone, icon) in [
         (Tone::Actor, "person"),
-        (Tone::Frontend, "desktop_windows"),
+        (Tone::Frontend, "kind_frontend"),
         (Tone::Service, "widgets"),
-        (Tone::Worker, "construction"),
+        (Tone::Worker, "kind_worker"),
         (Tone::Queue, "reorder"),
         (Tone::Cache, "bolt"),
-        (Tone::Database, "inventory_2"),
-        (Tone::Storage, "unarchive"),
+        (Tone::Database, "kind_database"),
+        (Tone::Storage, "kind_storage"),
         (Tone::External, "cloud"),
         (Tone::Pipeline, "alt_route"),
         (Tone::Neutral, "widgets"),
@@ -291,4 +295,32 @@ fn the_demo_shows_statuses_and_ages_without_a_bridge() {
     assert!(chips.contains(&("worker".to_owned(), "3 d".to_owned())));
     assert!(chips.contains(&("Amazon S3".to_owned(), "2–3 w".to_owned())));
     assert!(chips.contains(&("Stripe".to_owned(), "6 w".to_owned())));
+}
+
+#[test]
+fn the_demo_history_removed_mailgun_and_its_link_in_one_commit() {
+    let base = demo_baseline();
+    let head = demo_model();
+    let (d, _) = crate::architecture::compare(&base, &BTreeMap::new(), &head);
+    let removed: Vec<ElementId> = d
+        .changes
+        .iter()
+        .filter(|(_, c)| c.status == crate::architecture::Status::Removed)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mailgun = ElementId::external_product("mailgun");
+    assert!(removed.contains(&mailgun));
+    let r = demo_removals("base", &removed, DEMO_NOW);
+    assert_eq!(r.base, "base");
+    assert_eq!(
+        r.parts.keys().cloned().collect::<Vec<_>>(),
+        removed,
+        "every removed part of the demo went in that commit"
+    );
+    let gone = &r.parts[&mailgun];
+    assert!(gone.exact);
+    assert_eq!(gone.by_summary, "Drop Mailgun: Stripe sends the receipts");
+    assert_ne!(gone.by_oid, gone.last_oid);
+    // A part not asked about is not answered.
+    assert!(demo_removals("base", &[], DEMO_NOW).parts.is_empty());
 }

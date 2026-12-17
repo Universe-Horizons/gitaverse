@@ -8,16 +8,18 @@
 //!
 //! Change over time is shown without a bridge too: a baseline 30 days back
 //! ([`demo_baseline`]), the commits the Since menu offers ([`demo_baselines`]), the model of
-//! HEAD ([`demo_head_model`]) and the ages of the young parts ([`demo_ages`]). Against the
-//! baseline the worker and the queue are new, the cache changed (its image) and Mailgun is
-//! removed; one part is fresh, one a week old, one a month and one a quarter, and the queue is
-//! not committed yet.
+//! HEAD ([`demo_head_model`]), the ages of the young parts ([`demo_ages`]) and the commit that
+//! removed Mailgun ([`demo_removals`]). Against the baseline the worker and the queue are new,
+//! the cache changed (its image) and Mailgun is removed; one part is fresh, one a week old, one
+//! a month and one a quarter, and the queue is not committed yet.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::ages::DAY_MS;
-use super::since::{ArchAges, ArchBaselines, ArchCommit, ArchFirstSeen, ArchTag};
+use super::since::{
+    ArchAges, ArchBaselines, ArchCommit, ArchFirstSeen, ArchRemovals, ArchRemovedBy, ArchTag,
+};
 
 use super::{
     Actor, ActorKind, ArchModel, Component, ComponentKind, Confidence, ConfigKey, Container,
@@ -1337,6 +1339,50 @@ pub fn demo_ages(now_ms: i64) -> ArchAges {
         head: head.oid,
         parts,
         cut: false,
+    }
+}
+
+/// The commits that removed the demo's removed parts, as `architecture.removals` would answer
+/// for the baseline `base` and the parts `ids`: Mailgun and its link from the api went in one
+/// commit five days ago ("Drop Mailgun: Stripe sends the receipts"), newer than every baseline
+/// the demo's Since menu offers but HEAD. Parts the demo's baseline does not hold are not
+/// answered.
+pub fn demo_removals(base: &str, ids: &[ElementId], now_ms: i64) -> ArchRemovals {
+    let by = demo_commit(
+        5,
+        now_ms,
+        5 * DAY_MS,
+        "Drop Mailgun: Stripe sends the receipts",
+    );
+    let last = demo_commit(6, now_ms, 5 * DAY_MS + DAY_MS / 48, "");
+    let mailgun = ElementId::external_product("mailgun");
+    let gone: Vec<ElementId> = std::iter::once(mailgun.clone())
+        .chain(
+            demo_baseline()
+                .relations
+                .iter()
+                .filter(|r| r.to == mailgun || r.from == mailgun)
+                .map(|r| r.id.clone()),
+        )
+        .collect();
+    let parts = ids
+        .iter()
+        .filter(|id| gone.contains(id))
+        .map(|id| {
+            (
+                id.clone(),
+                ArchRemovedBy {
+                    by_oid: by.oid.clone(),
+                    by_summary: by.summary.clone(),
+                    last_oid: last.oid.clone(),
+                    exact: true,
+                },
+            )
+        })
+        .collect();
+    ArchRemovals {
+        base: base.to_owned(),
+        parts,
     }
 }
 

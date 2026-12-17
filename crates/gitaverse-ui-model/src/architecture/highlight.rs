@@ -17,7 +17,7 @@ use std::sync::Arc;
 use crate::graph::Point;
 
 use super::layout::{ArchLayout, LABEL_H, Rect, label_scale};
-use super::motion::{HIGHLIGHT_MS, ease_out_cubic, unit};
+use super::motion::{FLOW_MAX_LINKS, HIGHLIGHT_MS, ease_out_cubic, unit};
 use super::routes::point_at;
 use super::{ArchView, Confidence, ElementId, LegendKey, Status};
 
@@ -25,6 +25,11 @@ use super::{ArchView, Confidence, ElementId, LegendKey, Status};
 pub const NODE_STEPPED: f32 = 0.30;
 /// The opacity of a link that steps back.
 pub const EDGE_STEPPED: f32 = 0.14;
+/// The opacity at which a link rests in a busy picture (more than
+/// [`FLOW_MAX_LINKS`](super::FLOW_MAX_LINKS) links), so that the cards lead; a part's own
+/// links come up to full strength when it is pointed at, focused or selected (the owner's
+/// decision D7 of 2026-12-17).
+pub const EDGE_QUIET: f32 = 0.5;
 /// The width of a link at rest.
 pub const EDGE_WIDTH: f32 = 1.5;
 /// The width of a lit link.
@@ -33,6 +38,10 @@ pub const EDGE_LIT_WIDTH: f32 = 2.2;
 pub const LOD_FULL: f64 = 0.56;
 /// The smallest zoom at which a card shows its name.
 pub const LOD_NAMES: f64 = 0.40;
+/// The smallest a card's name is drawn, at every zoom and level of detail: the floor link
+/// labels and lane headings have ([`LABEL_MIN_FONT`](super::LABEL_MIN_FONT)), so that Fit gives
+/// a readable overview (the owner's decision D7 of 2026-12-17).
+pub const NAME_MIN_FONT: f64 = 9.0;
 
 /// What decides the highlight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -375,18 +384,21 @@ fn node_target(hl: &Highlight, i: usize) -> f32 {
     }
 }
 
-/// The opacity a link settles at.
+/// The opacity a link settles at: a lit link at full strength, one that steps back at
+/// [`EDGE_STEPPED`], and one at rest at full strength, or at [`EDGE_QUIET`] in a layout of more
+/// than [`FLOW_MAX_LINKS`] links.
 fn edge_target(hl: &Highlight, layout: &ArchLayout, i: usize) -> f32 {
-    if edge_strength(hl, layout, i) == Strength::Stepped {
-        EDGE_STEPPED
-    } else {
-        1.0
+    match edge_strength(hl, layout, i) {
+        Strength::Stepped => EDGE_STEPPED,
+        Strength::Normal if layout.edges.len() > FLOW_MAX_LINKS => EDGE_QUIET,
+        Strength::Lit | Strength::Normal => 1.0,
     }
 }
 
 /// Every part's and link's opacity at `now_ms` for the highlight `hl` of `view` on `layout`.
 ///
-/// Each settles at its target: 1.0 (lit or at rest), [`NODE_STEPPED`] or [`EDGE_STEPPED`].
+/// Each settles at its target: 1.0 (lit or at rest), [`NODE_STEPPED`] or [`EDGE_STEPPED`], and
+/// a link at rest in a busy layout [`EDGE_QUIET`].
 /// Without a fade, with `motion` off, or once [`HIGHLIGHT_MS`] have passed since the fade
 /// started, the frame is the targets and `done`. Otherwise each value goes from the fade's value
 /// at its index (the target where the fade holds none) to the target with [`ease_out_cubic`].

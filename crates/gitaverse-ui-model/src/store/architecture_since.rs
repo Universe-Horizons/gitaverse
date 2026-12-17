@@ -15,10 +15,13 @@
 //!   computed off the store's lock, and only when the baseline or the shown model changed (the
 //!   same inputs keep the same `Arc`s). The new picture is laid out through `relayout`, so a
 //!   change of baseline is a transition in which the parts that have just become new pulse.
+//! - **Removed by.** A comparison with a commit that has removed parts asks once which commit
+//!   removed each ([`GitBridge::architecture_removals`]), for the line of Details.
 //!
 //! [`GitBridge::architecture_baselines`]: crate::bridge::GitBridge::architecture_baselines
 //! [`GitBridge::architecture_at`]: crate::bridge::GitBridge::architecture_at
 //! [`GitBridge::architecture_ages`]: crate::bridge::GitBridge::architecture_ages
+//! [`GitBridge::architecture_removals`]: crate::bridge::GitBridge::architecture_removals
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,10 +30,10 @@ use gitaverse_kernel::{CallOptions, CancellationToken};
 
 use super::AppStore;
 use crate::architecture::{
-    AGE_WINDOW_DAYS, ArchAges, ArchBaseline, ArchBaselines, ArchModel, BaselineState,
-    CHANGES_HIDDEN, DAY_MS, ElementId, Override, Since, StatusFilter, compare, demo_ages,
-    demo_baseline, demo_baselines, demo_head_model, resolve_auto, rev_of, since_sentence,
-    since_text,
+    AGE_WINDOW_DAYS, ArchAges, ArchBaseline, ArchBaselines, ArchModel, ArchRemovals, BaselineState,
+    CHANGES_HIDDEN, DAY_MS, ElementId, Override, Since, Status, StatusFilter, compare, demo_ages,
+    demo_baseline, demo_baselines, demo_head_model, demo_removals, resolve_auto, rev_of,
+    since_sentence, since_text,
 };
 use crate::bridge::BridgeResult;
 use crate::state::{TabKind, ToastOptions};
@@ -59,7 +62,12 @@ impl CompareInputs {
 enum Work {
     History,
     Baseline,
+    Removals,
 }
+
+/// The most removed parts one search of the history asks about (`architecture.removals` takes
+/// at most 2,000 ids).
+const MAX_REMOVAL_IDS: usize = 2_000;
 
 /// The commit a choice stands for in the Since menu's commits, when they say.
 fn commit_of(since: &Since, b: Option<&ArchBaselines>) -> Option<(String, i64)> {
@@ -96,6 +104,7 @@ impl AppStore {
             let map = match work {
                 Work::History => &mut inner.arch.history,
                 Work::Baseline => &mut inner.arch.baseline,
+                Work::Removals => &mut inner.arch.removals,
             };
             map.insert(key.to_owned(), token.clone())
         };
@@ -113,6 +122,7 @@ impl AppStore {
             match work {
                 Work::History => inner.arch.history.remove(key),
                 Work::Baseline => inner.arch.baseline.remove(key),
+                Work::Removals => inner.arch.removals.remove(key),
             }
         };
         // Outside the lock: cancellation runs the tokens' callbacks synchronously.
@@ -559,8 +569,17 @@ impl AppStore {
 
     /// Compares the baseline of `key` with its shown model when either (or the corrections)
     /// changed since the last comparison, off the store's lock; the same inputs, or a result
-    /// equal to the last, keep the same `Arc`s. Returns whether the comparison changed.
+    /// equal to the last, keep the same `Arc`s. Returns whether the comparison changed. Then,
+    /// for the comparison as it stands, asks which commits removed its removed parts when that
+    /// was not asked yet ([`arch_ask_removals`](Self::arch_ask_removals)).
     pub(super) fn arch_recompare(&self, key: &str) -> bool {
+        let changed = self.arch_compare(key);
+        self.arch_ask_removals(key);
+        changed
+    }
+
+    /// The comparison of [`arch_recompare`](Self::arch_recompare).
+    fn arch_compare(&self, key: &str) -> bool {
         let s = self.state();
         let Some(v) = s.architecture.views.get(key) else {
             return false;
@@ -610,6 +629,101 @@ impl AppStore {
             changed
         });
         changed
+    }
+
+    // ------------------------------------------------------------------ removed by
+
+    /// With a comparison of `key` with a commit on a repository tab that has removed parts, asks
+    /// once for that commit and those parts which commit removed each one
+    /// ([`GitBridge::architecture_removals`], the owner's decision D8 of 2026-12-17; the demo
+    /// answers from its own history). Never on a folder tab, never with the saved model as the
+    /// baseline (it has no commit). A newer question supersedes a running one; a failure is
+    /// logged and changes nothing.
+    ///
+    /// [`GitBridge::architecture_removals`]: crate::bridge::GitBridge::architecture_removals
+    fn arch_ask_removals(&self, key: &str) {
+        let asked = {
+            let s = self.state();
+            let Some(v) = s.architecture.views.get(key) else {
+                return;
+            };
+            let base = match (&v.since, &v.baseline) {
+                (Since::Saved, _) => None,
+                (_, BaselineState::Ready { oid: Some(oid), .. }) => Some(oid.clone()),
+                _ => None,
+            };
+            let Some(base) = base.filter(|_| v.repository) else {
+                return;
+            };
+            let Some(diff) = v.diff.as_deref() else {
+                return;
+            };
+            let ids: Vec<ElementId> = diff
+                .changes
+                .iter()
+                .filter(|(_, c)| c.status == Status::Removed)
+                .map(|(id, _)| id.clone())
+                .take(MAX_REMOVAL_IDS)
+                .collect();
+            if ids.is_empty() {
+                return;
+            }
+            (base, ids)
+        };
+        {
+            let mut inner = self.inner();
+            if inner.arch.removals_asked.get(key) == Some(&asked) {
+                return;
+            }
+            inner
+                .arch
+                .removals_asked
+                .insert(key.to_owned(), asked.clone());
+        }
+        let (base, ids) = asked;
+        if self.arch_demo(key) {
+            let answer = demo_removals(&base, &ids, self.now_ms());
+            self.arch_removals_ready(key, answer);
+            return;
+        }
+        let Some(bridge) = self.deps.bridge.clone() else {
+            return;
+        };
+        let Some(token) = self.arch_work_token(key, Work::Removals) else {
+            return;
+        };
+        let pending = bridge.architecture_removals(
+            key.to_owned(),
+            base,
+            ids,
+            CallOptions::with_cancel(token.clone()),
+        );
+        let me = self.me.clone();
+        let key = key.to_owned();
+        self.spawn(async move {
+            let result = pending.await;
+            let Some(store) = me.upgrade() else { return };
+            if token.is_cancelled() {
+                return;
+            }
+            match result {
+                Ok(answer) => store.arch_removals_ready(&key, answer),
+                Err(e) if e.code == "Cancelled" => {}
+                Err(e) => tracing::warn!(code = %e.code, "ui.store.archRemovalsUnread"),
+            }
+        });
+    }
+
+    /// The commits that removed the removed parts of `key` arrived (the same answer keeps the
+    /// same `Arc`).
+    fn arch_removals_ready(&self, key: &str, answer: ArchRemovals) {
+        self.edit_arch(key, |v| {
+            if v.removals.as_deref() == Some(&answer) {
+                return false;
+            }
+            v.removals = Some(Arc::new(answer));
+            true
+        });
     }
 
     // ------------------------------------------------------------------ status

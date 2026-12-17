@@ -347,3 +347,52 @@ fn kind_lines_confidence_words_and_counts() {
         "a, b and c"
     );
 }
+
+#[test]
+fn a_frontend_a_worker_a_database_and_object_storage_wear_the_mocks_glyphs() {
+    for (tone, icon) in [
+        (Tone::Frontend, "kind_frontend"),
+        (Tone::Worker, "kind_worker"),
+        (Tone::Database, "kind_database"),
+        (Tone::Storage, "kind_storage"),
+    ] {
+        assert_eq!(tone_icon(None, tone), icon, "{tone:?}");
+        assert_eq!(
+            tone_icon(Some(ElementKind::Container), tone),
+            icon,
+            "{tone:?}"
+        );
+        assert!(ICONS.contains(&icon));
+    }
+    // A component, an entity and an environment keep their own.
+    assert_eq!(
+        tone_icon(Some(ElementKind::Entity), Tone::Database),
+        "description"
+    );
+}
+
+#[test]
+fn the_button_at_the_end_of_details_goes_back_to_the_changes_or_clears_the_selection() {
+    let mut v = crate::architecture::tests::view_of(model(|m| {
+        m.containers = vec![ctr("api", ContainerKind::Api)];
+    }));
+    assert_eq!(details_back_label(&v), "Clear the selection");
+    assert_eq!(details_back_label(&v), CLEAR_SELECTION_LABEL);
+    let base = model(|_| {});
+    let (d, _) = crate::architecture::compare(
+        &base,
+        &std::collections::BTreeMap::new(),
+        v.model.as_deref().unwrap(),
+    );
+    v.diff = Some(Arc::new(d));
+    assert_eq!(details_back_label(&v), "Back to the changes");
+    assert_eq!(details_back_label(&v), BACK_TO_CHANGES_LABEL);
+}
+
+#[test]
+fn the_canvas_hint_says_how_to_move_around() {
+    assert_eq!(
+        CANVAS_HINT,
+        "Drag to pan · Ctrl + wheel or pinch to zoom · arrow keys move between parts"
+    );
+}

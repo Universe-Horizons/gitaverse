@@ -770,15 +770,20 @@ fn while_architecture_is_shown_no_repository_key_acts() {
 }
 
 #[test]
-fn ctrl_j_and_ctrl_k_hide_the_outline_and_the_details_while_architecture_is_shown() {
+fn ctrl_j_flips_the_outline_and_ctrl_k_hides_the_details_while_architecture_is_shown() {
     let k = keys();
     k.store.toggle_architecture();
+    let left = k.st().left_open;
+    let outline = |k: &Keys| k.st().active_architecture().unwrap().outline_open;
+    assert!(!outline(&k), "Architecture opens with the outline closed");
     k.key(&KeyInput::new("j").ctrl());
-    assert!(!k.st().left_open);
+    assert!(outline(&k));
+    assert_eq!(k.st().left_open, left, "the repository's left panel stays");
     k.key(&KeyInput::new("k").ctrl());
     assert!(!k.st().right_open);
     k.key(&KeyInput::new("j").ctrl());
-    assert!(k.st().left_open);
+    assert!(!outline(&k));
+    assert_eq!(k.st().left_open, left);
 }
 
 #[test]

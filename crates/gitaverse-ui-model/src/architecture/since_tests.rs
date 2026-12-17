@@ -424,3 +424,117 @@ fn dates_and_commits_read_short() {
         "9 Nov 2026"
     );
 }
+
+// ------------------------------------------------------------------ the button's tooltip
+
+/// `v` on `diagram`, laid out as the store lays it out.
+fn on(mut v: ArchView, diagram: crate::architecture::Diagram) -> ArchView {
+    v.diagram = diagram;
+    v.layout = crate::architecture::arch_layout_of(&v, 0).map(Arc::new);
+    v
+}
+
+#[test]
+fn the_tooltip_says_how_many_changes_in_all_diagrams_and_how_many_this_one_shows() {
+    use crate::architecture::Diagram;
+    // Three changes in all; the Containers diagram draws the new worker, the changed api and the
+    // removed old worker.
+    let v = on(compared(shop(), "30 days ago"), Diagram::Containers);
+    let shown = crate::architecture::status_counts(v.layout.as_deref().unwrap());
+    assert_eq!(shown.badged(), 3);
+    assert_eq!(
+        since_tooltip(&v).as_deref(),
+        Some("3 changes in all diagrams; this one shows 3")
+    );
+    // Show removed off: the removed part wears no badge, and the legend still counts it.
+    let mut hidden = compared(shop(), "30 days ago");
+    hidden.show_removed = false;
+    let hidden = on(hidden, Diagram::Containers);
+    let counts = crate::architecture::status_counts(hidden.layout.as_deref().unwrap());
+    assert_eq!((counts.new, counts.changed, counts.removed), (1, 1, 1));
+    assert_eq!(
+        since_tooltip(&hidden).as_deref(),
+        Some("3 changes in all diagrams; this one shows 2")
+    );
+}
+
+#[test]
+fn the_tooltip_on_a_diagram_that_shows_no_change_says_none() {
+    use crate::architecture::Diagram;
+    // The Data diagram draws no entity of this model.
+    let v = on(compared(shop(), "30 days ago"), Diagram::Data);
+    assert_eq!(
+        since_tooltip(&v).as_deref(),
+        Some("3 changes in all diagrams; this one shows none")
+    );
+}
+
+#[test]
+fn the_tooltip_on_the_overview_and_flows_says_only_the_whole_count() {
+    use crate::architecture::Diagram;
+    for d in [Diagram::Overview, Diagram::Flows] {
+        let v = on(compared(shop(), "30 days ago"), d);
+        assert!(v.layout.is_none());
+        assert_eq!(
+            since_tooltip(&v).as_deref(),
+            Some("3 changes in all diagrams"),
+            "{d:?}"
+        );
+    }
+}
+
+#[test]
+fn the_tooltip_with_one_change_says_change() {
+    use crate::architecture::Diagram;
+    let mut v = shop();
+    let base = model(|m| {
+        let mut api = ctr("api", ContainerKind::Api);
+        api.image = Some(Arc::from("api:1"));
+        m.containers = vec![api, ctr("worker", ContainerKind::Worker)];
+    });
+    let (d, merged) = compare(&base, &BTreeMap::new(), v.model.as_deref().unwrap());
+    v.diff = Some(Arc::new(d));
+    v.merged = Some(Arc::new(merged));
+    v.diff_label = Some("7 days ago".to_owned());
+    v.since = Since::DaysAgo(7);
+    v.baseline = BaselineState::Ready {
+        label: "7 days ago".to_owned(),
+        oid: Some("c0ffee1234".to_owned()),
+        time_ms: Some(0),
+    };
+    let v = on(v, Diagram::Containers);
+    assert_eq!(
+        since_tooltip(&v).as_deref(),
+        Some("1 change in all diagrams; this one shows 1")
+    );
+}
+
+#[test]
+fn there_is_no_tooltip_while_the_button_shows_no_count() {
+    use crate::architecture::Diagram;
+    // No baseline, the default undecided, reading, not available.
+    assert_eq!(since_tooltip(&shop()), None);
+    let mut v = shop();
+    v.since = Since::Nothing;
+    assert_eq!(since_tooltip(&v), None);
+    let mut v = on(compared(shop(), "30 days ago"), Diagram::Containers);
+    v.baseline = BaselineState::Loading;
+    assert_eq!(since_tooltip(&v), None);
+    v.baseline = BaselineState::Unavailable(NO_COMMIT_THAT_OLD.to_owned());
+    assert_eq!(since_tooltip(&v), None);
+    // Nothing changed.
+    let mut same = shop();
+    let base = same.model.as_deref().unwrap().clone();
+    let (d, merged) = compare(&base, &BTreeMap::new(), &base);
+    same.diff = Some(Arc::new(d));
+    same.merged = Some(Arc::new(merged));
+    same.diff_label = Some("30 days ago".to_owned());
+    same.since = Since::DaysAgo(30);
+    same.baseline = BaselineState::Ready {
+        label: "30 days ago".to_owned(),
+        oid: None,
+        time_ms: None,
+    };
+    assert_eq!(since_label(&same), "Since: 30 days ago · no changes");
+    assert_eq!(since_tooltip(&on(same, Diagram::Containers)), None);
+}
