@@ -2,8 +2,9 @@
 //! part's header, attributes, the evidence that proves it (each row expands to the cited lines,
 //! read through the store), its relations and notes; with a baseline its age line ("Fairly new:
 //! added 3 days ago, in 9f1c2ab."), its "Changes since …" section, and for a removed part the
-//! note that its evidence is read from the baseline commit. Without a selection, the list of
-//! changes since the baseline (each row selects its part), then the hint.
+//! note that its evidence is read from the baseline commit; at its end the button "Back to the
+//! changes" ("Clear the selection" without a comparison), as Escape. Without a selection, the
+//! list of changes since the baseline (each row selects its part), then the hint.
 //!
 //! Every text is `gitaverse_ui_model::architecture::arch_details`; this view lays it out and calls
 //! the store: an evidence row loads its excerpt, Copy copies "path:line", a relation row
@@ -30,7 +31,7 @@ use gitaverse_ui_model::architecture::{
     ArchMenu, ArchModel, CurationAction, DETAILS_HINT, DetailEvidence, DetailRelation, Details,
     Diagram, EDIT_HINT, ElementId, ElementKind, Excerpt, ExcerptState, ICON_NOTE, NOTE_FIELD,
     PART_MENU_NAME, RENAME_FIELD, Status, arch_details, changes_list, curation_menu, curation_name,
-    curation_note, element_name, step_details,
+    curation_note, details_back_label, element_name, step_details,
 };
 use gitaverse_ui_theme::metrics::{control, font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
@@ -81,6 +82,8 @@ struct Curation {
 pub struct ArchDetails {
     store: Entity<StoreHandle>,
     focus: FocusHandle,
+    /// The diagram's canvas, which "Back to the changes" gives the keyboard to.
+    canvas_focus: Option<FocusHandle>,
     /// The evidence rows shown open, for `open_for`.
     open: BTreeSet<usize>,
     open_for: Option<ElementId>,
@@ -97,6 +100,7 @@ impl ArchDetails {
             _subscriptions: vec![cx.observe(&store, |_, _, cx| cx.notify())],
             store,
             focus: cx.focus_handle().tab_stop(true),
+            canvas_focus: None,
             open: BTreeSet::new(),
             open_for: None,
             editing: None,
@@ -114,8 +118,37 @@ impl ArchDetails {
         &self.focus
     }
 
+    /// The diagram's canvas: the button at the end of a part's Details gives it the keyboard.
+    pub(crate) fn set_canvas_focus(&mut self, handle: FocusHandle) {
+        self.canvas_focus = Some(handle);
+    }
+
     fn app_store(&self, cx: &App) -> Arc<AppStore> {
         Arc::clone(self.store.read(cx).store())
+    }
+
+    /// The button at the end of a selected part's Details (the owner's decision D8 of
+    /// 2026-12-17): "Back to the changes" while a comparison is shown, else "Clear the
+    /// selection". It clears the selection, as Escape does, and gives the keyboard to the
+    /// diagram's canvas.
+    fn back_button(&self, label: &'static str, store: &Arc<AppStore>) -> AnyElement {
+        let store = Arc::clone(store);
+        let canvas = self.canvas_focus.clone();
+        div()
+            .flex()
+            .mt(space::PX10)
+            .child(
+                Button::new("arch-details-back", label)
+                    .ghost()
+                    .small()
+                    .on_click(move |_, window, cx| {
+                        store.select_arch_element(None);
+                        if let Some(canvas) = &canvas {
+                            window.focus(canvas, cx);
+                        }
+                    }),
+            )
+            .into_any_element()
     }
 
     /// Whether a curation field is open (tests).
@@ -963,7 +996,7 @@ impl Render for ArchDetails {
         let content: Vec<AnyElement> = if let Some((d, layout, row)) = message {
             step::body(&d, layout, row, &t)
         } else if let Some((d, model, v, curation)) = shown {
-            self.body(
+            let mut body = self.body(
                 &d,
                 &model,
                 &v.excerpts,
@@ -973,7 +1006,9 @@ impl Render for ArchDetails {
                 &t,
                 window,
                 cx,
-            )
+            );
+            body.push(self.back_button(details_back_label(v), &store));
+            body
         } else {
             unselected(v, now, &store, &t)
         };

@@ -77,6 +77,8 @@ fn demo(cx: &mut TestAppContext) -> Win<'_> {
     let mut w = open(cx, None);
     w.store.open_demo();
     w.store.show_architecture();
+    // Architecture opens with its outline closed (the owner's decision D3); these tests use it.
+    w.store.toggle_arch_outline();
     w.settle();
     w.store.set_arch_diagram(Diagram::Containers);
     w.settle();
@@ -285,6 +287,7 @@ fn a_correction_no_longer_found_is_listed_and_forgotten(cx: &mut TestAppContext)
     ex.spawn(w.store.open_repository(SHOP)).detach();
     w.settle();
     w.store.show_architecture();
+    w.store.toggle_arch_outline();
     w.settle();
     assert_eq!(w.v().orphans, std::slice::from_ref(&gone));
     w.store.set_arch_filter("legacy");

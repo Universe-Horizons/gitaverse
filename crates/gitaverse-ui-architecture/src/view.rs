@@ -1,5 +1,6 @@
 //! [`ArchitectureView`]: the view the window shows while a tab's Architecture is shown
-//! (ui-spec.md sections 2 to 8): the outline at `layout::LEFT_PANEL`, the diagram pane between,
+//! (ui-spec.md sections 2 to 8): the outline at `layout::LEFT_PANEL` (the view's own, closed as
+//! Architecture opens: the owner's decision D3 of 2026-12-17), the diagram pane between,
 //! Details at `layout::RIGHT_PANEL`; the pane head with the seven tabs, the live region, Since
 //! with its menu, Refresh, Save and Export (a group of a fixed width, on a second row when it
 //! does not fit beside the tabs, so the head has as many rows for every Since label); the lines
@@ -12,6 +13,8 @@
 //! Details cached at a definite size. The dots are laid over the diagram's area beside the
 //! diagram, never inside it.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::architecture::{
@@ -21,21 +24,21 @@ use gitaverse_ui_model::architecture::{
     SAVE_TOOLTIP, SINCE_HEADING, STALE_TEXT, SavedFile, Since, SinceMenuItem, Status, StatusFilter,
     TABS_NAME, TRY_AGAIN, Tone, arch_legend, cuts_text, element_name, failed_text, is_canvas,
     left_out_text, motion_chip, motion_on, nothing_found, phase_text, save_label, saved_state,
-    since_label, since_menu, since_parts, status_word, tab_flows,
+    since_label, since_menu, since_parts, since_tooltip, status_word, tab_flows,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, frame, icon, layout, radius, space};
 use gitaverse_ui_theme::widgets::{
     Button, ButtonSize, ChipButton, FocusRing as _, IconButton, MenuItem, Progress, SegButton,
     SplitPane, Tab, announced, bare_input, card, empty_state, filter_box, labelled, menu,
-    menu_separator, menu_title, pane_head, static_text, tab_list,
+    menu_separator, menu_title, pane_head, static_text, tab_list, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, theme};
 use gpui::{
-    AnyElement, App, AppContext as _, BoxShadow, Context, Entity, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, Render, Role, SharedString, StatefulInteractiveElement,
-    StyleRefinement, Styled, Subscription, Toggled, Window, deferred, div, point,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Bounds, BoxShadow, Context, Entity, FocusHandle,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Render, Role, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Toggled, WeakEntity, Window,
+    canvas, deferred, div, point, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 
@@ -65,6 +68,10 @@ pub struct ArchitectureView {
     legend_focus: Vec<(LegendKey, FocusHandle)>,
     /// The Since menu's field for a typed revision (Enter applies it).
     rev: Entity<InputState>,
+    /// The room the pane head left the live region in the last frame.
+    live_room: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// This view, for the element that measures the live region's room.
+    me: WeakEntity<Self>,
     renders: usize,
     _subscriptions: Vec<Subscription>,
 }
@@ -79,6 +86,9 @@ impl ArchitectureView {
         let details = cx.new(|cx| ArchDetails::new(store.clone(), cx));
         let details_focus = details.read(cx).focus_handle().clone();
         let diagram = cx.new(|cx| ArchDiagram::new(store.clone(), details_focus, window, cx));
+        // Details' "Back to the changes" gives the keyboard back to the canvas.
+        let canvas_focus = diagram.read(cx).focus_handle().clone();
+        details.update(cx, |d, _| d.set_canvas_focus(canvas_focus));
         let outline = cx.new(|cx| ArchOutline::new(store.clone(), window, cx));
         let dots = cx.new(|cx| ArchDots::new(store.clone(), diagram.clone(), window, cx));
         let rev = cx.new(|cx| InputState::new(window, cx).placeholder(REV_FIELD));
@@ -130,6 +140,8 @@ impl ArchitectureView {
             dots,
             legend_focus,
             rev,
+            live_room: Rc::new(Cell::new(None)),
+            me: cx.weak_entity(),
             renders: 0,
             _subscriptions: subscriptions,
         }
@@ -275,8 +287,44 @@ impl ArchitectureView {
             .gap_x(space::PX8)
             .gap_y(space::PX4)
             .child(tabs)
-            .child(div().flex_1().min_w_0().child(live_region(v, t)))
+            .child(self.live_slot(v, t, window))
             .child(controls)
+            .into_any_element()
+    }
+
+    /// The room the pane head leaves the live region, beside the tabs: the region keeps its id,
+    /// role, name and live setting at every width, and draws its sentence only when it fits
+    /// whole in the room this slot had in the last frame (measured as the diagram measures its
+    /// canvas); otherwise it stays there for screen readers alone (the owner's decision D8 of
+    /// 2026-12-17).
+    fn live_slot(&self, v: &ArchView, t: &Theme, window: &Window) -> AnyElement {
+        let room = self.live_room.get().map(|b| b.size.width);
+        let fits = room.is_some_and(|room| text_width(&v.announce, font::SMALL, window) <= room);
+        let cell = Rc::clone(&self.live_room);
+        let view: WeakEntity<Self> = self.me.clone();
+        let measure = canvas(
+            move |bounds, _window, cx| {
+                if cell.get() != Some(bounds) {
+                    cell.set(Some(bounds));
+                    let view = view.clone();
+                    cx.defer(move |cx| {
+                        let _ = view.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        div()
+            .debug_selector(|| "arch-live-slot".to_owned())
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .child(measure)
+            .child(live_region(v, t, fits))
             .into_any_element()
     }
 
@@ -296,13 +344,22 @@ impl ArchitectureView {
         let (head, tail) = since_parts(v);
         let open = v.menu == Some(ArchMenu::Since);
         let toggle = Arc::clone(store);
-        let button = since_button(&label, head, tail, t).on_click(move |_, _, _| {
-            if open {
-                toggle.close_arch_menu();
-            } else {
-                toggle.open_arch_menu(ArchMenu::Since);
-            }
-        });
+        // The button counts the whole model and says so beside what this diagram shows (the
+        // owner's decision D6 of 2026-12-17): a tooltip while it shows a count.
+        let tip = since_tooltip(v);
+        let button = since_button(&label, head, tail, t)
+            .when_some(tip, |d, tip| {
+                let marker = format!("arch-since-tooltip:{tip}");
+                d.child(div().debug_selector(move || marker).absolute().size_0())
+                    .tooltip(tooltip(tip))
+            })
+            .on_click(move |_, _, _| {
+                if open {
+                    toggle.close_arch_menu();
+                } else {
+                    toggle.open_arch_menu(ArchMenu::Since);
+                }
+            });
         let loading = (v.baseline == BaselineState::Loading).then(|| {
             div()
                 .debug_selector(|| "arch-since-progress".to_owned())
@@ -1107,20 +1164,43 @@ fn since_button(label: &str, head: String, tail: String, t: &Theme) -> gpui::Sta
         )
 }
 
-fn live_region(v: &ArchView, t: &Theme) -> impl IntoElement {
+/// The live region of the pane head: the latest announcement (a `Status`, an `Alert` for an
+/// error), its sentence drawn when `drawn` (it fits whole), else there for screen readers alone.
+/// A marker says which (`arch-live-drawn`, `arch-live-hidden`).
+fn live_region(v: &ArchView, t: &Theme, drawn: bool) -> impl IntoElement {
     let text = v.announce.clone();
     let error = v.announce_error;
     let debug = format!("arch-live:{text}");
+    let marker = if drawn {
+        "arch-live-drawn"
+    } else {
+        "arch-live-hidden"
+    };
     let node = labelled("arch-live", text.clone())
         .debug_selector(move || debug)
         .role(if error { Role::Alert } else { Role::Status })
         .min_w_0()
-        .overflow_hidden()
         .truncate()
         .text_size(font::SMALL)
         .text_color(if error { t.del } else { t.muted })
-        .child(text);
+        .child(
+            div()
+                .debug_selector(move || marker.to_owned())
+                .absolute()
+                .size_0(),
+        )
+        .when(drawn, |d| d.child(text));
     announced(node, error)
+}
+
+/// The width of `text` in the window's font at `size`, as the window's text system shapes it.
+pub(crate) fn text_width(text: &str, size: Pixels, window: &Window) -> Pixels {
+    let text = SharedString::from(text.replace('\n', " "));
+    let run = window.text_style().to_run(text.len());
+    window
+        .text_system()
+        .shape_line(text, size, &[run], None)
+        .width
 }
 
 /// A line sample of the legend: static text a screen reader reaches.
@@ -1270,7 +1350,7 @@ impl Render for ArchitectureView {
         };
         let Some(model) = v.model.clone() else {
             return root
-                .child(div().flex().child(live_region(v, &t)).px(space::PX12))
+                .child(div().flex().child(live_region(v, &t, true)).px(space::PX12))
                 .child(Self::state_card(v, &store, &t))
                 .into_any_element();
         };
@@ -1351,7 +1431,9 @@ impl Render for ArchitectureView {
             .children(legend.map(|l| tab_group(2).flex_none().child(l)))
             .child(privacy);
         let mut split = SplitPane::new("arch-split", centre);
-        if s.left_open {
+        // The outline is the view's own (closed as Architecture opens, Ctrl+J opens it: the
+        // owner's decision D3 of 2026-12-17); the repository's left panel is left alone.
+        if v.outline_open {
             split = split.start(
                 tab_group(4)
                     .size_full()

@@ -51,6 +51,10 @@ pub(crate) const CHIP: Pixels = px(20.0);
 pub(crate) const SMALL_CHIP: Pixels = px(16.0);
 /// The icon on a small chip.
 pub(crate) const SMALL_CHIP_ICON: Pixels = px(11.0);
+/// The least room between the canvas's hint and the corner controls beside it.
+pub(crate) const HINT_GAP: Pixels = px(8.0);
+/// The least height of a card's name row, times its font: one line of the name.
+pub(crate) const NAME_LINE: f32 = 1.2;
 /// A card's border (section 5.1: 1 px `line2`).
 pub(crate) const BORDER: Pixels = px(1.0);
 /// A new or changed card's border (section 15.3: 1.5 px in `add` or `warn`; a removed part's is

@@ -102,6 +102,10 @@ fn demo(cx: &mut TestAppContext) -> Win<'_> {
     let mut w = open(cx, None);
     w.store.open_demo();
     w.store.show_architecture();
+    // Architecture opens with its outline closed (the owner's decision D3 of 2026-12-17); the
+    // world opens it once, so that every test of the outline and of the canvas's size runs as
+    // before.
+    w.store.toggle_arch_outline();
     w.settle();
     assert_eq!(w.v().status, ArchStatus::Ready);
     w
@@ -135,6 +139,7 @@ fn shop_with(cx: &mut TestAppContext, bridge: Arc<FakeBridge>) -> Win<'_> {
     ex.spawn(w.store.open_repository(SHOP)).detach();
     w.settle();
     w.store.show_architecture();
+    w.store.toggle_arch_outline();
     w.settle();
     w
 }
@@ -3595,4 +3600,336 @@ mod change_over_time {
             );
         }
     }
+}
+
+// ------------------------------------------------------------------ the owner's decisions of 2026-12-17
+
+/// The demo repository's Architecture as it opens: the outline closed (decision D3).
+fn demo_as_it_opens(cx: &mut TestAppContext) -> Win<'_> {
+    let mut w = open(cx, None);
+    w.store.open_demo();
+    w.store.show_architecture();
+    w.settle();
+    assert_eq!(w.v().status, ArchStatus::Ready);
+    w
+}
+
+#[gpui::test]
+fn the_outline_is_not_drawn_as_architecture_opens_and_is_after_ctrl_j(cx: &mut TestAppContext) {
+    use gitaverse_ui_model::keyboard::{KeyInput, handle_key};
+
+    let mut w = demo_as_it_opens(cx);
+    w.store.set_arch_diagram(Diagram::Containers);
+    w.settle();
+    let left = w.store.state().left_open;
+    assert!(!w.v().outline_open);
+    assert!(!w.has("arch-outline-head"));
+    assert!(w.has("arch-details-head"));
+    let narrow = w.canvas_size().0;
+    handle_key(&w.store, &KeyInput::new("j").ctrl());
+    w.settle();
+    assert!(w.v().outline_open);
+    assert!(w.has("arch-outline-head"));
+    assert!(w.canvas_size().0 < narrow, "the outline takes its room");
+    assert_eq!(w.store.state().left_open, left);
+    handle_key(&w.store, &KeyInput::new("j").ctrl());
+    w.settle();
+    assert!(!w.has("arch-outline-head"));
+    assert_eq!(w.store.state().left_open, left);
+}
+
+#[gpui::test]
+fn at_the_smallest_zoom_every_card_draws_its_name_at_9_px_inside_its_bounds(
+    cx: &mut TestAppContext,
+) {
+    use gitaverse_ui_model::ARCH_ZOOM_MIN;
+
+    for diagram in [Diagram::Containers, Diagram::Components] {
+        let mut w = demo_on(cx, diagram);
+        w.store.set_arch_motion(false);
+        w.store.set_arch_zoom(ARCH_ZOOM_MIN);
+        w.settle();
+        assert!((w.drawn_zoom() - ARCH_ZOOM_MIN).abs() < 1e-9);
+        assert_eq!(level_of_detail(ARCH_ZOOM_MIN), Lod::Marks);
+        for n in &w.layout().nodes {
+            let key = &n.key;
+            assert!(w.has(&format!("arch-card-{key}-lod-marks")), "{key}");
+            assert_eq!(w.font_of(&format!("arch-card-{key}-name")), "9.00", "{key}");
+            let card = w.bounds(&format!("arch-card-{key}"));
+            let title = w.bounds(&format!("arch-card-{key}-title"));
+            assert!(inside(title, card), "{key}'s name {title:?} in {card:?}");
+            assert!(
+                f32::from(title.size.height) >= 9.0,
+                "{key}'s name row is a line high"
+            );
+            // The rest of the card stays left out.
+            assert!(!w.has(&format!("arch-card-{key}-kind")), "{key}");
+        }
+    }
+}
+
+#[gpui::test]
+fn above_the_full_zoom_the_name_keeps_its_zoomed_size(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    w.store.set_arch_zoom(1.0);
+    w.settle();
+    let key = w.part("api");
+    assert_eq!(w.font_of(&format!("arch-card-{key}-name")), "12.50");
+}
+
+/// The demo model with `n` more containers, each calling the api: a busy picture.
+fn busy(n: usize) -> ArchModel {
+    let mut m = with_containers(n);
+    let api = ElementId::container("services/api", "api");
+    let template = m.relations.first().cloned().expect("a relation");
+    for c in m.containers.clone() {
+        if !c.name.starts_with("svc-") {
+            continue;
+        }
+        let mut r = template.clone();
+        r.kind = gitaverse_ui_model::architecture::RelationKind::Calls;
+        r.id = ElementId::relation(&c.id, &api, r.kind, None);
+        r.from = c.id.clone();
+        r.to = api.clone();
+        m.relations.push(r);
+    }
+    // The model's canonical order of relations.
+    m.relations.sort_by(|a, b| a.id.cmp(&b.id));
+    m
+}
+
+#[gpui::test]
+fn in_a_busy_picture_the_links_rest_at_half_strength_and_a_hovered_parts_come_up(
+    cx: &mut TestAppContext,
+) {
+    let mut w = shop(cx, Some(found(busy(41))));
+    w.store.set_arch_diagram(Diagram::Containers);
+    w.store.set_arch_motion(false);
+    w.settle();
+    let layout = w.layout();
+    assert!(layout.edges.len() > 40, "{} links", layout.edges.len());
+    let view = w.view.clone();
+    let link = |w: &mut Win<'_>, key: &str| {
+        let key = key.to_owned();
+        w.window.update(|_, cx| {
+            view.read(cx)
+                .diagram()
+                .read(cx)
+                .link_opacity(&key)
+                .unwrap_or_else(|| panic!("no link {key}"))
+        })
+    };
+    for e in &layout.edges {
+        assert!(near_f(link(&mut w, &e.key), 0.5), "{} at rest", e.key);
+    }
+    // Pointing at a part brings its own links up; the others step back.
+    let svc = w.part("svc-0007");
+    let api = w.part("api");
+    let i = layout.nodes.iter().position(|n| n.key == svc).unwrap();
+    let a = layout.nodes.iter().position(|n| n.key == api).unwrap();
+    let own = layout
+        .edges
+        .iter()
+        .find(|e| e.from == i && e.to == a)
+        .unwrap()
+        .key
+        .clone();
+    w.hover(&format!("arch-card-{svc}"));
+    assert_eq!(w.v().hover, Some(w.id_of("svc-0007")));
+    assert!(near_f(link(&mut w, &own), 1.0));
+    let other = layout
+        .edges
+        .iter()
+        .find(|e| e.from != i && e.to != i)
+        .unwrap()
+        .key
+        .clone();
+    assert!(near_f(
+        link(&mut w, &other),
+        gitaverse_ui_model::architecture::EDGE_STEPPED
+    ));
+    w.leave();
+    assert!(near_f(link(&mut w, &own), 0.5));
+}
+
+#[gpui::test]
+fn the_since_button_carries_its_tooltip(cx: &mut TestAppContext) {
+    use gitaverse_ui_model::architecture::{Since, since_tooltip};
+
+    let mut w = demo(cx);
+    let tip = since_tooltip(&w.v()).expect("a count");
+    assert_eq!(tip, "4 changes in all diagrams");
+    assert!(w.has(&format!("arch-since-tooltip:{tip}")));
+    w.store.set_arch_diagram(Diagram::Containers);
+    w.settle();
+    let tip = since_tooltip(&w.v()).expect("a count");
+    assert!(tip.starts_with("4 changes in all diagrams; this one shows "));
+    assert!(w.has(&format!("arch-since-tooltip:{tip}")));
+    // Pointing at the button shows it after the delay.
+    assert!(!w.has("tooltip"));
+    w.hover("button-arch-since");
+    w.window
+        .executor()
+        .advance_clock(gitaverse_ui_theme::widgets::TOOLTIP_DELAY);
+    w.settle();
+    assert!(w.has("tooltip"));
+    // No count, no tooltip.
+    w.leave();
+    w.store.set_arch_since(Since::Nothing);
+    w.settle();
+    assert_eq!(since_tooltip(&w.v()), None);
+    assert!(
+        !w.has(&format!("arch-since-tooltip:{tip}")),
+        "no tooltip without a count"
+    );
+}
+
+#[gpui::test]
+fn the_back_button_clears_the_selection_and_gives_the_canvas_the_keyboard(cx: &mut TestAppContext) {
+    use gitaverse_ui_model::architecture::{BACK_TO_CHANGES_LABEL, details_back_label};
+
+    let mut w = demo_on(cx, Diagram::Containers);
+    let stripe = w.id_of("Stripe");
+    w.store.select_arch_element(Some(stripe));
+    w.settle();
+    assert_eq!(details_back_label(&w.v()), BACK_TO_CHANGES_LABEL);
+    assert!(w.has("button-arch-details-back"));
+    let back = w.bounds("button-arch-details-back");
+    let details = w.bounds("arch-details-content");
+    assert!(inside(back, details), "the button is on screen");
+    w.click("button-arch-details-back");
+    assert_eq!(w.v().selection, None);
+    let view = w.view.clone();
+    let focused = w.window.update(|window, cx| {
+        view.read(cx)
+            .diagram()
+            .read(cx)
+            .focus_handle()
+            .is_focused(window)
+    });
+    assert!(focused, "the canvas has the keyboard");
+    assert!(w.v().canvas_focus);
+    assert!(!w.has("button-arch-details-back"));
+}
+
+#[gpui::test]
+fn the_hint_shows_at_the_bottom_left_clear_of_the_corner_controls(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    assert!(!w.v().hint_dismissed);
+    let hint = w.bounds("arch-hint");
+    let canvas = w.bounds("arch-canvas");
+    let zoom = w.bounds("arch-zoom");
+    assert!(near(
+        hint.origin.x,
+        f32::from(canvas.origin.x) + CORNER_INSET
+    ));
+    assert!(near(
+        hint.origin.y + hint.size.height,
+        f32::from(canvas.origin.y + canvas.size.height) - CORNER_INSET
+    ));
+    assert!(
+        hint.origin.x + hint.size.width < zoom.origin.x,
+        "clear of the corner controls: {hint:?} {zoom:?}"
+    );
+    // A store action that is not a use of the canvas keeps it.
+    w.store.select_arch_element(Some(w.id_of("api")));
+    w.store.arch_zoom_in();
+    w.settle();
+    assert!(w.has("arch-hint"));
+    // Too narrow to show it whole beside the controls: it is not drawn at all.
+    w.resize(900.0, 900.0);
+    assert!(!w.has("arch-hint"));
+    assert!(!w.v().hint_dismissed);
+}
+
+#[gpui::test]
+fn the_hint_goes_after_a_press_on_the_canvas(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    assert!(w.has("arch-hint"));
+    let c = w.bounds("arch-canvas");
+    let at = point(c.origin.x + px(20.0), c.origin.y + px(20.0));
+    w.window
+        .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    w.window
+        .simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    w.settle();
+    assert!(w.v().hint_dismissed);
+    assert!(!w.has("arch-hint"));
+}
+
+#[gpui::test]
+fn the_hint_goes_after_a_key_on_the_canvas(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    assert!(w.has("arch-hint"));
+    w.focus_canvas();
+    assert!(w.has("arch-hint"), "the focus alone is no use");
+    w.keys("right");
+    assert!(w.v().hint_dismissed);
+    assert!(!w.has("arch-hint"));
+}
+
+#[gpui::test]
+fn the_hint_goes_after_a_pinch_and_a_pinch_zooms_around_its_centre(cx: &mut TestAppContext) {
+    use gpui::PinchEvent;
+
+    let mut w = demo_on(cx, Diagram::Containers);
+    w.store.set_arch_motion(false);
+    w.settle();
+    assert!(w.has("arch-hint"));
+    let z0 = w.drawn_zoom();
+    let (ox, oy) = w.drawn_offset();
+    let c = w.bounds("arch-canvas");
+    let p = (220.0_f32, 160.0_f32);
+    w.window.simulate_event(PinchEvent {
+        position: point(c.origin.x + px(p.0), c.origin.y + px(p.1)),
+        delta: 0.25,
+        modifiers: Modifiers::none(),
+        phase: TouchPhase::Moved,
+    });
+    w.settle();
+    assert!(w.v().hint_dismissed);
+    assert!(!w.has("arch-hint"));
+    let z1 = w.drawn_zoom();
+    assert!((z1 - z0 * 1.25).abs() < 1e-6, "{z0} → {z1}");
+    assert!(w.user_moved());
+    // The point under the pinch stays where it was.
+    let (nx, ny) = w.drawn_offset();
+    #[expect(clippy::cast_possible_truncation, reason = "canvas coordinates")]
+    let before = ((p.0 - ox) / z0 as f32, (p.1 - oy) / z0 as f32);
+    #[expect(clippy::cast_possible_truncation, reason = "canvas coordinates")]
+    let after = ((p.0 - nx) / z1 as f32, (p.1 - ny) / z1 as f32);
+    assert!(
+        (before.0 - after.0).abs() < 0.05 && (before.1 - after.1).abs() < 0.05,
+        "{before:?} {after:?}"
+    );
+    // Pinched far out, the zoom stops at its floor, as the wheel's does.
+    for _ in 0..20 {
+        w.window.simulate_event(PinchEvent {
+            position: point(c.origin.x + px(p.0), c.origin.y + px(p.1)),
+            delta: -0.5,
+            modifiers: Modifiers::none(),
+            phase: TouchPhase::Moved,
+        });
+    }
+    w.settle();
+    assert!((w.v().zoom - gitaverse_ui_model::ARCH_ZOOM_MIN).abs() < 1e-9);
+}
+
+#[gpui::test]
+fn the_live_region_draws_its_sentence_only_where_it_fits_whole(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    let text = w.v().announce;
+    assert!(!text.is_empty());
+    let node = format!("arch-live:{text}");
+    w.resize(2600.0, 900.0);
+    assert!(w.has(&node));
+    assert!(w.has("arch-live-drawn"), "a wide window draws it");
+    assert!(!w.has("arch-live-hidden"));
+    w.resize(1100.0, 900.0);
+    assert!(w.has(&node), "the node and its name stay");
+    assert!(
+        w.has("arch-live-hidden"),
+        "a narrow window leaves it to screen readers"
+    );
+    assert!(!w.has("arch-live-drawn"));
 }

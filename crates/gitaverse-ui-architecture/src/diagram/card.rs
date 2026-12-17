@@ -3,7 +3,7 @@
 //! line, the path and the confidence chip; a solid border for exact, a dashed outline for inferred;
 //! the status badge on the top edge and the border in the status colour; a removed part
 //! greyed and hatched; the glow and the age of a fairly new part; the selected style; what the
-//! zoom shows.
+//! zoom shows (the name at every zoom, never under 9 px).
 //!
 //! The card is one element whose id is derived from the part's key and from nothing else, in
 //! every state: hover, a fade, a transition or a glide only change its place, its sizes and its
@@ -20,8 +20,8 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchNode, CARD_LINE, CARD_NAME_ROW, Confidence, ElementKind, Lod, Shape, Status, Strength,
-    confidence_chip, status_word,
+    ArchNode, CARD_LINE, CARD_NAME_ROW, Confidence, ElementKind, Lod, NAME_MIN_FONT, Shape, Status,
+    Strength, confidence_chip, status_word,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{TOOLTIP_DELAY, focus_ring_shadows, tooltip};
@@ -38,8 +38,8 @@ use crate::paint::{
 };
 use crate::sizes::{
     BADGE_HEIGHT, BADGE_INSET, BADGE_MARK_MIN_SCALE, BADGE_MIN_SCALE, BAND, BORDER, CHIP, DASH,
-    DASH_MIN_ZOOM, GLOW_MIN_OPACITY, HATCH_INTERVAL, HATCH_WIDTH, REMOVED_ALPHA, SELECTED_BORDER,
-    STATUS_BORDER, border_at, f32_of, scaled, zoomed,
+    DASH_MIN_ZOOM, GLOW_MIN_OPACITY, HATCH_INTERVAL, HATCH_WIDTH, NAME_LINE, REMOVED_ALPHA,
+    SELECTED_BORDER, STATUS_BORDER, border_at, f32_of, scaled, zoomed,
 };
 
 /// What a card is drawn with at one moment.
@@ -197,9 +197,13 @@ pub(super) fn card(
         Lod::Names => font::TITLE,
         Lod::Full | Lod::Marks => font::UI,
     };
+    // The name is drawn at every level of detail, never under NAME_MIN_FONT, the floor of the
+    // links' labels (the owner's decision D7 of 2026-12-17), so that a fitted overview reads.
+    let name_font = zoomed(name_size, z).max(px(f32_of(NAME_MIN_FONT)));
     // The rows stand on the view model's measures times the zoom: the name row as high as the
-    // chip, every further line one line high, none of them shrinking, the block centred.
-    let name_row = scaled(CARD_NAME_ROW, z);
+    // chip (and at least one line of the name), every further line one line high, none of them
+    // shrinking, the block centred.
+    let name_row = scaled(CARD_NAME_ROW, z).max(name_font * NAME_LINE);
     let line = scaled(CARD_LINE, z);
     // The card draws its card title: in Components the name without the prefix the
     // repository's components share. A component's name is cut in the middle, where the names
@@ -221,7 +225,7 @@ pub(super) fn card(
                 d.truncate()
             }
         })
-        .text_size(zoomed(name_size, z))
+        .text_size(name_font)
         .line_height(name_row)
         .font_weight(font::SEMIBOLD)
         .text_color(name_color)
@@ -239,7 +243,7 @@ pub(super) fn card(
         .h(name_row)
         .min_w_0()
         .child(chip_el)
-        .when(spec.lod != Lod::Marks, |d| d.child(name));
+        .child(name);
     // The kind line starts under the name, not under the chip.
     let kind_line = div()
         .debug_selector({
@@ -320,7 +324,6 @@ pub(super) fn card(
         .min_w_0()
         .pl(zoomed(BAND + space::PX8, z))
         .pr(zoomed(space::PX8, z))
-        .when(spec.lod == Lod::Marks, |d| d.items_center().px_0())
         .child(head)
         .when(spec.lod == Lod::Full, |d| {
             d.child(kind_line).children(lines)
@@ -409,6 +412,7 @@ pub(super) fn card(
         format!("arch-card-{key}-opacity-{:.2}", spec.opacity),
         format!("arch-card-{key}-chip-{}", color_tag(kind_color)),
         format!("arch-card-{key}-lod-{}", lod_word(spec.lod)),
+        format!("arch-card-{key}-name-font-{:.2}", f32::from(name_font)),
         format!("arch-card-{key}-shows:{}", n.card_title),
         format!(
             "arch-card-{key}-border-{}-{:.2}",

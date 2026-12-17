@@ -17,8 +17,9 @@
 //! first frame with cards is the fitted one; the fitted zoom is drawn at once and handed to the
 //! store in a deferred update. Fit, the zoom buttons and keys and scrolling to a part glide
 //! (`glide_frame`), and so does a fit that follows a new layout of the same diagram; wheel zoom
-//! and dragging follow the hand. While a fade, a transition or a glide runs, each render asks
-//! for the next frame.
+//! and dragging follow the hand, and so does a pinch. While a fade, a transition or a glide
+//! runs, each render asks for the next frame. Until the canvas is first used on a tab (a press,
+//! the wheel, a pinch or a key) its bottom left corner shows how to move around.
 //!
 //! This view is embedded cached: the dots' timer never renders it.
 
@@ -34,12 +35,13 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::analysis::Move;
 use gitaverse_ui_model::architecture::{
-    AgeStep, ArchEdge, ArchLayout, ArchModel, ArchNode, ArchView, Diagram, EDGE_LIT_WIDTH,
-    EDGE_WIDTH, ElementId, FlowLayout, FrameRef, LABEL_H, LABELS_TOOLTIP, LANE_GAP, LinkMark,
-    NODE_STEPPED, Rect, Shape, Status, StatusFilter, Strength, Viewport, arch_frame, badge_fade,
-    canvas_name, draws_label, edge_strength, frame_label_point, frame_link_marks, glide_frame,
-    highlight, highlight_frame, is_canvas, label_point, label_scale, label_text, level_of_detail,
-    link_marks, motion_on, node_strength, placeholder_text, pulse_glow, status_word,
+    AgeStep, ArchEdge, ArchLayout, ArchModel, ArchNode, ArchView, CANVAS_HINT, Diagram,
+    EDGE_LIT_WIDTH, EDGE_WIDTH, ElementId, FlowLayout, FrameRef, LABEL_H, LABELS_TOOLTIP, LANE_GAP,
+    LinkMark, NODE_STEPPED, Rect, Shape, Status, StatusFilter, Strength, Viewport, arch_frame,
+    badge_fade, canvas_name, draws_label, edge_strength, frame_label_point, frame_link_marks,
+    glide_frame, highlight, highlight_frame, is_canvas, label_point, label_scale, label_text,
+    level_of_detail, link_marks, motion_on, node_strength, placeholder_text, pulse_glow,
+    status_word,
 };
 use gitaverse_ui_model::{ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, radius, space};
@@ -48,7 +50,7 @@ use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, Point, Render, Role, ScrollWheelEvent, SharedString,
+    ParentElement, PinchEvent, Pixels, Point, Render, Role, ScrollWheelEvent, SharedString,
     StatefulInteractiveElement, Styled, Subscription, WeakEntity, Window, canvas, div,
     prelude::FluentBuilder as _, px,
 };
@@ -58,15 +60,16 @@ use crate::paint::{
     EdgePath, Mapping, Stroke, alpha, layer_fill, paint_edge, solid, status_color, status_glyph,
 };
 use crate::sizes::{
-    CORNER_CLEAR, CORNER_INSET, HEADING_GAP_SPARE, HEADING_LINE, LABEL_BOX, LINK_ALPHA,
-    LINK_LIT_ALPHA, LINK_MARK, LINK_MARK_ICON, LINK_MARK_MIN_ZOOM, PAN_THRESHOLD, REMOVED_ALPHA,
-    REMOVED_LINK_WIDTH, STATUS_LINK_WIDTH, WHEEL_LINE, WHEEL_ZOOM, ZOOM_TEXT, f32_of, heading_font,
-    scaled, zoomed,
+    BORDER, CORNER_CLEAR, CORNER_INSET, HEADING_GAP_SPARE, HEADING_LINE, HINT_GAP, LABEL_BOX,
+    LINK_ALPHA, LINK_LIT_ALPHA, LINK_MARK, LINK_MARK_ICON, LINK_MARK_MIN_ZOOM, PAN_THRESHOLD,
+    REMOVED_ALPHA, REMOVED_LINK_WIDTH, STATUS_LINK_WIDTH, WHEEL_LINE, WHEEL_ZOOM, ZOOM_TEXT,
+    f32_of, heading_font, scaled, zoomed,
 };
 
 use self::card::{CardSpec, card};
 pub(crate) use self::sequence::PlaceCell;
 use self::sequence::SequenceGeometry;
+use crate::view::text_width;
 
 /// The largest zoom Fit chooses (the mock's `fitView`): a small diagram is not blown up.
 const FIT_MAX: f64 = 1.25;
@@ -138,6 +141,8 @@ struct Drawn {
     zoom: f64,
     offset: (f32, f32),
     opacity: HashMap<String, f32>,
+    /// The opacity each link was painted at, by its key.
+    links: HashMap<String, f32>,
     /// The zoom and the offset of the first frame with cards since the diagram was shown.
     first: Option<(f64, (f32, f32))>,
 }
@@ -295,6 +300,12 @@ impl ArchDiagram {
     /// card.
     pub fn card_opacity(&self, key: &str) -> Option<f32> {
         self.drawn.opacity.get(key).copied()
+    }
+
+    /// The opacity the last render painted the link of `key` at (the highlight's strength times
+    /// a transition's); `None` when it drew no such link.
+    pub fn link_opacity(&self, key: &str) -> Option<f32> {
+        self.drawn.links.get(key).copied()
     }
 
     /// Whether a glide is under way.
@@ -617,12 +628,14 @@ impl ArchDiagram {
     // ------------------------------------------------------------------ events
 
     fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let store = self.app_store(cx);
+        // A key on the canvas is a use of it: its hint goes.
+        store.dismiss_arch_hint();
         let ks = &e.keystroke;
         let m = ks.modifiers;
         if m.control || m.alt || m.platform || m.function {
             return;
         }
-        let store = self.app_store(cx);
         match ks.key.as_str() {
             "up" => store.move_arch_cursor(Move::Up),
             "down" => store.move_arch_cursor(Move::Down),
@@ -682,6 +695,7 @@ impl ArchDiagram {
         cx: &mut Context<'_, Self>,
     ) {
         self.drop_glide();
+        self.app_store(cx).dismiss_arch_hint();
         let d = ev.delta.pixel_delta(WHEEL_LINE);
         let (dx, dy) = (f32::from(d.x), f32::from(d.y));
         if ev.modifiers.control || ev.modifiers.platform {
@@ -720,6 +734,37 @@ impl ArchDiagram {
         cx.notify();
     }
 
+    /// A pinch on the trackpad zooms by `1 + delta` around the pinch's centre, clamped as the
+    /// wheel's zoom is; it is the user's view from then on.
+    fn on_pinch(&mut self, ev: &PinchEvent, _window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.drop_glide();
+        let store = self.app_store(cx);
+        store.dismiss_arch_hint();
+        let Some(z0) = store.state().active_architecture().map(|v| v.zoom) else {
+            return;
+        };
+        let factor = 1.0 + f64::from(ev.delta);
+        if factor.is_nan() || (factor - 1.0).abs() < f64::EPSILON {
+            return;
+        }
+        self.moved_by_user();
+        store.set_arch_zoom(z0 * factor);
+        let z1 = store.state().active_architecture().map_or(z0, |v| v.zoom);
+        if let Some(b) = self.bounds.get() {
+            let p = (
+                f32::from(ev.position.x - b.origin.x),
+                f32::from(ev.position.y - b.origin.y),
+            );
+            let k = f32_of(z1 / z0);
+            self.offset = (
+                p.0 - (p.0 - self.offset.0) * k,
+                p.1 - (p.1 - self.offset.1) * k,
+            );
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     fn on_pan_start(
         &mut self,
         ev: &MouseDownEvent,
@@ -727,6 +772,8 @@ impl ArchDiagram {
         cx: &mut Context<'_, Self>,
     ) {
         self.drop_glide();
+        // A press on the canvas is a use of it: its hint goes.
+        self.app_store(cx).dismiss_arch_hint();
         self.pan = Some(Pan {
             start: ev.position,
             offset: self.offset,
@@ -1107,6 +1154,10 @@ impl ArchDiagram {
             zoom,
             offset: (vp.x, vp.y),
             opacity: HashMap::new(),
+            links: edges
+                .iter()
+                .map(|d| (d.edge.key.clone(), d.opacity))
+                .collect(),
             first: self.drawn.first.or(Some((zoom, (vp.x, vp.y)))),
         };
         // A change of Since cross-fades the badges of a part whose status changed, and a part
@@ -1280,6 +1331,7 @@ impl ArchDiagram {
             .when(grabbing, Styled::cursor_grabbing)
             .when(!grabbing, Styled::cursor_grab)
             .on_scroll_wheel(cx.listener(Self::on_wheel))
+            .on_pinch(cx.listener(Self::on_pinch))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_pan_start))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.click_canvas(cx)))
             .on_key_down(cx.listener(Self::on_key))
@@ -1301,12 +1353,48 @@ impl ArchDiagram {
                         .border_color(t.focus),
                 )
             });
+        let hint = self.hint(v, &t, window);
         div()
             .relative()
             .size_full()
             .child(tab_group(1).size_full().child(canvas_el))
+            .children(hint)
             .child(self.corner_controls(v, &store, &t, cx))
             .into_any_element()
+    }
+
+    /// The canvas's hint at its bottom left (the mock's `.hint`, the owner's decision D8 of
+    /// 2026-12-17): "Drag to pan · …" in `muted` on `panel` with a 1 px `line` border, until the
+    /// canvas is first used on the tab. Static text a screen reader reaches, never interactive,
+    /// and drawn only when it fits whole beside the corner controls, measured as they and the
+    /// canvas were in the last frame: never cut.
+    fn hint(&self, v: &ArchView, t: &Theme, window: &Window) -> Option<AnyElement> {
+        if v.hint_dismissed {
+            return None;
+        }
+        let ((width, _), (corner, _)) = (self.size()?, self.corner_size()?);
+        let text = text_width(CANVAS_HINT, font::CAPTION, window) + (space::PX7 + BORDER) * 2.0;
+        let room = width - f32::from(CORNER_INSET) * 2.0 - corner - f32::from(HINT_GAP);
+        if f32::from(text) > room {
+            return None;
+        }
+        Some(
+            static_text("arch-hint", CANVAS_HINT)
+                .debug_selector(|| "arch-hint".to_owned())
+                .absolute()
+                .left(CORNER_INSET)
+                .bottom(CORNER_INSET)
+                .px(space::PX7)
+                .py(space::PX2)
+                .rounded(radius::SM)
+                .border_1()
+                .border_color(t.line)
+                .bg(t.panel)
+                .whitespace_nowrap()
+                .text_size(font::CAPTION)
+                .text_color(t.muted)
+                .into_any_element(),
+        )
     }
 
     /// The corner controls at the canvas's bottom right corner, with the element that measures
