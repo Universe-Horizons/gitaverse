@@ -189,7 +189,8 @@ impl ArchitectureService {
     /// scan's fingerprint equals the kept one, no planned file is read and no detector runs:
     /// the kept model is answered, after the progress a reading would have reported. A scan is
     /// kept only when nothing in it was unreadable, no file vanished while it was read, the
-    /// ignore rules were read, and no planned file was modified within [`RACY_MS`] of its stats.
+    /// ignore rules were read, and no planned file was modified within 2 seconds of its stats
+    /// (`RACY_MS`).
     ///
     /// # Errors
     ///
