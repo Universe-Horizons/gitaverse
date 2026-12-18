@@ -15,6 +15,8 @@ fn every_skipped_folder_of_the_design_is_skipped() {
         "DerivedData",
         "DerivedData-gestures",
         "DerivedData.noindex",
+        "DerivedData_old",
+        "DerivedData copy",
         "bower_components",
         ".venv",
         ".cache",
@@ -47,6 +49,9 @@ fn ci_folders_and_near_misses_are_entered() {
         "MyDerivedData",
         "derivedData",
         "Derived",
+        "DerivedDataService",
+        "DerivedDataKit",
+        "DerivedData2",
     ] {
         assert!(!skip_dir(name), "{name} is entered");
     }
@@ -91,5 +96,22 @@ fn near_misses_are_not_test_data() {
         "",
     ] {
         assert!(!is_test_data(path), "{path} is not test data");
+    }
+}
+
+#[test]
+fn only_xcode_build_folders_and_their_copies_are_skipped_by_the_derived_data_rule() {
+    // A copy of Xcode's build folder: the name goes on after a separator.
+    for name in ["DerivedData", "DerivedData-gestures", "DerivedData.noindex"] {
+        assert!(skip_dir(name), "{name} is skipped");
+    }
+    // A folder of its own whose name only starts with the same letters: a data service or a
+    // Swift module is walked, so its parts stay in the model.
+    for name in [
+        "DerivedDataService",
+        "DerivedDataKit",
+        "DerivedDataPipeline",
+    ] {
+        assert!(!skip_dir(name), "{name} is entered");
     }
 }
