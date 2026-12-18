@@ -11,24 +11,28 @@
 //! because a folder or a file that lives only in a cloud drive costs a round trip or a download,
 //! and those run in parallel; but every decision (enter, skip, count, keep) is made in queue or
 //! plan order, exactly as making one call at a time would make it, so the tree, the files kept,
-//! the cuts and the progress are the same. The calls in flight are bounded per scan and,
-//! through the service's semaphores ([`READ_SLOTS`], [`META_SLOTS`]), across every scan.
+//! the cuts and the progress are the same. Each scan starts its calls in that order, one permit
+//! of the service's [`Slots`] at a time ([`READ_SLOTS`], [`META_SLOTS`]), so the calls in
+//! flight are bounded across every scan and the scans share the permits; a call that Stop
+//! abandons keeps its permit until it ends.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
-use async_lock::Semaphore;
-use futures_lite::future::{or, ready};
+use futures_lite::future::{or, poll_fn, ready};
 use gitaverse_arch_detect::{CACHE_TAG, ReadPlan, env_names_only, skip_dir};
-use gitaverse_kernel::{AppError, BoxFuture, CallOptions, ErrorCode, Result};
+use gitaverse_kernel::{AppError, BoxFuture, CallOptions, CancellationToken, ErrorCode, Result};
 use gitaverse_ports::{DirEntry, FileKind, FileStat, FileSystemPort};
 
 use crate::ahead::Ahead;
 use crate::model::{Cut, FileRole, SourceFile, TreeEntry, Wanted};
 use crate::paths::is_binary;
 use crate::records::{Phase, Progress};
+use crate::slots::{Acquire, Permit, Slots};
 
 /// The most directories a walk enters.
 pub(crate) const MAX_DIRS: u64 = 20_000;
@@ -49,28 +53,33 @@ pub(crate) const LIMIT_UNREADABLE_FILES: &str = "unreadable files";
 /// together, through the service's `read_slots`. A file whose content lives only in a cloud
 /// drive is downloaded by its first read; measured on such files, reading 1, 8, 32 and 64 at a
 /// time took 840, 140, 49 and 45 ms per file, so the gain stops near 32. Each read in flight
-/// holds a thread of the shared blocking pool and a file descriptor for the whole download.
+/// holds a thread of the shared blocking pool and a file descriptor for the whole download, also
+/// after Stop (the [`Slots`] keep its permit until it ends).
 pub(crate) const READ_SLOTS: usize = 32;
 
 /// The most stats of planned files and listings of the walk in flight at once, every scan and
 /// summary together, through the service's `meta_slots`. Without it, five discoveries at once
 /// could hold about 400 threads of the blocking pool and about 100 file descriptors, under
-/// macOS's default soft limit of 256; with it and [`READ_SLOTS`], architecture uses at most 64
-/// threads and 64 descriptors in all.
+/// macOS's default soft limit of 256; with it and [`READ_SLOTS`], architecture has at most 64
+/// calls of the file system in flight in all, each holding a thread and at most one descriptor,
+/// however often Stop and Refresh come.
 pub(crate) const META_SLOTS: usize = 32;
 
-/// How many planned files one scan reads ahead of the file it decides on.
-pub(crate) const READ_AHEAD: usize = 64;
+/// How many planned files one scan reads ahead of the file it decides on. A slow read (a large
+/// download) at the front must not stop the reads behind it, so the window is wide and
+/// [`AHEAD_BYTES`] is what bounds it in practice; the reads in flight are bounded by the slots.
+pub(crate) const READ_AHEAD: usize = 4_096;
 
 /// How many bytes (by their stat sizes) one scan reads ahead of the file it decides on. A file
 /// larger than this still starts when nothing else is ahead.
 pub(crate) const AHEAD_BYTES: u64 = 16 * 1024 * 1024;
 
 /// How many stats of planned files one scan keeps queued.
-pub(crate) const STAT_AHEAD: usize = 64;
+pub(crate) const STAT_AHEAD: usize = 1_024;
 
-/// How many folders one walk lists ahead of the folder it takes in.
-pub(crate) const LIST_AHEAD: usize = 16;
+/// How many folders one walk lists ahead of the folder it takes in: a slow listing at the front
+/// must not stop the listings behind it; the listings in flight are bounded by the slots.
+pub(crate) const LIST_AHEAD: usize = 256;
 
 /// The budgets of a walk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,37 +137,46 @@ fn child(rel: &str, name: &str) -> String {
     }
 }
 
-/// The listing of the folder `dir`, within a permit of `meta`.
-fn list_one<'a>(
-    fs: &'a dyn FileSystemPort,
+/// The call that lists the folder `dir`.
+fn list_call(
+    fs: &Arc<dyn FileSystemPort>,
     dir: &Path,
-    meta: &'a Semaphore,
+) -> impl FnOnce(CallOptions) -> BoxFuture<'static, Result<Vec<DirEntry>>> + Send + 'static {
+    let fs = Arc::clone(fs);
+    let dir = dir.to_path_buf();
+    move |opts| Box::pin(async move { fs.read_dir(&dir, &opts).await })
+}
+
+/// The listing of the folder `dir`, once a permit of `meta` is held ([`guarded`]).
+fn list_one<'a>(
+    fs: &Arc<dyn FileSystemPort>,
+    dir: &Path,
+    meta: &'a Slots,
     opts: &'a CallOptions,
 ) -> BoxFuture<'a, Result<Vec<DirEntry>>> {
-    let dir = dir.to_path_buf();
-    Box::pin(async move { guarded(meta, opts, || fs.read_dir(&dir, opts)).await })
+    Box::pin(guarded(meta, opts, list_call(fs, dir)))
 }
 
 /// Lists the files below `root` (see the module documentation). `ignored` holds the
 /// root-relative folders git ignores, without a trailing `/`.
 ///
 /// The walk is breadth first, from a queue of folders. Up to [`LIST_AHEAD`] folders at the
-/// front of the queue are listed ahead, each within a permit of `meta`, but only those that will
-/// be entered (the folder at position `p` is entered when the folders entered so far plus `p`
-/// stay under `limits.max_dirs`, as every folder taken in before it counts until the limit);
-/// the listings are taken in queue order, so the folders entered, the cuts and the progress are
-/// those of listing one folder at a time. A listing that fails with a transient error is made
-/// once more at its turn.
+/// front of the queue are listed ahead, one permit of `meta` at a time and while the walk waits
+/// for the front, but only those that will be entered (the folder at position `p` is entered
+/// when the folders entered so far plus `p` stay under `limits.max_dirs`, as every folder taken
+/// in before it counts until the limit); the listings are taken in queue order, so the folders
+/// entered, the cuts and the progress are those of listing one folder at a time. A listing that
+/// fails with a transient error is made once more at its turn.
 ///
 /// # Errors
 ///
 /// `Cancelled` (checked per directory); the file system's errors for the root itself.
 pub(crate) async fn walk(
-    fs: &dyn FileSystemPort,
+    fs: &Arc<dyn FileSystemPort>,
     root: &Path,
     ignored: &BTreeSet<String>,
     limits: Limits,
-    meta: &Semaphore,
+    meta: &Slots,
     progress: &(dyn Fn(Progress) + Send + Sync),
     opts: &CallOptions,
 ) -> Result<Walked> {
@@ -167,44 +185,59 @@ pub(crate) async fn walk(
     queue.push_back((root.to_path_buf(), String::new()));
     let (mut dirs, mut dirs_left, mut files_left, mut unreadable) = (0_u64, 0_u64, 0_u64, 0_u64);
     let mut reported = 0_usize;
-    // The listings started for the first `started` folders of the queue, in queue order.
+    // The listings started for the first `started` folders of the queue, in queue order, and
+    // the permit asked for the next one.
     let mut ahead: Ahead<'_, Result<Vec<DirEntry>>> = Ahead::new();
     let mut started = 0_usize;
+    let mut asking: Option<Acquire> = None;
+    let mut stop = std::pin::pin!(opts.cancel.cancelled());
     progress(Progress {
         phase: Phase::Listing,
         files: 0,
     });
     while !queue.is_empty() {
         opts.cancel.check()?;
-        while started < LIST_AHEAD
-            && dirs.saturating_add(u64::try_from(started).unwrap_or(u64::MAX)) < limits.max_dirs
-            && let Some((dir, _)) = queue.get(started)
-        {
-            opts.cancel.check()?;
-            ahead.push(list_one(fs, dir, meta, opts));
-            started += 1;
-        }
+        let listed = next_or_stop(&mut ahead, stop.as_mut(), |ahead, cx| {
+            while started < LIST_AHEAD
+                && dirs.saturating_add(u64::try_from(started).unwrap_or(u64::MAX)) < limits.max_dirs
+                && !opts.cancel.is_cancelled()
+                && let Some((dir, _)) = queue.get(started)
+            {
+                let Poll::Ready(permit) = poll_permit(&mut asking, meta, cx) else {
+                    return Poll::Pending;
+                };
+                ahead.push(Box::pin(held(meta, permit, opts, list_call(fs, dir))));
+                started += 1;
+            }
+            asking = None;
+            Poll::Ready(())
+        })
+        .await?;
         let Some((dir, rel)) = queue.pop_front() else {
             break;
         };
-        // A folder whose listing started is always entered (see above).
-        let listed = if started > 0 {
+        // A folder whose listing started is always entered (see above); one whose listing did
+        // not start is past the limit (or Stop came).
+        if listed.is_some() {
             started -= 1;
-            ahead.next().await
-        } else {
-            None
-        };
+        }
         if dirs >= limits.max_dirs {
             dirs_left += 1;
             continue;
         }
         dirs += 1;
-        let listing = match listed {
-            Some(listing) => listing,
-            None => ahead.beside(list_one(fs, &dir, meta, opts)).await,
+        let listing = if let Some(listing) = listed {
+            listing
+        } else {
+            asking = None;
+            ahead.beside(list_one(fs, &dir, meta, opts)).await
         };
         let listing = match listing {
-            Err(e) if transient(&e) => ahead.beside(list_one(fs, &dir, meta, opts)).await,
+            Err(e) if transient(&e) => {
+                // A permit asked for and not taken is given back first, so the slots hand it on.
+                asking = None;
+                ahead.beside(list_one(fs, &dir, meta, opts)).await
+            }
             listing => listing,
         };
         let entries = match listing {
@@ -437,21 +470,108 @@ fn transient(e: &AppError) -> bool {
     e.code() == ErrorCode::Io && e.is_retryable()
 }
 
-/// Makes `call` once a permit of `slots` is held and `opts` is checked again, the whole raced
-/// against `opts.cancel`: no call starts after Stop, a cancelled call answers the token's reason
-/// at once, and the permit is freed when the call ends.
-async fn guarded<T, F, Fut>(slots: &Semaphore, opts: &CallOptions, call: F) -> Result<T>
+/// Polls the permit asked for in `asking`, asking `slots` for one first when none is; the
+/// permit, once it comes, leaves `asking` empty.
+fn poll_permit(asking: &mut Option<Acquire>, slots: &Slots, cx: &mut Context<'_>) -> Poll<Permit> {
+    let acquire = asking.get_or_insert_with(|| slots.acquire());
+    let permit = std::task::ready!(Pin::new(acquire).poll(cx));
+    *asking = None;
+    Poll::Ready(permit)
+}
+
+/// [`Ahead::next_filling`] raced against `stop` (the scan's [`CancellationToken::cancelled`]):
+/// the token's reason as soon as Stop comes, also while the fill waits for a permit, which no
+/// call in flight would answer for.
+async fn next_or_stop<'a, T, S>(
+    ahead: &mut Ahead<'a, T>,
+    mut stop: Pin<&mut S>,
+    fill: impl FnMut(&mut Ahead<'a, T>, &mut Context<'_>) -> Poll<()>,
+) -> Result<Option<T>>
 where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = Result<T>>,
+    S: Future<Output = AppError>,
 {
-    let work = async {
-        let _permit = slots.acquire().await;
-        opts.cancel.check()?;
-        call().await
+    let mut next = std::pin::pin!(ahead.next_filling(fill));
+    poll_fn(|cx| {
+        if let Poll::Ready(reason) = stop.as_mut().poll(cx) {
+            return Poll::Ready(Err(reason));
+        }
+        next.as_mut().poll(cx).map(Ok)
+    })
+    .await
+}
+
+/// A call of the file system made under a permit of `slots`, until it ends: dropped before
+/// that (Stop, or its scan dropped), it gives the call to `slots`, which keep it with its
+/// permit until it ends ([`Slots::keep`]).
+struct Kept<'s, T: Send + 'static> {
+    slots: &'s Slots,
+    work: Option<BoxFuture<'static, Result<T>>>,
+}
+
+impl<T: Send + 'static> Drop for Kept<'_, T> {
+    fn drop(&mut self) {
+        if let Some(work) = self.work.take() {
+            self.slots.keep(Box::pin(async move {
+                let _ = work.await;
+            }));
+        }
+    }
+}
+
+/// Makes `call` holding `permit`, once `opts` is checked again, raced against `opts.cancel`:
+/// no call starts after Stop, and a call cut short by Stop answers the token's reason at once.
+/// The call itself is made with options of its own, which nothing cancels, so it ends only when
+/// the file system's call ends; cut short, by Stop or because this future is dropped, it goes to
+/// `slots` with its permit, which it frees then ([`Kept`]): the thread and the descriptor it
+/// holds stay counted.
+async fn held<T, F>(slots: &Slots, permit: Permit, opts: &CallOptions, call: F) -> Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce(CallOptions) -> BoxFuture<'static, Result<T>> + Send,
+{
+    opts.cancel.check()?;
+    let own = CallOptions {
+        cancel: CancellationToken::new(),
+        ..opts.clone()
     };
+    let call = call(own);
+    let mut kept = Kept {
+        slots,
+        work: Some(Box::pin(async move {
+            let out = call.await;
+            drop(permit);
+            out
+        })),
+    };
+    let mut cancelled = std::pin::pin!(opts.cancel.cancelled());
+    poll_fn(|cx| {
+        if let Some(work) = kept.work.as_mut()
+            && let Poll::Ready(out) = work.as_mut().poll(cx)
+        {
+            // It ended: nothing is left to keep.
+            kept.work = None;
+            return Poll::Ready(out);
+        }
+        cancelled.as_mut().poll(cx).map(Err)
+    })
+    .await
+}
+
+/// Makes `call` once a permit of `slots` is held (asked for in line, raced against
+/// `opts.cancel`), as [`held`] makes it: for the calls a scan makes out of order (another
+/// attempt at a file whose turn has come).
+async fn guarded<T, F>(slots: &Slots, opts: &CallOptions, call: F) -> Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce(CallOptions) -> BoxFuture<'static, Result<T>> + Send,
+{
+    opts.cancel.check()?;
     let cancelled = opts.cancel.cancelled();
-    or(work, async move { Err(cancelled.await) }).await
+    let permit = or(async { Ok(slots.acquire().await) }, async move {
+        Err(cancelled.await)
+    })
+    .await?;
+    held(slots, permit, opts, call).await
 }
 
 /// What the stat of a planned file found.
@@ -461,56 +581,71 @@ pub(crate) enum Seen {
     Missing,
     /// It could not be stat-ed.
     Unreadable,
-    /// Its kind, size, modification time and permissions.
+    /// Its kind, size, modification time, permissions and inode.
     Found(FileStat),
 }
 
-/// The stat of the planned file `w` below `root`, within a permit of `meta`.
-fn stat_one<'a>(
-    fs: &'a dyn FileSystemPort,
+/// The call that stats the planned file `w` below `root`.
+fn stat_call(
+    fs: &Arc<dyn FileSystemPort>,
     root: &Path,
     w: &Wanted,
-    meta: &'a Semaphore,
-    opts: &'a CallOptions,
-) -> BoxFuture<'a, Result<Option<FileStat>>> {
+) -> impl FnOnce(CallOptions) -> BoxFuture<'static, Result<Option<FileStat>>> + Send + 'static {
+    let fs = Arc::clone(fs);
     let path = native(root, &w.path);
-    Box::pin(async move { guarded(meta, opts, || fs.stat(&path, opts)).await })
+    move |opts| Box::pin(async move { fs.stat(&path, &opts).await })
 }
 
-/// Stats every file of `plan` below `root`, up to [`STAT_AHEAD`] at once and each within a
-/// permit of `meta`, and answers what each stat found, in plan order. A stat that fails with a
-/// transient error is made once more at its turn; any other error makes the file
+/// Stats every file of `plan` below `root`, up to [`STAT_AHEAD`] queued, each started in plan
+/// order within a permit of `meta`, and answers what each stat found, in plan order. A stat that
+/// fails with a transient error is made once more at its turn; any other error makes the file
 /// [`Seen::Unreadable`]. Nothing is read.
 ///
 /// # Errors
 ///
 /// `Cancelled` (checked before each stat starts and each answer is taken).
 pub(crate) async fn stat_planned(
-    fs: &dyn FileSystemPort,
+    fs: &Arc<dyn FileSystemPort>,
     root: &Path,
     plan: &ReadPlan,
-    meta: &Semaphore,
+    meta: &Slots,
     opts: &CallOptions,
 ) -> Result<Vec<Seen>> {
     let wanted = &plan.wanted;
     let mut out: Vec<Seen> = Vec::with_capacity(wanted.len());
     let mut ahead: Ahead<'_, Result<Option<FileStat>>> = Ahead::new();
     let mut started = 0_usize;
-    while started < wanted.len() || !ahead.is_empty() {
-        while ahead.len() < STAT_AHEAD
-            && let Some(w) = wanted.get(started)
-        {
+    let mut asking: Option<Acquire> = None;
+    let mut stop = std::pin::pin!(opts.cancel.cancelled());
+    while out.len() < wanted.len() {
+        opts.cancel.check()?;
+        let answer = next_or_stop(&mut ahead, stop.as_mut(), |ahead, cx| {
+            while ahead.len() < STAT_AHEAD
+                && !opts.cancel.is_cancelled()
+                && let Some(w) = wanted.get(started)
+            {
+                let Poll::Ready(permit) = poll_permit(&mut asking, meta, cx) else {
+                    return Poll::Pending;
+                };
+                ahead.push(Box::pin(held(meta, permit, opts, stat_call(fs, root, w))));
+                started += 1;
+            }
+            asking = None;
+            Poll::Ready(())
+        })
+        .await?;
+        // Only Stop leaves the front's stat unstarted.
+        let Some(answer) = answer else {
             opts.cancel.check()?;
-            ahead.push(stat_one(fs, root, w, meta, opts));
-            started += 1;
-        }
-        let Some(answer) = ahead.next().await else {
             break;
         };
         opts.cancel.check()?;
         let answer = match (answer, wanted.get(out.len())) {
             (Err(e), Some(w)) if transient(&e) => {
-                ahead.beside(stat_one(fs, root, w, meta, opts)).await
+                asking = None;
+                ahead
+                    .beside(guarded(meta, opts, stat_call(fs, root, w)))
+                    .await
             }
             (answer, _) => answer,
         };
@@ -536,25 +671,26 @@ fn to_read(seen: Seen, max_bytes: u64) -> Option<u64> {
     }
 }
 
-/// Reads the planned file `w` below `root` within a permit of `slots`. A file longer than its
-/// `max_bytes` (it grew after its stat) is cut there, into a buffer of its own, so a read in
-/// flight never holds more than one file's limit.
-fn read_one<'a>(
-    fs: &'a dyn FileSystemPort,
+/// The call that reads the planned file `w` below `root`. A file longer than its `max_bytes` (it
+/// grew after its stat) is cut there, into a buffer of its own, so a read in flight never holds
+/// more than one file's limit.
+fn read_call(
+    fs: &Arc<dyn FileSystemPort>,
     root: &Path,
     w: &Wanted,
-    slots: &'a Semaphore,
-    opts: &'a CallOptions,
-) -> BoxFuture<'a, Result<Vec<u8>>> {
+) -> impl FnOnce(CallOptions) -> BoxFuture<'static, Result<Vec<u8>>> + Send + 'static {
+    let fs = Arc::clone(fs);
     let path = native(root, &w.path);
     let max = usize::try_from(w.max_bytes).unwrap_or(usize::MAX);
-    Box::pin(async move {
-        let mut bytes = guarded(slots, opts, || fs.read_file(&path, opts)).await?;
-        if bytes.len() > max {
-            bytes = bytes.get(..max).unwrap_or_default().to_vec();
-        }
-        Ok(bytes)
-    })
+    move |opts| {
+        Box::pin(async move {
+            let mut bytes = fs.read_file(&path, &opts).await?;
+            if bytes.len() > max {
+                bytes = bytes.get(..max).unwrap_or_default().to_vec();
+            }
+            Ok(bytes)
+        })
+    }
 }
 
 /// Reads the files of `plan` below `root`, deciding on each in plan order from what
@@ -568,10 +704,11 @@ fn read_one<'a>(
 /// not fit, the rest are left out.
 ///
 /// The reads run ahead of the decisions, up to [`READ_AHEAD`] files and [`AHEAD_BYTES`] bytes,
-/// each within a permit of `slots`. A read starts only for a file the bytes in all leave room
-/// for, counting every read started and not yet decided at its stat size, so none starts for a
-/// file the cut leaves out (unless an earlier file grew after its stat). A read that fails with
-/// a transient error is made once more at its turn.
+/// started in plan order, one permit of `slots` at a time, also while the scan waits for the
+/// file it decides on: a slow read at the front leaves the other permits busy. A read starts only
+/// for a file the bytes in all leave room for, counting every read started and not yet decided
+/// at its stat size, so none starts for a file the cut leaves out (unless an earlier file grew
+/// after its stat). A read that fails with a transient error is made once more at its turn.
 ///
 /// # Errors
 ///
@@ -581,11 +718,11 @@ fn read_one<'a>(
     reason = "the inputs of the walk and of the stats, what the stats found and the shared slots"
 )]
 pub(crate) async fn read(
-    fs: &dyn FileSystemPort,
+    fs: &Arc<dyn FileSystemPort>,
     root: &Path,
     plan: &ReadPlan,
     seen: &[Seen],
-    slots: &Semaphore,
+    slots: &Slots,
     max_total_bytes: u64,
     progress: &(dyn Fn(Progress) + Send + Sync),
     opts: &CallOptions,
@@ -595,41 +732,52 @@ pub(crate) async fn read(
     let mut out = Read::default();
     let mut tally = Tally::default();
     let mut ahead: Ahead<'_, Option<Result<Vec<u8>>>> = Ahead::new();
-    // The next planned file to consider starting, and the stat sizes of the reads started and
-    // not yet decided.
+    // The next planned file to consider starting, the stat sizes of the reads started and not
+    // yet decided, and the permit asked for the next read.
     let mut next = 0_usize;
     let mut ahead_bytes = 0_u64;
+    let mut asking: Option<Acquire> = None;
+    let mut stop = std::pin::pin!(opts.cancel.cancelled());
     for (i, w) in wanted.iter().enumerate() {
         opts.cancel.check()?;
-        // Start the reads ahead. A file that needs no read is queued as answered; one that might
-        // not fit in the bytes in all waits until the files before it are decided. When nothing
-        // is started before file `i`, nothing before it is undecided, so the test is the one
-        // `Tally::over` makes: such a file is certainly left out, without a read.
-        while next < i.saturating_add(READ_AHEAD)
-            && tally.over_total == 0
-            && let Some(ahead_of) = wanted.get(next)
-        {
-            let Some(size) = to_read(seen_at(next), ahead_of.max_bytes) else {
-                ahead.push(Box::pin(ready(None)));
-                next += 1;
-                continue;
-            };
-            if tally.total.saturating_add(ahead_bytes).saturating_add(size) > max_total_bytes
-                || (ahead_bytes > 0 && ahead_bytes.saturating_add(size) > AHEAD_BYTES)
+        // Start the reads ahead while the answer for file `i` is awaited. A file that needs no
+        // read is queued as answered; one that might not fit in the bytes in all waits until
+        // the files before it are decided. When nothing is started before file `i`, nothing
+        // before it is undecided, so the test is the one `Tally::over` makes: such a file is
+        // certainly left out, without a read.
+        let fetched = next_or_stop(&mut ahead, stop.as_mut(), |ahead, cx| {
+            while next < i.saturating_add(READ_AHEAD)
+                && tally.over_total == 0
+                && !opts.cancel.is_cancelled()
+                && let Some(ahead_of) = wanted.get(next)
             {
-                break;
+                let Some(size) = to_read(seen_at(next), ahead_of.max_bytes) else {
+                    ahead.push(Box::pin(ready(None)));
+                    next += 1;
+                    continue;
+                };
+                if tally.total.saturating_add(ahead_bytes).saturating_add(size) > max_total_bytes
+                    || (ahead_bytes > 0 && ahead_bytes.saturating_add(size) > AHEAD_BYTES)
+                {
+                    break;
+                }
+                let Poll::Ready(permit) = poll_permit(&mut asking, slots, cx) else {
+                    return Poll::Pending;
+                };
+                let reading = held(slots, permit, opts, read_call(fs, root, ahead_of));
+                ahead.push(Box::pin(async move { Some(reading.await) }));
+                ahead_bytes = ahead_bytes.saturating_add(size);
+                next += 1;
             }
-            opts.cancel.check()?;
-            let reading = read_one(fs, root, ahead_of, slots, opts);
-            ahead.push(Box::pin(async move { Some(reading.await) }));
-            ahead_bytes = ahead_bytes.saturating_add(size);
-            next += 1;
-        }
-        let fetched = if i < next {
+            asking = None;
+            Poll::Ready(())
+        })
+        .await?;
+        let fetched = if let Some(fetched) = fetched {
             if let Some(size) = to_read(seen_at(i), w.max_bytes) {
                 ahead_bytes = ahead_bytes.saturating_sub(size);
             }
-            ahead.next().await.flatten()
+            fetched
         } else {
             next = i + 1;
             None
@@ -654,13 +802,22 @@ pub(crate) async fn read(
         if tally.over(stat.size, max_total_bytes) {
             continue;
         }
-        let answer = match fetched {
-            Some(answer) => answer,
+        let answer = if let Some(answer) = fetched {
+            answer
+        } else {
             // Not started: nothing is ahead of it (see above), so it is read now.
-            None => ahead.beside(read_one(fs, root, w, slots, opts)).await,
+            asking = None;
+            ahead
+                .beside(guarded(slots, opts, read_call(fs, root, w)))
+                .await
         };
         let answer = match answer {
-            Err(e) if transient(&e) => ahead.beside(read_one(fs, root, w, slots, opts)).await,
+            Err(e) if transient(&e) => {
+                asking = None;
+                ahead
+                    .beside(guarded(slots, opts, read_call(fs, root, w)))
+                    .await
+            }
             answer => answer,
         };
         let bytes = match answer {

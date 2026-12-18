@@ -51,6 +51,7 @@ mod paths;
 mod records;
 mod removals;
 mod service;
+mod slots;
 mod summary;
 mod walk;
 

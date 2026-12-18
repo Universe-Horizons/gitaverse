@@ -642,8 +642,8 @@ fn the_mailer_of_v1_is_removed_by_v3_exactly_and_a_part_still_there_is_not_liste
     });
 }
 
-/// An in-memory store that cancels `token` once the cache has written its index, after the
-/// first model it keeps.
+/// An in-memory store that cancels `token` once the cache has written the first model it keeps
+/// (its index names it before it is written).
 struct CancelAfterFirstModel {
     inner: InMemoryDocumentStore,
     token: CancellationToken,
@@ -667,7 +667,7 @@ impl DocumentStorePort for CancelAfterFirstModel {
     ) -> BoxFuture<'a, gitaverse_kernel::Result<u64>> {
         Box::pin(async move {
             let out = self.inner.write(name, doc, expected_version, opts).await;
-            if name == "architecture/index" {
+            if name.starts_with("architecture/m/") {
                 self.token.cancel();
             }
             out

@@ -234,12 +234,14 @@ fn model(padding: usize) -> ArchModel {
     entry("0", padding).model
 }
 
+/// Stores a model over the entry's document as a lookup finds it, as a discovery does.
 fn put(c: &ModelCache, key: &str, fingerprint: &str, padding: usize) -> bool {
-    block_on(c.put_folder(key, fingerprint, 7, &model(padding), &o())).unwrap()
+    let version = block_on(c.folder(key, fingerprint, &o())).unwrap().version;
+    block_on(c.put_folder(key, fingerprint, 7, &model(padding), version, &o())).unwrap()
 }
 
 fn get(c: &ModelCache, key: &str, fingerprint: &str) -> Option<(u32, ArchModel)> {
-    block_on(c.folder(key, fingerprint, &o())).unwrap()
+    block_on(c.folder(key, fingerprint, &o())).unwrap().hit
 }
 
 fn writes(store: &InMemoryDocumentStore) -> Vec<String> {
@@ -451,7 +453,197 @@ fn a_store_that_fails_fails_the_folder_operations_with_its_error() {
     let (c, store) = cache();
     let shop = key("/work/shop");
     store.fail_next(DocumentStoreOp::Write, ErrorCode::Io);
-    assert!(block_on(c.put_folder(&shop, "fp", 1, &model(1), &o())).is_err());
+    assert!(block_on(c.put_folder(&shop, "fp", 1, &model(1), None, &o())).is_err());
     store.fail_next(DocumentStoreOp::Read, ErrorCode::Io);
     assert!(block_on(c.folder(&shop, "fp", &o())).is_err());
+}
+
+// ------------------------------------------------------------------ failures between steps
+
+/// A store over [`InMemoryDocumentStore`] that records the documents read and makes one write
+/// or removal fail with `Cancelled`, as a Stop between two steps of a store leaves it.
+struct Halting {
+    inner: Arc<InMemoryDocumentStore>,
+    reads: std::sync::Mutex<Vec<String>>,
+    /// The writes and removals made since [`Halting::fail_at`].
+    steps: std::sync::atomic::AtomicUsize,
+    /// The step that fails (`usize::MAX`: none).
+    fail_at: std::sync::atomic::AtomicUsize,
+}
+
+impl Halting {
+    fn new(inner: Arc<InMemoryDocumentStore>) -> Arc<Self> {
+        Arc::new(Self {
+            inner,
+            reads: std::sync::Mutex::default(),
+            steps: std::sync::atomic::AtomicUsize::new(0),
+            fail_at: std::sync::atomic::AtomicUsize::new(usize::MAX),
+        })
+    }
+
+    /// The `step`-th write or removal from now (from 0) fails.
+    fn fail_at(&self, step: usize) {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.steps.store(0, SeqCst);
+        self.fail_at.store(step, SeqCst);
+    }
+
+    /// True when this write or removal fails.
+    fn halts(&self) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.steps.fetch_add(1, SeqCst) == self.fail_at.load(SeqCst)
+    }
+
+    /// How many times the document `name` was read.
+    fn reads_of(&self, name: &str) -> usize {
+        self.reads
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| n.as_str() == name)
+            .count()
+    }
+}
+
+impl DocumentStorePort for Halting {
+    fn read<'a>(
+        &'a self,
+        name: &'a str,
+        opts: &'a CallOptions,
+    ) -> gitaverse_kernel::BoxFuture<'a, Result<Option<gitaverse_ports::VersionedDocument>>> {
+        self.reads.lock().unwrap().push(name.to_owned());
+        self.inner.read(name, opts)
+    }
+
+    fn write<'a>(
+        &'a self,
+        name: &'a str,
+        doc: &'a Value,
+        expected_version: Option<u64>,
+        opts: &'a CallOptions,
+    ) -> gitaverse_kernel::BoxFuture<'a, Result<u64>> {
+        if self.halts() {
+            return Box::pin(std::future::ready(Err(
+                gitaverse_kernel::AppError::cancelled(),
+            )));
+        }
+        self.inner.write(name, doc, expected_version, opts)
+    }
+
+    fn watch(
+        &self,
+        name: &str,
+        callback: Box<dyn Fn() + Send + Sync>,
+    ) -> gitaverse_kernel::Release {
+        self.inner.watch(name, callback)
+    }
+
+    fn append_line<'a>(
+        &'a self,
+        name: &'a str,
+        line: &'a str,
+        opts: &'a CallOptions,
+    ) -> gitaverse_kernel::BoxFuture<'a, Result<()>> {
+        self.inner.append_line(name, line, opts)
+    }
+
+    fn read_lines<'a>(
+        &'a self,
+        name: &'a str,
+        opts: &'a CallOptions,
+    ) -> gitaverse_kernel::BoxFuture<'a, Result<Vec<String>>> {
+        self.inner.read_lines(name, opts)
+    }
+
+    fn remove<'a>(
+        &'a self,
+        name: &'a str,
+        opts: &'a CallOptions,
+    ) -> gitaverse_kernel::BoxFuture<'a, Result<()>> {
+        if self.halts() {
+            return Box::pin(std::future::ready(Err(
+                gitaverse_kernel::AppError::cancelled(),
+            )));
+        }
+        self.inner.remove(name, opts)
+    }
+}
+
+/// A cache over a [`Halting`] store over an empty in-memory store.
+fn halting() -> (ModelCache, Arc<Halting>, Arc<InMemoryDocumentStore>) {
+    let store = Arc::new(InMemoryDocumentStore::new());
+    let halting = Halting::new(Arc::clone(&store));
+    (
+        ModelCache::new(Arc::clone(&halting) as Arc<dyn DocumentStorePort>),
+        halting,
+        store,
+    )
+}
+
+#[test]
+fn whatever_step_of_a_folder_entry_store_stops_clear_finds_every_document() {
+    // The store of one more entry than the list keeps: the oldest entry is removed, the list
+    // written, the entry written. Stopped at each of those steps, nothing is left unlisted.
+    for step in 0..4 {
+        let (c, halting, store) = halting();
+        let keys: Vec<String> = (0..=MAX_FOLDERS)
+            .map(|i| key(&format!("/work/p{i}")))
+            .collect();
+        for k in &keys[..MAX_FOLDERS] {
+            assert!(put(&c, k, "fp", 1));
+        }
+        halting.fail_at(step);
+        let stored = block_on(c.put_folder(&keys[MAX_FOLDERS], "fp", 7, &model(1), None, &o()));
+        assert_eq!(stored.is_ok(), step == 3, "step {step}");
+        halting.fail_at(usize::MAX);
+        block_on(c.clear(&o())).unwrap();
+        assert_eq!(
+            store.names(),
+            Vec::<String>::new(),
+            "stopped at step {step}"
+        );
+    }
+}
+
+#[test]
+fn whatever_step_of_a_commit_model_store_stops_clear_finds_every_document() {
+    for step in 0..4 {
+        let (c, halting, store) = halting();
+        for i in 0..MAX_MODELS {
+            assert!(block_on(c.put("repo", &entry(&oid(i), 10), &o())).unwrap());
+        }
+        halting.fail_at(step);
+        let stored = block_on(c.put("repo", &entry(&oid(MAX_MODELS), 10), &o()));
+        assert_eq!(stored.is_ok(), step == 3, "step {step}");
+        halting.fail_at(usize::MAX);
+        block_on(c.clear(&o())).unwrap();
+        assert_eq!(
+            store.names(),
+            Vec::<String>::new(),
+            "stopped at step {step}"
+        );
+    }
+}
+
+#[test]
+fn a_miss_and_the_store_after_it_read_the_entry_once() {
+    let (c, halting, _store) = halting();
+    let shop = key("/work/shop");
+    assert!(put(&c, &shop, "first", 10));
+    let name = folder_document(&shop);
+    let before = halting.reads_of(&name);
+    // A scan whose fingerprint differs: a miss, then a store over the version it found.
+    let lookup = block_on(c.folder(&shop, "second", &o())).unwrap();
+    assert!(lookup.hit.is_none());
+    assert!(lookup.version.is_some());
+    assert!(block_on(c.put_folder(&shop, "second", 7, &model(10), lookup.version, &o())).unwrap());
+    assert_eq!(
+        halting.reads_of(&name) - before,
+        1,
+        "the entry was read once"
+    );
+    assert_eq!(get(&c, &shop, "second").map(|(n, _)| n), Some(7));
+    // Another writer stored it meanwhile: the store writes over its version.
+    assert!(block_on(c.put_folder(&shop, "third", 8, &model(10), lookup.version, &o())).unwrap());
+    assert_eq!(get(&c, &shop, "third").map(|(n, _)| n), Some(8));
 }

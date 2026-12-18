@@ -261,6 +261,7 @@ fn the_budgets_of_the_walk_reach_the_coverage() {
             max_files: 3,
         },
         Budget::default(),
+        true,
         &quiet,
         &o(),
     ))
@@ -322,8 +323,8 @@ fn a_discovery_over_calls_that_finish_in_any_order_gives_the_same_model() {
             let fs = Jittery::new(seed);
             seed_shop(&fs.inner, "/repo", 40);
             let mut s = service_over(Arc::clone(&fs) as Arc<dyn FileSystemPort>);
-            s.read_slots = Arc::new(Semaphore::new(slots));
-            s.meta_slots = Arc::new(Semaphore::new(slots));
+            s.read_slots = Slots::new(slots);
+            s.meta_slots = Slots::new(slots);
             let d = smol::block_on(s.discover("/repo", None, &quiet, &o())).unwrap();
             assert_eq!(d.model, expected.model, "seed {seed}, {slots} slots");
         }
@@ -338,8 +339,8 @@ fn a_scan_and_the_quick_summaries_share_the_slots() {
         seed_shop(&fs.inner, root, 12);
     }
     let mut s = service_over(Arc::clone(&fs) as Arc<dyn FileSystemPort>);
-    s.read_slots = Arc::new(Semaphore::new(4));
-    s.meta_slots = Arc::new(Semaphore::new(4));
+    s.read_slots = Slots::new(4);
+    s.meta_slots = Slots::new(4);
     let (found, summaries) = smol::block_on(futures_lite::future::zip(
         s.discover("/work", None, &quiet, &o()),
         s.summaries(&roots, &o()),
@@ -457,6 +458,31 @@ fn a_second_discovery_with_nothing_changed_reads_no_planned_file() {
     assert_eq!(reading, [50, 100, n, n]);
     assert_eq!(second.saved, first.saved);
     assert_eq!(store.writes().len(), writes, "a hit writes nothing");
+}
+
+#[test]
+fn a_rediscovery_reads_every_planned_file_again_and_keeps_what_it_read() {
+    let (fs, s, _) = reuse_rig();
+    let (first, first_progress) = discover_recorded(&s);
+    assert_eq!(kept(&s).len(), 1);
+    // Refresh: the kept model is not answered, every planned file is read again.
+    let from = fs.reads().len();
+    let seen = Mutex::new(Vec::new());
+    let record = |p: Progress| seen.lock().unwrap().push(p);
+    let refreshed = smol::block_on(s.rediscover("/repo", None, &record, &o())).unwrap();
+    let read = files_read_since(&fs, from);
+    assert_eq!(
+        u64::try_from(read.len()).unwrap(),
+        first.model.coverage.files_read
+    );
+    assert_eq!(refreshed.model, first.model);
+    assert_eq!(seen.into_inner().unwrap(), first_progress);
+    // Its model is kept: the next discovery reads nothing.
+    assert_eq!(kept(&s).len(), 1);
+    let from = fs.reads().len();
+    let (again, _) = discover_recorded(&s);
+    assert_eq!(files_read_since(&fs, from), Vec::<PathBuf>::new());
+    assert_eq!(again.model, first.model);
 }
 
 #[test]

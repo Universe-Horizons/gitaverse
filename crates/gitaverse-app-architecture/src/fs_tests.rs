@@ -185,6 +185,11 @@ impl FileSystemPort for Probe {
     }
 }
 
+/// `fs` as the port the scan's functions take.
+pub(crate) fn port<F: FileSystemPort + 'static>(fs: &Arc<F>) -> Arc<dyn FileSystemPort> {
+    Arc::clone(fs) as Arc<dyn FileSystemPort>
+}
+
 /// A call of [`Jittery`] that gives way before it answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Call {
@@ -450,6 +455,180 @@ impl FileSystemPort for Jittery {
             }
             self.inner.read_dir(path, opts).await
         })
+    }
+
+    fn mkdirp<'a>(&'a self, path: &'a Path, opts: &'a CallOptions) -> BoxFuture<'a, Result<()>> {
+        self.inner.mkdirp(path, opts)
+    }
+
+    fn remove<'a>(
+        &'a self,
+        path: &'a Path,
+        remove: &'a RemoveOptions,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.remove(path, remove, opts)
+    }
+
+    fn realpath<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<PathBuf>> {
+        self.inner.realpath(path, opts)
+    }
+
+    fn rename<'a>(
+        &'a self,
+        from: &'a Path,
+        to: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.rename(from, to, opts)
+    }
+
+    fn exists<'a>(&'a self, path: &'a Path, opts: &'a CallOptions) -> BoxFuture<'a, bool> {
+        self.inner.exists(path, opts)
+    }
+}
+
+/// What [`Gated`] records.
+#[derive(Default)]
+struct Gates {
+    /// The paths whose reads wait for [`Gated::open`]; `None`: every read waits.
+    closed: Option<Vec<PathBuf>>,
+    /// Every read made, in order.
+    reads: Vec<PathBuf>,
+    /// The reads in flight, and the most at once.
+    in_flight: usize,
+    most: usize,
+}
+
+/// An [`InMemoryFileSystem`] whose reads of chosen paths (or of every path) wait until the test
+/// opens the gate, as a download from a cloud drive waits: the read stays in flight, on its
+/// thread, until it ends, whoever stopped waiting for it. It records the reads made and counts
+/// those in flight.
+pub(crate) struct Gated {
+    pub(crate) inner: InMemoryFileSystem,
+    state: Mutex<Gates>,
+    gate: async_lock::Semaphore,
+}
+
+/// A read of [`Gated`] in flight, counted until it ends or is dropped.
+struct GatedFlight<'a>(&'a Gated);
+
+impl Drop for GatedFlight<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.lock();
+        state.in_flight = state.in_flight.saturating_sub(1);
+    }
+}
+
+impl Gated {
+    /// Reads of `paths` wait for the gate; the others answer at once.
+    pub(crate) fn closed_for(paths: &[&str]) -> Arc<Self> {
+        Arc::new(Self {
+            inner: InMemoryFileSystem::new(),
+            state: Mutex::new(Gates {
+                closed: Some(paths.iter().map(PathBuf::from).collect()),
+                ..Gates::default()
+            }),
+            gate: async_lock::Semaphore::new(0),
+        })
+    }
+
+    /// Every read waits for the gate.
+    pub(crate) fn all_closed() -> Arc<Self> {
+        Arc::new(Self {
+            inner: InMemoryFileSystem::new(),
+            state: Mutex::new(Gates::default()),
+            gate: async_lock::Semaphore::new(0),
+        })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Gates> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Lets every read waiting now, and every later one, through.
+    pub(crate) fn open(&self) {
+        self.gate.add_permits(1 << 40);
+    }
+
+    /// Every read made, in order.
+    pub(crate) fn reads(&self) -> Vec<PathBuf> {
+        self.lock().reads.clone()
+    }
+
+    /// The reads in flight now.
+    pub(crate) fn in_flight(&self) -> usize {
+        self.lock().in_flight
+    }
+
+    /// The most reads that were in flight at once.
+    pub(crate) fn most(&self) -> usize {
+        self.lock().most
+    }
+}
+
+impl FileSystemPort for Gated {
+    fn read_file<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<u8>>> {
+        let waits = {
+            let mut state = self.lock();
+            state.reads.push(path.to_path_buf());
+            state.in_flight += 1;
+            state.most = state.most.max(state.in_flight);
+            state
+                .closed
+                .as_ref()
+                .is_none_or(|closed| closed.iter().any(|p| p == path))
+        };
+        let flight = GatedFlight(self);
+        Box::pin(async move {
+            let _flight = flight;
+            if waits {
+                // The gate's permits are never given back: one opening per read.
+                self.gate.acquire().await.forget();
+            }
+            self.inner.read_file(path, opts).await
+        })
+    }
+
+    fn read_text<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<String>> {
+        self.inner.read_text(path, opts)
+    }
+
+    fn write_file_atomic<'a>(
+        &'a self,
+        path: &'a Path,
+        data: &'a [u8],
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.write_file_atomic(path, data, opts)
+    }
+
+    fn stat<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Option<FileStat>>> {
+        self.inner.stat(path, opts)
+    }
+
+    fn read_dir<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<DirEntry>>> {
+        self.inner.read_dir(path, opts)
     }
 
     fn mkdirp<'a>(&'a self, path: &'a Path, opts: &'a CallOptions) -> BoxFuture<'a, Result<()>> {

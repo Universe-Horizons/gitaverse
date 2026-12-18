@@ -5,7 +5,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use async_lock::Semaphore;
 use gitaverse_app_analysis::{AnalysisSettingsSource, BlockingPool, ModelGateway, RepoResolver};
 use gitaverse_app_settings::{SettingsReadOptions, SettingsService, setting};
 use gitaverse_arch_detect::{Budget, DETECTORS_VERSION, DiscoverOptions, plan};
@@ -19,7 +18,7 @@ use gitaverse_ports::{
 
 use crate::ages::AgeLimits;
 use crate::barrier::redact_matched;
-use crate::cache::{ModelCache, folder_key};
+use crate::cache::{FolderLookup, ModelCache, folder_key};
 use crate::excerpt::{MAX_EXCERPT_BYTES, excerpt_of};
 use crate::export::{
     README, check_documents, check_since, document_of, file_of, line_count, recommended,
@@ -32,6 +31,7 @@ use crate::model::{
 };
 use crate::paths::{Root, check_relative, check_root, ensure_inside, invalid, is_binary};
 use crate::records::{Discovered, Excerpt, ExportPlan, ExportRequest, Phase, Progress, SavedFile};
+use crate::slots::Slots;
 use crate::summary::QUICK_LIMITS;
 use crate::walk::{
     LIMIT_UNREADABLE_DIRS, LIMIT_UNREADABLE_FILES, Limits, META_SLOTS, PROGRESS_EVERY, READ_SLOTS,
@@ -117,10 +117,10 @@ pub struct ArchitectureService {
     pub(crate) quick_limits: Limits,
     /// The planned files read at once, by every scan and quick summary together
     /// ([`READ_SLOTS`]; tests lower them).
-    pub(crate) read_slots: Arc<Semaphore>,
+    pub(crate) read_slots: Slots,
     /// The stats of planned files and the listings of the walk in flight at once, by every
     /// scan and quick summary together ([`META_SLOTS`]; tests lower them).
-    pub(crate) meta_slots: Arc<Semaphore>,
+    pub(crate) meta_slots: Slots,
     /// The app's build ([`with_build`](Self::with_build)); empty when the service was not told.
     pub(crate) build: Arc<str>,
     /// Flows: prepared plans, runs in flight and the cache of results.
@@ -143,8 +143,8 @@ impl ArchitectureService {
             cache,
             age_limits: AgeLimits::default(),
             quick_limits: QUICK_LIMITS,
-            read_slots: Arc::new(Semaphore::new(READ_SLOTS)),
-            meta_slots: Arc::new(Semaphore::new(META_SLOTS)),
+            read_slots: Slots::new(READ_SLOTS),
+            meta_slots: Slots::new(META_SLOTS),
             build: Arc::from(""),
             flows,
         }
@@ -208,19 +208,55 @@ impl ArchitectureService {
             repo,
             Limits::default(),
             Budget::default(),
+            true,
             progress,
             opts,
         )
         .await
     }
 
-    /// [`discover`](Self::discover) with the walk's `limits` and the plan's `budget`.
+    /// [`discover`](Self::discover) that reads every planned file again: the model kept for the
+    /// folder is not answered, even when its fingerprint matches (Refresh). Nothing the
+    /// fingerprint leaves out can keep an old model then, such as a file rewritten in place with
+    /// the same size and its old modification time put back. The new model is kept as a
+    /// discovery's is.
+    ///
+    /// # Errors
+    ///
+    /// As [`discover`](Self::discover).
+    pub async fn rediscover(
+        &self,
+        root: &str,
+        repo: Option<&RepoId>,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        opts: &CallOptions,
+    ) -> Result<Discovered> {
+        self.discover_with(
+            root,
+            repo,
+            Limits::default(),
+            Budget::default(),
+            false,
+            progress,
+            opts,
+        )
+        .await
+    }
+
+    /// [`discover`](Self::discover) with the walk's `limits` and the plan's `budget`; `reuse`
+    /// false reads every planned file again ([`rediscover`](Self::rediscover)).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the folder, its repository, the walk's limits, the plan's budget, the reuse, \
+                  the progress and the options"
+    )]
     pub(crate) async fn discover_with(
         &self,
         root: &str,
         repo: Option<&RepoId>,
         limits: Limits,
         budget: Budget,
+        reuse: bool,
         progress: &(dyn Fn(Progress) + Send + Sync),
         opts: &CallOptions,
     ) -> Result<Discovered> {
@@ -249,7 +285,7 @@ impl ArchitectureService {
 
         let walk_start = clock.monotonic();
         let walked = walk(
-            fs,
+            &self.deps.fs,
             &root.path,
             &ignored,
             limits,
@@ -269,7 +305,8 @@ impl ArchitectureService {
         // Every stat comes after this instant, the reference of the racy rule.
         let stat_start = clock.monotonic();
         let stats_began = clock.now();
-        let seen = stat_planned(fs, &root.path, &planned, &self.meta_slots, opts).await?;
+        let seen =
+            stat_planned(&self.deps.fs, &root.path, &planned, &self.meta_slots, opts).await?;
         let layers = self.deps.settings.layers(&root.path.to_string_lossy());
         let key = folder_key(&root, limits, &budget, repo.is_some());
         let fingerprint = fingerprint(&Input {
@@ -289,23 +326,27 @@ impl ArchitectureService {
             seen: &seen,
         });
         let read_start = clock.monotonic();
-        let kept = match self.cache.folder(&key, &fingerprint, opts).await {
-            Ok(kept) => kept,
-            Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
-            Err(e) => {
-                tracing::debug!(code = %e.code(), "architecture: the folder's model cannot be read");
-                None
+        let lookup = if reuse {
+            match self.cache.folder(&key, &fingerprint, opts).await {
+                Ok(lookup) => lookup,
+                Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
+                Err(e) => {
+                    tracing::debug!(code = %e.code(), "architecture: the folder's model cannot be read");
+                    FolderLookup::default()
+                }
             }
+        } else {
+            FolderLookup::default()
         };
-        let reused = kept.is_some();
-        let (model, redacted, detect_start) = if let Some((files_kept, model)) = kept {
+        let reused = lookup.hit.is_some();
+        let (model, redacted, detect_start) = if let Some((files_kept, model)) = lookup.hit {
             // Nothing changed: the progress of the reading, and the model it made.
             report_kept(files_kept, progress);
             opts.cancel.check()?;
             (model, 0, clock.monotonic())
         } else {
             let reading = read(
-                fs,
+                &self.deps.fs,
                 &root.path,
                 &planned,
                 &seen,
@@ -346,7 +387,7 @@ impl ArchitectureService {
             if keep {
                 match self
                     .cache
-                    .put_folder(&key, &fingerprint, files_kept, &model, opts)
+                    .put_folder(&key, &fingerprint, files_kept, &model, lookup.version, opts)
                     .await
                 {
                     Ok(_) => {}

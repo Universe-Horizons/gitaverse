@@ -217,6 +217,14 @@ impl Rig {
             .unwrap()
     }
 
+    /// A discovery that reads every planned file again (Refresh).
+    async fn rediscover(&self, repo: Option<&RepoId>) -> Discovered {
+        self.service
+            .rediscover(&self.root_text, repo, &quiet, &o())
+            .await
+            .unwrap()
+    }
+
     fn status(&self) -> Vec<String> {
         let mut lines: Vec<String> = git(
             &self.env,
@@ -382,6 +390,67 @@ fn a_folder_read_again_with_nothing_changed_opens_no_planned_file_until_a_manife
         assert!(r.fs.take().contains(&compose), "read again");
         assert!(!same_architecture(&third.model, &first.model));
         assert!(third.model.containers.iter().any(|c| &*c.name == "search"));
+        engines.dispose().await;
+    });
+}
+
+/// Sets the modification time of the file at `path`.
+fn set_modified(path: &Path, time: SystemTime) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+}
+
+/// The image of the container named `db`.
+fn db_image(d: &Discovered) -> Option<String> {
+    d.model
+        .containers
+        .iter()
+        .find(|c| &*c.name == "db")
+        .and_then(|c| c.image.as_deref().map(str::to_owned))
+}
+
+#[test]
+fn a_rewrite_of_the_same_size_with_the_old_time_is_read_again_as_a_new_file_or_by_refresh() {
+    smol::block_on(async {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let (r, engines) = rig_at(FakeClock::starting_at(
+            now + Duration::from_secs(3_600),
+            Duration::ZERO,
+        ))
+        .await;
+        let compose = r.root.join("docker-compose.yml");
+        let first = r.discover(None).await;
+        assert_eq!(db_image(&first).as_deref(), Some("postgres:16"));
+        let old = std::fs::metadata(&compose).unwrap().modified().unwrap();
+        let v16 = std::fs::read_to_string(&compose).unwrap();
+        let v17 = v16.replace("image: postgres:16", "image: postgres:17");
+        assert_eq!(v16.len(), v17.len());
+
+        // Replaced by a new file of the same size with the old time, as an archive's extraction
+        // or a save that writes beside the file and renames over it leaves it: another inode.
+        let beside = r.root.join(".docker-compose.yml.new");
+        std::fs::write(&beside, &v17).unwrap();
+        set_modified(&beside, old);
+        std::fs::rename(&beside, &compose).unwrap();
+        let replaced = r.discover(None).await;
+        assert_eq!(db_image(&replaced).as_deref(), Some("postgres:17"));
+
+        // Rewritten in place, the same size and the old time put back: only the content
+        // changed, which the fingerprint stands for by the stat, so the kept model is answered.
+        std::fs::write(&compose, &v16).unwrap();
+        set_modified(&compose, old);
+        let reopened = r.discover(None).await;
+        assert_eq!(db_image(&reopened).as_deref(), Some("postgres:17"));
+        // Refresh reads every planned file again, and keeps what it read.
+        let refreshed = r.rediscover(None).await;
+        assert_eq!(db_image(&refreshed).as_deref(), Some("postgres:16"));
+        let after = r.discover(None).await;
+        assert_eq!(db_image(&after).as_deref(), Some("postgres:16"));
+        assert_eq!(after.model, refreshed.model);
         engines.dispose().await;
     });
 }

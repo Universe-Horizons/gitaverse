@@ -190,7 +190,15 @@ impl ArchitectureService {
     /// The summary of one folder; fails only when cancelled.
     async fn summary_of(&self, root: &str, opts: &CallOptions) -> Result<RootSummary> {
         let quick = self
-            .discover_with(root, None, self.quick_limits, Budget::quick(), &quiet, opts)
+            .discover_with(
+                root,
+                None,
+                self.quick_limits,
+                Budget::quick(),
+                true,
+                &quiet,
+                opts,
+            )
             .await;
         match quick {
             Ok(found) => Ok(match &found.saved_document {

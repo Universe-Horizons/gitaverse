@@ -1,11 +1,13 @@
 use std::sync::Mutex;
 
+use futures_lite::future::{block_on, poll_once, yield_now, zip};
 use gitaverse_arch_detect::Budget;
 use gitaverse_kernel::{CancellationToken, Message};
+use gitaverse_testing::InMemoryFileSystem;
 use proptest::prelude::*;
 
 use super::*;
-use crate::fs_tests::{Call, Jittery, Probe, io_error};
+use crate::fs_tests::{Call, Gated, Jittery, Probe, io_error, port};
 use crate::model::Wanted;
 
 fn o() -> CallOptions {
@@ -18,9 +20,9 @@ fn paths(w: &Walked) -> Vec<&str> {
     w.tree.iter().map(|t| t.path.as_ref()).collect()
 }
 
-fn walk_all(fs: &dyn FileSystemPort, ignored: &[&str], limits: Limits) -> Walked {
+fn walk_all(fs: &Arc<dyn FileSystemPort>, ignored: &[&str], limits: Limits) -> Walked {
     let ignored: BTreeSet<String> = ignored.iter().map(|s| (*s).to_owned()).collect();
-    let meta = Semaphore::new(META_SLOTS);
+    let meta = Slots::new(META_SLOTS);
     smol::block_on(walk(
         fs,
         Path::new("/repo"),
@@ -59,7 +61,7 @@ fn the_walk_never_enters_a_folder_skip_dir_names() {
         ("/repo/.idea/a.xml", "x"),
         ("/repo/src/node_modules/b/package.json", "{}"),
     ]);
-    let w = walk_all(fs.as_ref(), &[], Limits::default());
+    let w = walk_all(&port(&fs), &[], Limits::default());
     assert_eq!(
         paths(&w),
         [
@@ -100,7 +102,7 @@ fn a_folder_with_the_cache_tag_and_an_ignored_folder_are_never_entered() {
         ),
         ("/repo/vendor/lib/package.json", "{}"),
     ]);
-    let w = walk_all(fs.as_ref(), &["out", "vendor/lib"], Limits::default());
+    let w = walk_all(&port(&fs), &["out", "vendor/lib"], Limits::default());
     assert_eq!(paths(&w), ["keep/CACHEDIR.TAG/note.txt", "package.json"]);
     let entered = fs.reads();
     assert!(!entered.contains(&PathBuf::from("/repo/build/inner")));
@@ -120,7 +122,7 @@ fn symbolic_links_to_folders_and_to_files_are_neither_followed_nor_listed() {
     fs.inner
         .symlink("/repo/Dockerfile", "/elsewhere/Dockerfile");
     fs.inner.symlink("/repo/loop", "/repo");
-    let w = walk_all(fs.as_ref(), &[], Limits::default());
+    let w = walk_all(&port(&fs), &[], Limits::default());
     assert_eq!(paths(&w), ["package.json"]);
     assert_eq!(fs.reads(), [PathBuf::from("/repo")]);
 }
@@ -137,7 +139,7 @@ fn the_budgets_of_the_walk_are_cuts() {
         ("/repo/three/f.txt", "x"),
     ]);
     let w = walk_all(
-        fs.as_ref(),
+        &port(&fs),
         &[],
         Limits {
             max_dirs: 2,
@@ -166,7 +168,7 @@ fn an_unreadable_folder_is_skipped_and_counted_and_a_vanished_one_is_skipped() {
         ("/repo/open/package.json", "{}"),
     ]);
     fs.unreadable("/repo/locked");
-    let w = walk_all(fs.as_ref(), &[], Limits::default());
+    let w = walk_all(&port(&fs), &[], Limits::default());
     assert_eq!(paths(&w), ["open/package.json", "package.json"]);
     assert_eq!(w.cuts.len(), 1);
     assert_eq!(
@@ -181,11 +183,11 @@ fn an_unreadable_folder_is_skipped_and_counted_and_a_vanished_one_is_skipped() {
     fs.inner.seed_dir("/repo");
     fs.unreadable("/repo");
     let e = smol::block_on(walk(
-        fs.as_ref(),
+        &port(&fs),
         Path::new("/repo"),
         &BTreeSet::new(),
         Limits::default(),
-        &Semaphore::new(META_SLOTS),
+        &Slots::new(META_SLOTS),
         &quiet,
         &o(),
     ))
@@ -201,11 +203,11 @@ fn the_walk_checks_cancellation_per_folder() {
     let token = CancellationToken::new();
     fs.cancel_on("/repo", token.clone());
     let e = smol::block_on(walk(
-        fs.as_ref(),
+        &port(&fs),
         Path::new("/repo"),
         &BTreeSet::new(),
         Limits::default(),
-        &Semaphore::new(META_SLOTS),
+        &Slots::new(META_SLOTS),
         &quiet,
         &CallOptions::with_cancel(token),
     ))
@@ -224,11 +226,11 @@ fn the_walk_reports_the_files_it_listed() {
     let seen = Mutex::new(Vec::new());
     let record = |p: Progress| seen.lock().unwrap().push(p);
     let w = smol::block_on(walk(
-        fs.as_ref(),
+        &port(&fs),
         Path::new("/repo"),
         &BTreeSet::new(),
         Limits::default(),
-        &Semaphore::new(META_SLOTS),
+        &Slots::new(META_SLOTS),
         &record,
         &o(),
     ))
@@ -451,11 +453,11 @@ proptest! {
         let (fs, ignored) = seeded_tree(&spec, seed);
         let events = Mutex::new(Vec::new());
         let got = smol::block_on(walk(
-            fs.as_ref(),
+            &port(&fs),
             Path::new("/repo"),
             &ignored,
             limits,
-            &Semaphore::new(slots),
+            &Slots::new(slots),
             &|p: Progress| events.lock().unwrap().push(p),
             &o(),
         ))
@@ -480,13 +482,13 @@ fn wide_tree(fs: &Jittery) {
     }
 }
 
-fn walk_with(fs: &Jittery, limits: Limits, slots: usize) -> Walked {
+fn walk_with(fs: &Arc<Jittery>, limits: Limits, slots: usize) -> Walked {
     smol::block_on(walk(
-        fs,
+        &port(fs),
         Path::new("/repo"),
         &BTreeSet::new(),
         limits,
-        &Semaphore::new(slots),
+        &Slots::new(slots),
         &quiet,
         &o(),
     ))
@@ -578,15 +580,15 @@ fn wanted(path: &str, role: FileRole, max_bytes: u64) -> Wanted {
 /// Stats the files of `plan` below `/repo`, then reads them, `slots` stats and `slots` reads at
 /// once.
 fn stat_then_read_with(
-    fs: &dyn FileSystemPort,
+    fs: &Arc<dyn FileSystemPort>,
     plan: &ReadPlan,
     max_total: u64,
     slots: usize,
     progress: &(dyn Fn(Progress) + Send + Sync),
     opts: &CallOptions,
 ) -> Result<Read> {
-    let meta = Semaphore::new(slots);
-    let reads = Semaphore::new(slots);
+    let meta = Slots::new(slots);
+    let reads = Slots::new(slots);
     let root = Path::new("/repo");
     smol::block_on(async {
         let seen = stat_planned(fs, root, plan, &meta, opts).await?;
@@ -596,7 +598,7 @@ fn stat_then_read_with(
 
 /// [`stat_then_read_with`] with the service's slots.
 fn stat_then_read(
-    fs: &dyn FileSystemPort,
+    fs: &Arc<dyn FileSystemPort>,
     plan: &ReadPlan,
     max_total: u64,
     progress: &(dyn Fn(Progress) + Send + Sync),
@@ -612,7 +614,7 @@ fn plan_of(wanted: Vec<Wanted>) -> ReadPlan {
     }
 }
 
-fn read_plan(fs: &dyn FileSystemPort, wanted: Vec<Wanted>, max_total: u64) -> Read {
+fn read_plan(fs: &Arc<dyn FileSystemPort>, wanted: Vec<Wanted>, max_total: u64) -> Read {
     stat_then_read(fs, &plan_of(wanted), max_total, &quiet, &o()).unwrap()
 }
 
@@ -628,7 +630,7 @@ fn binary_oversized_unreadable_and_vanished_files_are_not_read() {
     fs.inner.seed_dir("/repo/folder.ts");
     fs.unreadable("/repo/locked.ts");
     let r = read_plan(
-        fs.as_ref(),
+        &port(&fs),
         vec![
             wanted("package.json", FileRole::Manifest, 1024),
             wanted("logo.ts", FileRole::Source, 1024),
@@ -668,7 +670,7 @@ fn env_files_are_reduced_to_names_before_they_are_stored() {
         "# local\nAPI_TOKEN=placeholder-value\nexport PORT=placeholder-value\n",
     )]);
     let r = read_plan(
-        fs.as_ref(),
+        &port(&fs),
         vec![wanted(".env", FileRole::EnvNames, 1024)],
         1024,
     );
@@ -691,7 +693,7 @@ fn the_bytes_in_all_stay_within_the_budget_and_reading_reports_every_50_files() 
         .collect();
     let seen = Mutex::new(Vec::new());
     let record = |p: Progress| seen.lock().unwrap().push(p.files);
-    let r = stat_then_read(fs.as_ref(), &plan_of(want), 1_105, &record, &o()).unwrap();
+    let r = stat_then_read(&port(&fs), &plan_of(want), 1_105, &record, &o()).unwrap();
     assert_eq!(r.files.len(), 110);
     assert_eq!(seen.into_inner().unwrap(), [50, 100, 110]);
     assert_eq!(
@@ -712,20 +714,20 @@ fn reading_checks_cancellation_per_file() {
     let token = CancellationToken::new();
     let plan = plan_of(vec![wanted("a.ts", FileRole::Source, 10)]);
     let seen = smol::block_on(stat_planned(
-        fs.as_ref(),
+        &port(&fs),
         Path::new("/repo"),
         &plan,
-        &Semaphore::new(1),
+        &Slots::new(1),
         &o(),
     ))
     .unwrap();
     token.cancel();
     let e = smol::block_on(read(
-        fs.as_ref(),
+        &port(&fs),
         Path::new("/repo"),
         &plan,
         &seen,
-        &Semaphore::new(1),
+        &Slots::new(1),
         10,
         &quiet,
         &CallOptions::with_cancel(token.clone()),
@@ -734,7 +736,7 @@ fn reading_checks_cancellation_per_file() {
     assert_eq!(e.code(), ErrorCode::Cancelled);
     assert_eq!(fs.reads(), Vec::<PathBuf>::new(), "nothing was read");
     let e = stat_then_read(
-        fs.as_ref(),
+        &port(&fs),
         &plan,
         10,
         &quiet,
@@ -929,7 +931,7 @@ proptest! {
         let (fs, plan) = seeded(&spec, seed);
         let events = Mutex::new(Vec::new());
         let got = stat_then_read_with(
-            fs.as_ref(),
+            &port(&fs),
             &plan,
             max_total,
             slots,
@@ -962,7 +964,7 @@ fn ten_byte_files(fs: &Jittery, n: usize) -> ReadPlan {
 fn reads_in_flight_never_exceed_the_slots() {
     let fs = Jittery::new(7);
     let plan = ten_byte_files(&fs, 100);
-    let r = stat_then_read_with(fs.as_ref(), &plan, u64::MAX, 4, &quiet, &o()).unwrap();
+    let r = stat_then_read_with(&port(&fs), &plan, u64::MAX, 4, &quiet, &o()).unwrap();
     assert_eq!(r.files.len(), 100);
     let most = fs.most(Call::Read);
     assert!((2..=4).contains(&most), "{most} reads at once");
@@ -972,7 +974,7 @@ fn reads_in_flight_never_exceed_the_slots() {
 fn stats_in_flight_never_exceed_the_meta_slots() {
     let fs = Jittery::new(11);
     let plan = ten_byte_files(&fs, 100);
-    let r = stat_then_read_with(fs.as_ref(), &plan, u64::MAX, 4, &quiet, &o()).unwrap();
+    let r = stat_then_read_with(&port(&fs), &plan, u64::MAX, 4, &quiet, &o()).unwrap();
     assert_eq!(r.files.len(), 100);
     let most = fs.most(Call::Stat);
     assert!((2..=4).contains(&most), "{most} stats at once");
@@ -986,7 +988,7 @@ fn stats_in_flight_never_exceed_the_meta_slots() {
 fn no_read_starts_for_a_file_the_bytes_in_all_leave_out() {
     let fs = Jittery::new(13);
     let plan = ten_byte_files(&fs, 120);
-    let r = stat_then_read(fs.as_ref(), &plan, 1_105, &quiet, &o()).unwrap();
+    let r = stat_then_read(&port(&fs), &plan, 1_105, &quiet, &o()).unwrap();
     assert_eq!(r.files.len(), 110);
     let read: Vec<PathBuf> = fs.paths(Call::Read);
     let kept: Vec<PathBuf> = r
@@ -1004,7 +1006,7 @@ fn a_stop_while_reads_are_in_flight_returns_cancelled_and_starts_no_more() {
     let token = CancellationToken::new();
     fs.cancel_on_read(3, token.clone());
     let e = stat_then_read(
-        fs.as_ref(),
+        &port(&fs),
         &plan,
         u64::MAX,
         &quiet,
@@ -1040,7 +1042,7 @@ fn a_transient_error_is_stat_ed_or_read_once_more() {
     fs.fail(Call::Stat, "/repo/d.ts", io_error(true));
     fs.fail(Call::Stat, "/repo/d.ts", io_error(true));
     let r = read_plan(
-        fs.as_ref(),
+        &port(&fs),
         ["a.ts", "b.ts", "c.ts", "d.ts"]
             .iter()
             .map(|p| wanted(p, FileRole::Source, 1024))
@@ -1086,7 +1088,7 @@ fn a_file_that_grew_after_its_stat_is_kept_cut_at_its_limit() {
     fs.inner.seed([("/repo/grew.ts", content.as_str())]);
     fs.stat_size("/repo/grew.ts", 10);
     let r = read_plan(
-        fs.as_ref(),
+        &port(&fs),
         vec![wanted("grew.ts", FileRole::Source, 32)],
         u64::MAX,
     );
@@ -1096,4 +1098,282 @@ fn a_file_that_grew_after_its_stat_is_kept_cut_at_its_limit() {
         "the first 32 bytes are kept, as before"
     );
     assert_eq!(r.cuts, Vec::<Cut>::new());
+}
+
+#[test]
+fn a_folder_whose_name_only_starts_like_xcodes_build_folder_is_walked() {
+    let fs = Probe::new();
+    fs.inner.seed([
+        (
+            "/repo/DerivedData-gestures/SourcePackages/package.json",
+            "{}",
+        ),
+        ("/repo/DerivedDataService/package.json", "{}"),
+        ("/repo/ingest/package.json", "{}"),
+    ]);
+    let w = walk_all(&port(&fs), &[], Limits::default());
+    assert_eq!(
+        paths(&w),
+        ["DerivedDataService/package.json", "ingest/package.json"]
+    );
+}
+
+// ------------------------------------------------------------------ slow reads, two scans, Stop
+
+/// `n` text files of 10 bytes below `root` in `fs` and the plan that reads them all, in order.
+fn ten_byte_files_below(fs: &InMemoryFileSystem, root: &str, n: usize) -> ReadPlan {
+    let files: Vec<(String, &str)> = (0..n)
+        .map(|i| (format!("{root}/f{i:03}.ts"), "0123456789"))
+        .collect();
+    fs.seed(files);
+    plan_of(
+        (0..n)
+            .map(|i| wanted(&format!("f{i:03}.ts"), FileRole::Source, 1024))
+            .collect(),
+    )
+}
+
+/// What the stats of `plan` below `root` find.
+fn stats_below(fs: &Arc<dyn FileSystemPort>, root: &str, plan: &ReadPlan) -> Vec<Seen> {
+    block_on(stat_planned(
+        fs,
+        Path::new(root),
+        plan,
+        &Slots::new(4),
+        &o(),
+    ))
+    .unwrap()
+}
+
+/// Gives way until `done` holds, at most `most` times; answers whether it held.
+async fn until(mut done: impl FnMut() -> bool, most: usize) -> bool {
+    for _ in 0..most {
+        if done() {
+            return true;
+        }
+        yield_now().await;
+    }
+    done()
+}
+
+#[test]
+fn a_slow_read_at_the_front_does_not_stop_the_reads_behind_it() {
+    // The first planned file is a slow download; the 499 behind it answer at once.
+    let fs = Gated::closed_for(&["/repo/f000.ts"]);
+    let plan = ten_byte_files_below(&fs.inner, "/repo", 500);
+    let port = port(&fs);
+    let seen = stats_below(&port, "/repo", &plan);
+    let slots = Slots::new(4);
+    let (got, all_behind) = block_on(zip(
+        read(
+            &port,
+            Path::new("/repo"),
+            &plan,
+            &seen,
+            &slots,
+            u64::MAX,
+            &quiet,
+            &o(),
+        ),
+        async {
+            // While the first read waits, the other three slots read every file behind it.
+            let all_behind = until(|| fs.reads().len() == 500, 100_000).await;
+            fs.open();
+            all_behind
+        },
+    ));
+    assert!(
+        all_behind,
+        "{} files were read while the first one waited",
+        fs.reads().len()
+    );
+    let got = got.unwrap();
+    assert_eq!(got.files.len(), 500);
+    assert_eq!(
+        got.files.first().map(|f| f.path.as_ref()),
+        Some("f000.ts"),
+        "decided in plan order"
+    );
+    assert!(fs.most() <= 4, "{} reads at once", fs.most());
+}
+
+#[test]
+fn two_scans_share_the_slots_and_a_small_one_is_not_kept_waiting_by_a_large_one() {
+    let fs = Jittery::new(31);
+    let large = ten_byte_files_below(&fs.inner, "/large", 400);
+    let small = ten_byte_files_below(&fs.inner, "/small", 8);
+    let port = port(&fs);
+    let large_seen = stats_below(&port, "/large", &large);
+    let small_seen = stats_below(&port, "/small", &small);
+    let calls_before = fs.calls().len();
+    let slots = Slots::new(4);
+    let (a, b) = block_on(zip(
+        read(
+            &port,
+            Path::new("/large"),
+            &large,
+            &large_seen,
+            &slots,
+            u64::MAX,
+            &quiet,
+            &o(),
+        ),
+        read(
+            &port,
+            Path::new("/small"),
+            &small,
+            &small_seen,
+            &slots,
+            u64::MAX,
+            &quiet,
+            &o(),
+        ),
+    ));
+    assert_eq!((a.unwrap().files.len(), b.unwrap().files.len()), (400, 8));
+    let reads: Vec<PathBuf> = fs
+        .calls()
+        .into_iter()
+        .skip(calls_before)
+        .filter(|(c, _)| *c == Call::Read)
+        .map(|(_, p)| p)
+        .collect();
+    let last_small = reads.iter().rposition(|p| p.starts_with("/small")).unwrap();
+    let large_before = reads
+        .get(..last_small)
+        .unwrap_or_default()
+        .iter()
+        .filter(|p| p.starts_with("/large"))
+        .count();
+    // Freed permits go to the two scans in turn: the small scan's eight reads are made among
+    // the large scan's first ones, not after its reading drained.
+    assert!(
+        large_before <= 24,
+        "{large_before} reads of the large scan came before the small scan's last"
+    );
+    assert!(fs.most(Call::Read) <= 4);
+}
+
+#[test]
+fn reads_cut_short_by_stop_keep_their_slots_until_they_end() {
+    // Every read is a download that ends only when the gate opens.
+    let fs = Gated::all_closed();
+    let plan = ten_byte_files_below(&fs.inner, "/repo", 100);
+    let port = port(&fs);
+    let seen = stats_below(&port, "/repo", &plan);
+    let slots = Slots::new(4);
+    let root = Path::new("/repo");
+    // Four rounds of reading, then Stop while the reads wait, as quick Refresh clicks on a
+    // folder in a cloud drive do.
+    for round in 0..4 {
+        let token = CancellationToken::new();
+        let opts = CallOptions::with_cancel(token.clone());
+        let mut reading = Box::pin(read(
+            &port,
+            root,
+            &plan,
+            &seen,
+            &slots,
+            u64::MAX,
+            &quiet,
+            &opts,
+        ));
+        for _ in 0..10 {
+            assert!(block_on(poll_once(&mut reading)).is_none());
+        }
+        token.cancel();
+        let e = block_on(reading).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Cancelled, "round {round}");
+        assert_eq!(
+            fs.in_flight(),
+            4,
+            "round {round}: the first four still download"
+        );
+    }
+    // Stop answered at once, but the four downloads keep their slots: no later round started
+    // a read.
+    assert_eq!(fs.reads().len(), 4);
+    assert_eq!(slots.kept(), 4);
+    assert_eq!(slots.free(), 0);
+    // The downloads end; a new scan reads every file, never more than four at once.
+    fs.open();
+    let got = block_on(read(
+        &port,
+        root,
+        &plan,
+        &seen,
+        &slots,
+        u64::MAX,
+        &quiet,
+        &o(),
+    ))
+    .unwrap();
+    assert_eq!(got.files.len(), 100);
+    assert_eq!(fs.most(), 4);
+    assert_eq!(slots.kept(), 0);
+    assert_eq!(slots.free(), 4);
+}
+
+/// A waker that counts its wakes.
+#[derive(Default)]
+struct Wakes(std::sync::atomic::AtomicUsize);
+
+impl std::task::Wake for Wakes {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn stop_wakes_a_scan_that_waits_for_a_slot_kept_calls_hold() {
+    let fs = Gated::all_closed();
+    let plan = ten_byte_files_below(&fs.inner, "/repo", 20);
+    let port = port(&fs);
+    let seen = stats_below(&port, "/repo", &plan);
+    let slots = Slots::new(2);
+    let root = Path::new("/repo");
+    // A first scan's two reads are cut short by Stop and keep both slots.
+    let token = CancellationToken::new();
+    let opts = CallOptions::with_cancel(token.clone());
+    let mut first = Box::pin(read(
+        &port,
+        root,
+        &plan,
+        &seen,
+        &slots,
+        u64::MAX,
+        &quiet,
+        &opts,
+    ));
+    assert!(block_on(poll_once(&mut first)).is_none());
+    token.cancel();
+    assert!(block_on(first).is_err());
+    assert_eq!(slots.kept(), 2);
+    // A second scan waits for a slot, which no call of its own will free: Stop must wake it.
+    let token = CancellationToken::new();
+    let opts = CallOptions::with_cancel(token.clone());
+    let mut second = Box::pin(read(
+        &port,
+        root,
+        &plan,
+        &seen,
+        &slots,
+        u64::MAX,
+        &quiet,
+        &opts,
+    ));
+    let wakes = Arc::new(Wakes::default());
+    let waker = std::task::Waker::from(Arc::clone(&wakes));
+    let mut cx = Context::from_waker(&waker);
+    assert!(second.as_mut().poll(&mut cx).is_pending());
+    let before = wakes.0.load(std::sync::atomic::Ordering::SeqCst);
+    token.cancel();
+    assert!(
+        wakes.0.load(std::sync::atomic::Ordering::SeqCst) > before,
+        "Stop woke the scan"
+    );
+    match second.as_mut().poll(&mut cx) {
+        Poll::Ready(Err(e)) => assert_eq!(e.code(), ErrorCode::Cancelled),
+        other => panic!("{:?}", other.map(|r| r.map(|read| read.files.len()))),
+    }
+    assert_eq!(fs.reads().len(), 2, "the second scan made no read");
 }

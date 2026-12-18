@@ -3,8 +3,9 @@
 //!
 //! Nothing is spawned, so a scan that reads ahead stays a single `Send` future, and Stop stays
 //! the caller's cancellation token: the pushed futures make progress only while the scan awaits
-//! [`Ahead::next`] or [`Ahead::beside`], and dropping the helper drops the work still running,
-//! with any permit that work holds.
+//! [`Ahead::next`], [`Ahead::next_filling`] or [`Ahead::beside`], and dropping the helper drops
+//! the work still running (a call of the file system that must end first is kept by the
+//! [`Slots`](crate::slots::Slots) it holds a permit of).
 
 use std::collections::VecDeque;
 use std::future::Future;
@@ -39,6 +40,7 @@ impl<'a, T> Ahead<'a, T> {
     }
 
     /// True when every pushed future has been taken.
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.slots.is_empty()
     }
@@ -68,6 +70,30 @@ impl<'a, T> Ahead<'a, T> {
             self.poll_running(cx);
             match self.slots.pop_front() {
                 None => Poll::Ready(None),
+                Some(Slot::Done(value)) => Poll::Ready(Some(value)),
+                Some(running) => {
+                    self.slots.push_front(running);
+                    Poll::Pending
+                }
+            }
+        })
+        .await
+    }
+
+    /// [`next`](Self::next), while `fill` pushes more work as it can: it is called with the
+    /// helper before the pushed futures are polled, each time the task wakes, and answers
+    /// `Pending` while it waits for something (a permit) that wakes the task when it comes, and
+    /// `Ready` when it has nothing more to push for now. With nothing pushed and nothing to wait
+    /// for, the answer is `None`.
+    pub(crate) async fn next_filling(
+        &mut self,
+        mut fill: impl FnMut(&mut Self, &mut Context<'_>) -> Poll<()>,
+    ) -> Option<T> {
+        poll_fn(|cx| {
+            let filling = fill(self, cx);
+            self.poll_running(cx);
+            match self.slots.pop_front() {
+                None => filling.map(|()| None),
                 Some(Slot::Done(value)) => Poll::Ready(Some(value)),
                 Some(running) => {
                     self.slots.push_front(running);

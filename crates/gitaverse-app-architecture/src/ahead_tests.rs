@@ -1,9 +1,11 @@
 //! The read-ahead helper: outputs come back in push order whatever order the work finishes in,
 //! every pushed future runs from the first poll, an empty helper answers `None`, the work keeps
-//! running beside another call, and dropping the helper drops the work still running.
+//! running beside another call, work is pushed while the first is awaited, and dropping the
+//! helper drops the work still running.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 
 use futures_lite::future::{pending, poll_once, yield_now};
 
@@ -131,4 +133,55 @@ fn dropping_the_helper_drops_the_work_still_running() {
     assert!(!dropped.load(Ordering::SeqCst));
     drop(ahead);
     assert!(dropped.load(Ordering::SeqCst));
+}
+
+#[test]
+fn work_is_pushed_while_the_first_is_awaited_and_a_fill_that_waits_keeps_it_waiting() {
+    // The first future is slow; the fill pushes one more each time it is polled, up to 10, and
+    // then waits until 30 are done before it says it has nothing more.
+    let done = Arc::new(AtomicUsize::new(0));
+    let mut ahead: Ahead<'_, usize> = Ahead::new();
+    let mut pushed = 0_usize;
+    let slow = {
+        let done = Arc::clone(&done);
+        async move {
+            let k = after_yields(40, 0).await;
+            done.fetch_add(1, Ordering::SeqCst);
+            k
+        }
+    };
+    ahead.push(Box::pin(slow));
+    pushed += 1;
+    let first = smol::block_on(ahead.next_filling(|ahead, cx| {
+        while pushed < 30 {
+            if pushed.is_multiple_of(10) && done.load(Ordering::SeqCst) + 1 < pushed {
+                // Waits for the work pushed so far, as a fill waits for a permit.
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            let done = Arc::clone(&done);
+            let k = pushed;
+            ahead.push(Box::pin(async move {
+                let k = after_yields(1, k).await;
+                done.fetch_add(1, Ordering::SeqCst);
+                k
+            }));
+            pushed += 1;
+        }
+        Poll::Ready(())
+    }));
+    assert_eq!(first, Some(0));
+    assert_eq!(pushed, 30, "the fill went on while the first was awaited");
+    assert_eq!(ahead.len(), 29);
+    // Nothing pushed and nothing to wait for: `None`.
+    let mut empty: Ahead<'_, usize> = Ahead::new();
+    assert_eq!(
+        smol::block_on(empty.next_filling(|_, _| Poll::Ready(()))),
+        None
+    );
+    // Nothing pushed but a fill that waits: still waiting.
+    assert_eq!(
+        smol::block_on(poll_once(empty.next_filling(|_, _| Poll::Pending))),
+        None
+    );
 }

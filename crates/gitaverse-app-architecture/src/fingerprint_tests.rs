@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use async_lock::Semaphore;
 use gitaverse_arch_detect::{Budget, ReadPlan};
 use gitaverse_change_map::LayerMap;
 use gitaverse_kernel::CallOptions;
@@ -14,6 +13,7 @@ use gitaverse_testing::InMemoryFileSystem;
 
 use super::*;
 use crate::model::FileRole;
+use crate::slots::Slots;
 use crate::walk::stat_planned;
 
 /// Everything an [`Input`] refers to.
@@ -50,7 +50,7 @@ fn file(size: u64, mtime_ms: i64) -> Seen {
         size,
         mtime_ms,
         mode: 0o644,
-        ino: 0,
+        ino: u64::try_from(mtime_ms).unwrap_or(0) % 100_000 + size,
     })
 }
 
@@ -167,6 +167,10 @@ fn each_input_changed_alone_gives_another_fingerprint() {
         (
             "a mode",
             parts_changed(|p| stat_of(&mut p.seen[0]).mode = 0),
+        ),
+        (
+            "an inode",
+            parts_changed(|p| stat_of(&mut p.seen[0]).ino += 1),
         ),
         (
             "a kind",
@@ -302,7 +306,7 @@ fn each_input_changed_alone_gives_another_fingerprint() {
 fn a_files_content_is_no_input() {
     // Two folders whose files have the same names, sizes, times and permissions, and other bytes.
     let stats = |content: [&str; 2]| {
-        let fs = InMemoryFileSystem::new();
+        let fs = Arc::new(InMemoryFileSystem::new());
         fs.seed([
             ("/repo/package.json", content[0]),
             ("/repo/src/server.js", content[1]),
@@ -315,10 +319,10 @@ fn a_files_content_is_no_input() {
             ..ReadPlan::default()
         };
         let seen = smol::block_on(stat_planned(
-            &fs,
+            &(fs as Arc<dyn gitaverse_ports::FileSystemPort>),
             Path::new("/repo"),
             &plan,
-            &Semaphore::new(4),
+            &Slots::new(4),
             &CallOptions::default(),
         ))
         .unwrap();

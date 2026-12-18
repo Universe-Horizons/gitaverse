@@ -8,8 +8,20 @@
 //! build), the folder, the walk's limits and the plan's budget, the layers, whether a
 //! repository gave ignore rules and which folders they ignore, every path of the tree, the cuts
 //! made before reading, and for each planned file its path, role and limit with what its stat
-//! found (kind, size, modification time and permissions). It is the SHA-256 of a length-prefixed
-//! encoding of them, so no two inputs share an encoding.
+//! found (kind, size, modification time, permissions and inode). It is the SHA-256 of a
+//! length-prefixed encoding of them, so no two inputs share an encoding.
+//!
+//! The inode tells a file replaced by another from the file itself: tools that extract an
+//! archive, copy with `rsync`, check out a commit or save by writing beside a file and renaming
+//! over it make a new file, so a rewrite of the same size that keeps the old modification time
+//! (an archive's or a package's fixed date, `touch -r`) still changes the fingerprint. A cloud
+//! drive that evicts a file's content or downloads it again does so in place and keeps the inode.
+//! Two stat fields are left out on purpose: the change time, which moves with every extended
+//! attribute a cloud drive or the Finder sets and with every eviction, so a folder in a cloud
+//! drive would be read again after each; and the device, which a network volume renumbers at
+//! every mount (git leaves both out of its own check for the same reasons). What none of this
+//! sees, a file rewritten in place with the same size and its old modification time put back,
+//! a Refresh reads again ([`ArchitectureService::rediscover`](crate::ArchitectureService::rediscover)).
 
 use std::collections::BTreeSet;
 
@@ -169,6 +181,7 @@ pub(crate) fn fingerprint(input: &Input<'_>) -> String {
                 e.u64(stat.size);
                 e.i64(stat.mtime_ms);
                 e.u64(u64::from(stat.mode));
+                e.u64(stat.ino);
             }
         }
     }
