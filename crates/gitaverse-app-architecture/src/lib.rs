@@ -5,7 +5,11 @@
 //!
 //! [`ArchitectureService`] reads a folder's tree through the ports, runs discovery on the
 //! blocking pool, reads and writes the saved model [`SAVED_PATH`] (only when asked), plans and
-//! writes the Mermaid export (only when asked) and reads the cited lines of an evidence. From a
+//! writes the Mermaid export (only when asked) and reads the cited lines of an evidence. It
+//! lists, stats and reads several folders and files at once, within limits every scan shares,
+//! and decides on each in order, so the model is the one of reading them one by one; a folder
+//! whose files did not change since its last model was kept (the fingerprint of the tree, the
+//! rules and the files' stats) is not read again. From a
 //! repository's history it reads the model at a commit (through a bounded cache of models in the
 //! app's documents), the revisions the Since control offers, the age of each young part, the
 //! commit that removed each part of a baseline, and excerpts at a commit; for the folder home it summarises several folders. Nothing leaves the
