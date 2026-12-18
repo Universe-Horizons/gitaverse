@@ -82,26 +82,44 @@ fn keeps_at_most_sixty_models_evicting_the_least_recently_used() {
 }
 
 #[test]
-fn keeps_at_most_twenty_four_mebibytes_and_refuses_a_model_over_two() {
+fn keeps_at_most_sixty_four_mebibytes_and_refuses_a_model_over_eight() {
     let (c, store) = cache();
-    let big = 1_900_000;
-    for i in 0..14 {
+    let big = 7_900_000;
+    for i in 0..9 {
         assert!(block_on(c.put("repo", &entry(&oid(i), big), &o())).unwrap());
     }
     let n = block_on(c.count(&o())).unwrap();
-    assert_eq!(
-        n, 13,
-        "thirteen models of 1.9 MB fit in 24 MiB, fourteen do not"
-    );
+    assert_eq!(n, 8, "eight models of 7.9 MB fit in 64 MiB, nine do not");
     assert!(block_on(c.get("repo", &oid(0), &o())).unwrap().is_none());
-    assert!(block_on(c.get("repo", &oid(13), &o())).unwrap().is_some());
+    assert!(block_on(c.get("repo", &oid(8), &o())).unwrap().is_some());
     assert!(u64::try_from(n * big).unwrap() <= MAX_TOTAL_BYTES);
-    assert!(!block_on(c.put("repo", &entry(&oid(100), 2_200_000), &o())).unwrap());
+    // A model of 3.8 MiB, as a large repository's, is kept.
+    assert!(block_on(c.put("repo", &entry(&oid(50), 4_000_000), &o())).unwrap());
+    assert!(!block_on(c.put("repo", &entry(&oid(100), 8_400_000), &o())).unwrap());
     assert!(
         !store
             .names()
             .contains(&model_document("repo", &oid(100), DETECTORS_VERSION))
     );
+}
+
+#[test]
+fn a_hit_on_the_most_recently_used_model_writes_nothing() {
+    let (c, store) = cache();
+    block_on(c.put("repo", &entry(&oid(1), 10), &o())).unwrap();
+    block_on(c.put("repo", &entry(&oid(2), 10), &o())).unwrap();
+    let before = store.writes().len();
+    assert!(block_on(c.get("repo", &oid(2), &o())).unwrap().is_some());
+    assert_eq!(store.writes().len(), before, "already the newest");
+    assert!(block_on(c.get("repo", &oid(1), &o())).unwrap().is_some());
+    assert_eq!(
+        writes(&store)[before..],
+        ["architecture/index".to_owned()],
+        "one write moves it"
+    );
+    let before = store.writes().len();
+    assert!(block_on(c.get("repo", &oid(1), &o())).unwrap().is_some());
+    assert_eq!(store.writes().len(), before);
 }
 
 #[test]

@@ -43,9 +43,10 @@ use crate::walk::Limits;
 /// The most models kept.
 pub(crate) const MAX_MODELS: usize = 60;
 /// The most bytes of models kept, in all.
-pub(crate) const MAX_TOTAL_BYTES: u64 = 24 * 1024 * 1024;
-/// The largest model kept.
-pub(crate) const MAX_MODEL_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
+/// The largest model kept, as JSON. A large repository's model is several MiB (3.8 MiB
+/// measured); one that is not kept is discovered again after every scan.
+pub(crate) const MAX_MODEL_BYTES: u64 = 8 * 1024 * 1024;
 /// The most ages answers kept.
 pub(crate) const MAX_AGES: usize = 32;
 /// The most folder entries kept.
@@ -239,7 +240,8 @@ impl ModelCache {
     }
 
     /// The model of `oid` in the repository `repo_key`, made by this detectors version,
-    /// refreshed in the LRU order.
+    /// refreshed in the LRU order (the index is written only when the entry was not already the
+    /// most recently used).
     ///
     /// # Errors
     ///
@@ -265,7 +267,9 @@ impl ModelCache {
             return Ok(None);
         }
         let (mut index, version) = self.read::<IndexDoc>(INDEX, opts).await?;
-        if let Some(pos) = index.models.iter().position(|e| e.key == key) {
+        if let Some(pos) = index.models.iter().position(|e| e.key == key)
+            && pos + 1 < index.models.len()
+        {
             let e = index.models.remove(pos);
             index.models.push(e);
             self.write_index(&index, version, opts).await?;
