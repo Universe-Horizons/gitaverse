@@ -429,6 +429,7 @@ impl InMemoryFileSystem {
                 size: 0,
                 mtime_ms: 0,
                 mode: 0o755,
+                ino: 0,
             }));
         }
         Ok(r.entry.map(|e| match e.content {
@@ -437,12 +438,14 @@ impl InMemoryFileSystem {
                 size: u64::try_from(data.len()).unwrap_or(u64::MAX),
                 mtime_ms: e.mtime_ms,
                 mode,
+                ino: 0,
             },
             Content::Directory | Content::Symlink { .. } => FileStat {
                 kind: FileKind::Directory,
                 size: 0,
                 mtime_ms: e.mtime_ms,
                 mode: 0o755,
+                ino: 0,
             },
         }))
     }

@@ -183,6 +183,7 @@ impl InMemoryFileSystem {
                 size: u64::try_from(content.len()).unwrap_or(u64::MAX),
                 mtime_ms: 0,
                 mode: 0o644,
+                ino: 0,
             });
         }
         state.dirs.contains(&key).then_some(FileStat {
@@ -190,6 +191,7 @@ impl InMemoryFileSystem {
             size: 0,
             mtime_ms: 0,
             mode: 0o755,
+            ino: 0,
         })
     }
 

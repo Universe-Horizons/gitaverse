@@ -59,6 +59,19 @@ fn mode_of(_meta: &std::fs::Metadata) -> u32 {
     0
 }
 
+#[cfg(unix)]
+fn ino_of(meta: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+    meta.ino()
+}
+
+/// Windows gives no inode number through the standard library, so `ino` is 0 there (as in the
+/// OS adapter).
+#[cfg(not(unix))]
+fn ino_of(_meta: &std::fs::Metadata) -> u64 {
+    0
+}
+
 fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
@@ -123,6 +136,7 @@ impl FileSystemPort for RealFileSystem {
                 size: meta.len(),
                 mtime_ms: mtime_ms(&meta),
                 mode: mode_of(&meta),
+                ino: ino_of(&meta),
             })),
             Err(e)
                 if matches!(

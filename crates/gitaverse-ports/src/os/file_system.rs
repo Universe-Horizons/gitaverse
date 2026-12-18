@@ -36,6 +36,12 @@ pub struct FileStat {
     pub mtime_ms: i64,
     /// POSIX permission bits (`0o755`); 0 where the platform has none.
     pub mode: u32,
+    /// The inode number, which names the file on its volume while it exists: a file replaced by
+    /// another (written beside it and renamed over it, or removed and created again) gets a new
+    /// one, a file written in place keeps it. 0 where the platform does not say (Windows) and on
+    /// file systems that have none (in-memory fakes). Rust addition.
+    #[serde(default)]
+    pub ino: u64,
 }
 
 /// One entry of a directory listing; `kind` does not follow symbolic links.

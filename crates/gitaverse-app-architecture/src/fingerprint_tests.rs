@@ -50,6 +50,7 @@ fn file(size: u64, mtime_ms: i64) -> Seen {
         size,
         mtime_ms,
         mode: 0o644,
+        ino: 0,
     })
 }
 

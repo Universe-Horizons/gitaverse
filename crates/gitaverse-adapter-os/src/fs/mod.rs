@@ -452,6 +452,7 @@ impl FileSystemPort for OsFileSystem {
                 Ok(mut stat) => {
                     if platform == Platform::Win32 {
                         stat.mode = 0;
+                        stat.ino = 0;
                     }
                     Ok(Some(stat))
                 }
