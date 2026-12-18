@@ -13,6 +13,8 @@ fn every_skipped_folder_of_the_design_is_skipped() {
         "venv",
         "Pods",
         "DerivedData",
+        "DerivedData-gestures",
+        "DerivedData.noindex",
         "bower_components",
         ".venv",
         ".cache",
@@ -42,6 +44,9 @@ fn ci_folders_and_near_misses_are_entered() {
         "Pods2",
         "venvs",
         "tests",
+        "MyDerivedData",
+        "derivedData",
+        "Derived",
     ] {
         assert!(!skip_dir(name), "{name} is entered");
     }

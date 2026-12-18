@@ -41,6 +41,10 @@ fn the_walk_never_enters_a_folder_skip_dir_names() {
         ("/repo/.venv/a.py", "x"),
         ("/repo/Pods/a", "x"),
         ("/repo/DerivedData/a", "x"),
+        (
+            "/repo/DerivedData-gestures/SourcePackages/checkouts/nio/docker/Dockerfile",
+            "FROM swift",
+        ),
         ("/repo/bower_components/a", "x"),
         ("/repo/.idea/a.xml", "x"),
         ("/repo/src/node_modules/b/package.json", "{}"),

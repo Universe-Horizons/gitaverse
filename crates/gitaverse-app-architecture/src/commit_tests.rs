@@ -254,6 +254,7 @@ fn a_commit_is_read_by_the_walk_rules_of_the_working_folder() {
             .file("node_modules/left-pad/package.json", manifest("left-pad"))
             .file(".yarn/sdks/typescript/package.json", manifest("typescript"))
             .file("services/web/target/gen/package.json", manifest("generated"))
+            .file("DerivedData-x/SourcePackages/package.json", manifest("derived"))
             // A folder below the root that holds a cache tag.
             .file("tools/cache/CACHEDIR.TAG", "Signature: placeholder-value\n")
             .file("tools/cache/pkg/package.json", manifest("cached"))
@@ -267,7 +268,7 @@ fn a_commit_is_read_by_the_walk_rules_of_the_working_folder() {
     // The compose file, web's manifest, the workflow and the root's tag.
     assert_eq!(found.model.coverage.files_listed, 4);
     let json = serde_json::to_string(&found.model).unwrap();
-    for name in ["left-pad", "typescript", "generated", "cached"] {
+    for name in ["left-pad", "typescript", "generated", "cached", "derived"] {
         assert!(
             !json.contains(name),
             "{name} was read from a folder the walk skips"

@@ -3,7 +3,7 @@
 //! repository has one list (design.md §6.1).
 
 /// Folders a walk never enters, by their exact name.
-const SKIPPED: [&str; 9] = [
+const SKIPPED: [&str; 8] = [
     ".git",
     "node_modules",
     "target",
@@ -11,9 +11,13 @@ const SKIPPED: [&str; 9] = [
     "site-packages",
     "venv",
     "Pods",
-    "DerivedData",
     "bower_components",
 ];
+
+/// Folders a walk never enters, by the start of their name: relocated copies of Cargo's build
+/// folder (`target.nosync`) and Xcode's build folders (`DerivedData`, and copies such as
+/// `DerivedData-gestures`, which hold the checkouts of every Swift package a project uses).
+const SKIPPED_PREFIXES: [&str; 2] = ["target.", "DerivedData"];
 
 /// Hidden folders a walk does enter: they hold CI and container definitions.
 const HIDDEN_KEPT: [&str; 6] = [
@@ -40,7 +44,7 @@ const TEST_DATA: [&str; 10] = [
 ];
 
 pub(crate) fn skip_dir(name: &str) -> bool {
-    if SKIPPED.contains(&name) || name.starts_with("target.") {
+    if SKIPPED.contains(&name) || SKIPPED_PREFIXES.iter().any(|p| name.starts_with(p)) {
         return true;
     }
     name.starts_with('.') && !HIDDEN_KEPT.contains(&name)

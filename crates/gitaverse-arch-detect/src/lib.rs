@@ -32,9 +32,11 @@ pub const CACHE_TAG: &str = "CACHEDIR.TAG";
 
 /// True for a folder that a walk never enters, by its name alone: `.git`, `node_modules`,
 /// `target` and any name starting with `target.` (Cargo's build folder and relocated copies of
-/// it), `__pycache__`, `site-packages`, `venv`, `Pods`, `DerivedData`, `bower_components`, and
-/// every name starting with `.` except `.github`, `.gitlab`, `.circleci`, `.buildkite`,
-/// `.devcontainer` and `.docker`. A walk also never enters a folder that holds a file named
+/// it), `__pycache__`, `site-packages`, `venv`, `Pods`, any name starting with `DerivedData`
+/// (Xcode's build folder, whatever follows the name: `DerivedData-gestures`,
+/// `DerivedData.noindex`), `bower_components`, and every name starting with `.` except
+/// `.github`, `.gitlab`, `.circleci`, `.buildkite`, `.devcontainer` and `.docker`. Names are
+/// compared case-sensitively. A walk also never enters a folder that holds a file named
 /// [`CACHE_TAG`]; that rule needs the folder's listing, so the walk applies it.
 pub fn skip_dir(name: &str) -> bool {
     walk::skip_dir(name)
