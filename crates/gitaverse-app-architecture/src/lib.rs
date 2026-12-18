@@ -34,6 +34,7 @@
 pub use gitaverse_arch_model as model;
 
 mod ages;
+mod ahead;
 mod barrier;
 mod baselines;
 mod cache;

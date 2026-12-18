@@ -8,10 +8,10 @@ use gitaverse_arch_export::{END_MARKER, START_MARKER};
 use gitaverse_domain::RepositoryInfo;
 use gitaverse_kernel::CancellationToken;
 use gitaverse_ports::GitEngine;
-use gitaverse_testing::{FakeClock, InMemoryDocumentStore};
+use gitaverse_testing::{FakeClock, InMemoryDocumentStore, InMemoryFileSystem};
 
 use super::*;
-use crate::fs_tests::Probe;
+use crate::fs_tests::{Call, Jittery, Probe};
 use crate::model::{Evidence, LineSpan, Override, REDACTED_MATCH};
 use crate::records::{ExportChange, ExportChanges, ExportChoice, MAX_SINCE_CHARS};
 
@@ -71,8 +71,13 @@ fn shop() -> Arc<Probe> {
 }
 
 fn service(fs: &Arc<Probe>) -> ArchitectureService {
+    service_over(Arc::clone(fs) as Arc<dyn FileSystemPort>)
+}
+
+/// The service over any file system, with an empty document store.
+fn service_over(fs: Arc<dyn FileSystemPort>) -> ArchitectureService {
     ArchitectureService::new(ArchitectureDeps {
-        fs: Arc::clone(fs) as Arc<dyn FileSystemPort>,
+        fs,
         repos: Arc::new(NoRepos),
         settings: Arc::new(NoLayers),
         documents: Arc::new(InMemoryDocumentStore::new()),
@@ -279,6 +284,82 @@ fn an_unreadable_folder_reaches_the_coverage() {
             .iter()
             .any(|c| &*c.limit == "unreadable directories")
     );
+}
+
+// ------------------------------------------------------------------------ reading at once
+
+/// The shop's files at `root`, with `n` more source files beside its server.
+fn seed_shop(fs: &InMemoryFileSystem, root: &str, n: usize) {
+    let shop = shop();
+    for entry in shop.inner.list() {
+        if let (Some(rel), Some(bytes)) = (
+            entry.path.strip_prefix("/repo/"),
+            shop.inner.peek(&entry.path),
+        ) {
+            fs.seed_file(&format!("{root}/{rel}"), bytes);
+        }
+    }
+    for i in 0..n {
+        fs.seed_file(
+            &format!("{root}/src/routes/r{i:02}.js"),
+            format!("const express = require('express');\nmodule.exports = {i};\n"),
+        );
+    }
+}
+
+#[test]
+fn a_discovery_over_calls_that_finish_in_any_order_gives_the_same_model() {
+    let plain = Probe::new();
+    seed_shop(&plain.inner, "/repo", 40);
+    let expected = discover(&service(&plain));
+    assert!(expected.model.coverage.files_read > 40);
+    for seed in 0..6_u64 {
+        for slots in [1, 3, 32] {
+            let fs = Jittery::new(seed);
+            seed_shop(&fs.inner, "/repo", 40);
+            let mut s = service_over(Arc::clone(&fs) as Arc<dyn FileSystemPort>);
+            s.read_slots = Arc::new(Semaphore::new(slots));
+            s.meta_slots = Arc::new(Semaphore::new(slots));
+            let d = smol::block_on(s.discover("/repo", None, &quiet, &o())).unwrap();
+            assert_eq!(d.model, expected.model, "seed {seed}, {slots} slots");
+        }
+    }
+}
+
+#[test]
+fn a_scan_and_the_quick_summaries_share_the_slots() {
+    let fs = Jittery::new(29);
+    let roots: Vec<String> = (0..6).map(|i| format!("/work/p{i}")).collect();
+    for root in &roots {
+        seed_shop(&fs.inner, root, 12);
+    }
+    let mut s = service_over(Arc::clone(&fs) as Arc<dyn FileSystemPort>);
+    s.read_slots = Arc::new(Semaphore::new(4));
+    s.meta_slots = Arc::new(Semaphore::new(4));
+    let (found, summaries) = smol::block_on(futures_lite::future::zip(
+        s.discover("/work", None, &quiet, &o()),
+        s.summaries(&roots, &o()),
+    ));
+    let found = found.unwrap();
+    assert!(found.model.coverage.files_read > 60);
+    let summaries = summaries.unwrap();
+    assert_eq!(summaries.len(), 6);
+    assert!(
+        summaries
+            .iter()
+            .all(|r| r.source == crate::records::SummarySource::Quick)
+    );
+    assert!(
+        fs.most(Call::Read) <= 4,
+        "{} reads at once",
+        fs.most(Call::Read)
+    );
+    assert!(
+        fs.most(Call::Stat) <= 4,
+        "{} stats at once",
+        fs.most(Call::Stat)
+    );
+    assert!(fs.most(Call::Read) > 1 && fs.most(Call::Stat) > 1);
 }
 
 // ---------------------------------------------------------------------- the second barrier

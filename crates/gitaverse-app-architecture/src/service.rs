@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
+use async_lock::Semaphore;
 use gitaverse_app_analysis::{AnalysisSettingsSource, BlockingPool, ModelGateway, RepoResolver};
 use gitaverse_app_settings::{SettingsReadOptions, SettingsService, setting};
 use gitaverse_arch_detect::{Budget, DiscoverOptions, plan};
@@ -30,7 +32,7 @@ use crate::model::{
 use crate::paths::{Root, check_relative, check_root, ensure_inside, invalid, is_binary};
 use crate::records::{Discovered, Excerpt, ExportPlan, ExportRequest, Phase, Progress, SavedFile};
 use crate::summary::QUICK_LIMITS;
-use crate::walk::{Limits, cut, read, walk};
+use crate::walk::{Limits, META_SLOTS, READ_SLOTS, cut, read, stat_planned, walk};
 
 /// The limit of the cut made when the ignore rules of the repository cannot be read.
 pub(crate) const LIMIT_IGNORE_RULES: &str = "ignore rules";
@@ -103,6 +105,12 @@ pub struct ArchitectureService {
     pub(crate) age_limits: AgeLimits,
     /// The walk of a quick read (tests lower them).
     pub(crate) quick_limits: Limits,
+    /// The planned files read at once, by every scan and quick summary together
+    /// ([`READ_SLOTS`]; tests lower them).
+    pub(crate) read_slots: Arc<Semaphore>,
+    /// The stats of planned files and the listings of the walk in flight at once, by every
+    /// scan and quick summary together ([`META_SLOTS`]; tests lower them).
+    pub(crate) meta_slots: Arc<Semaphore>,
     /// Flows: prepared plans, runs in flight and the cache of results.
     pub(crate) flows: FlowsState,
 }
@@ -123,6 +131,8 @@ impl ArchitectureService {
             cache,
             age_limits: AgeLimits::default(),
             quick_limits: QUICK_LIMITS,
+            read_slots: Arc::new(Semaphore::new(READ_SLOTS)),
+            meta_slots: Arc::new(Semaphore::new(META_SLOTS)),
             flows,
         }
     }
@@ -202,14 +212,21 @@ impl ArchitectureService {
             None => BTreeSet::new(),
         };
 
+        let clock = self.deps.clock.as_ref();
+        let walk_start = clock.monotonic();
         let walked = walk(fs, &root.path, &ignored, limits, progress, opts).await?;
         cuts.extend(walked.cuts);
         let planned = plan(&walked.tree, &budget);
         cuts.extend(planned.cuts.iter().cloned());
+        let stat_start = clock.monotonic();
+        let seen = stat_planned(fs, &root.path, &planned, &self.meta_slots, opts).await?;
+        let read_start = clock.monotonic();
         let reading = read(
             fs,
             &root.path,
             &planned,
+            &seen,
+            &self.read_slots,
             budget.max_total_bytes,
             progress,
             opts,
@@ -217,6 +234,7 @@ impl ArchitectureService {
         .await?;
         cuts.extend(reading.cuts);
         opts.cancel.check()?;
+        let detect_start = clock.monotonic();
 
         let files_read = u32::try_from(reading.files.len()).unwrap_or(u32::MAX);
         progress(Progress {
@@ -234,6 +252,7 @@ impl ArchitectureService {
             .await?;
         let redacted = redact_matched(&mut model);
         opts.cancel.check()?;
+        let detect_end = clock.monotonic();
 
         let (saved, saved_document) = match self.read_saved_at(&root, opts).await {
             Ok(Some(document)) => (SavedFile::Present, Some(document)),
@@ -261,6 +280,10 @@ impl ArchitectureService {
             cuts = model.coverage.cuts.len(),
             redacted,
             saved = ?saved,
+            walk_ms = millis(stat_start.saturating_sub(walk_start)),
+            stat_ms = millis(read_start.saturating_sub(stat_start)),
+            read_ms = millis(detect_start.saturating_sub(read_start)),
+            detect_ms = millis(detect_end.saturating_sub(detect_start)),
             "architecture discovered"
         );
         Ok(Discovered {
@@ -619,6 +642,11 @@ impl ArchitectureService {
         let text = String::from_utf8_lossy(&bytes);
         Ok(excerpt_of(path, &text, start, lines))
     }
+}
+
+/// Whole milliseconds of `d`, for the engine log.
+fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The refusal of a repository that is not open.

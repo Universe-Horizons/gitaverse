@@ -1,19 +1,30 @@
-//! The working-folder tree source: a breadth-first walk over [`FileSystemPort::read_dir`] and the
-//! reading of the files `plan` chose, within the budgets of design.md §6.1.
+//! The working-folder tree source: a breadth-first walk over [`FileSystemPort::read_dir`], the
+//! stats of the files `plan` chose and their reading, within the budgets of design.md §6.1.
 //!
 //! The walk never enters a folder that `gitaverse_arch_detect::skip_dir` names, one that holds a
 //! [`CACHE_TAG`] file, or one git ignores; it neither follows nor reads a symbolic link; it skips
 //! an entry that disappears while it runs. Unreadable folders and files are skipped and counted
 //! in a [`Cut`]. `.env` files are reduced to their names before anything else sees them.
+//!
+//! Every planned file is stat-ed first ([`stat_planned`]), then read ([`read`]). Both run several
+//! calls at once, because a file whose content lives only in a cloud drive costs a download the
+//! first time it is read, and downloads run in parallel; but every decision (skip, count, keep)
+//! is made in plan order, exactly as reading one file at a time would make it, so the files
+//! kept, the cuts and the progress are the same. The calls in flight are bounded per scan and,
+//! through the service's semaphores ([`READ_SLOTS`], [`META_SLOTS`]), across every scan.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use async_lock::Semaphore;
+use futures_lite::future::{or, ready};
 use gitaverse_arch_detect::{CACHE_TAG, ReadPlan, env_names_only, skip_dir};
-use gitaverse_kernel::{CallOptions, ErrorCode, Result};
-use gitaverse_ports::{FileKind, FileSystemPort};
+use gitaverse_kernel::{AppError, BoxFuture, CallOptions, ErrorCode, Result};
+use gitaverse_ports::{FileKind, FileStat, FileSystemPort};
 
+use crate::ahead::Ahead;
 use crate::model::{Cut, FileRole, SourceFile, TreeEntry, Wanted};
 use crate::paths::is_binary;
 use crate::records::{Phase, Progress};
@@ -26,6 +37,30 @@ pub(crate) const MAX_FILES: u64 = 200_000;
 
 /// How often (in files) the walk and the reading report their progress.
 pub(crate) const PROGRESS_EVERY: u32 = 50;
+
+/// The most planned files the service reads at once: every scan and every quick summary
+/// together, through the service's `read_slots`. A file whose content lives only in a cloud
+/// drive is downloaded by its first read; measured on such files, reading 1, 8, 32 and 64 at a
+/// time took 840, 140, 49 and 45 ms per file, so the gain stops near 32. Each read in flight
+/// holds a thread of the shared blocking pool and a file descriptor for the whole download.
+pub(crate) const READ_SLOTS: usize = 32;
+
+/// The most stats of planned files and listings of the walk in flight at once, every scan and
+/// summary together, through the service's `meta_slots`. Without it, five discoveries at once
+/// could hold about 400 threads of the blocking pool and about 100 file descriptors, under
+/// macOS's default soft limit of 256; with it and [`READ_SLOTS`], architecture uses at most 64
+/// threads and 64 descriptors in all.
+pub(crate) const META_SLOTS: usize = 32;
+
+/// How many planned files one scan reads ahead of the file it decides on.
+pub(crate) const READ_AHEAD: usize = 64;
+
+/// How many bytes (by their stat sizes) one scan reads ahead of the file it decides on. A file
+/// larger than this still starts when nothing else is ahead.
+pub(crate) const AHEAD_BYTES: u64 = 16 * 1024 * 1024;
+
+/// How many stats of planned files one scan keeps queued.
+pub(crate) const STAT_AHEAD: usize = 64;
 
 /// The budgets of a walk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,6 +245,9 @@ pub(crate) struct Read {
     pub(crate) files: Vec<SourceFile>,
     /// What was not read, and why.
     pub(crate) cuts: Vec<Cut>,
+    /// A file that the stat found was gone when it was read: the folder changed while it was
+    /// read.
+    pub(crate) vanished: bool,
 }
 
 /// What the reading of either tree source counts as it goes, and the cuts it adds: the files
@@ -326,37 +364,226 @@ pub(crate) fn report_read(read: usize, progress: &(dyn Fn(Progress) + Send + Syn
     });
 }
 
-/// Reads the files of `plan` below `root`: each is stat-ed first and skipped when it is larger
-/// than its `max_bytes`, binary content (a NUL byte in the first 8 KiB) is skipped, the rest is
-/// decoded lossily, and a file of role [`FileRole::EnvNames`] passes through
-/// [`env_names_only`] before it is stored. A file that disappeared is skipped; one that cannot
-/// be read is skipped and counted. The bytes in all stay within `max_total_bytes`.
+/// The native path of the repository-relative `rel` below `root`.
+fn native(root: &Path, rel: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    path.extend(rel.split('/'));
+    path
+}
+
+/// True for an error worth one more attempt: `Io` marked retryable (the OS adapter's own retries
+/// of `EBUSY`, `EAGAIN`, `EMFILE` or `ENFILE` ran out), which reading many files at once can
+/// cause.
+fn transient(e: &AppError) -> bool {
+    e.code() == ErrorCode::Io && e.is_retryable()
+}
+
+/// Makes `call` once a permit of `slots` is held and `opts` is checked again, the whole raced
+/// against `opts.cancel`: no call starts after Stop, a cancelled call answers the token's reason
+/// at once, and the permit is freed when the call ends.
+async fn guarded<T, F, Fut>(slots: &Semaphore, opts: &CallOptions, call: F) -> Result<T>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let work = async {
+        let _permit = slots.acquire().await;
+        opts.cancel.check()?;
+        call().await
+    };
+    let cancelled = opts.cancel.cancelled();
+    or(work, async move { Err(cancelled.await) }).await
+}
+
+/// What the stat of a planned file found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seen {
+    /// There is nothing at its path (or a dangling link).
+    Missing,
+    /// It could not be stat-ed.
+    Unreadable,
+    /// Its kind, size, modification time and permissions.
+    Found(FileStat),
+}
+
+/// The stat of the planned file `w` below `root`, within a permit of `meta`.
+fn stat_one<'a>(
+    fs: &'a dyn FileSystemPort,
+    root: &Path,
+    w: &Wanted,
+    meta: &'a Semaphore,
+    opts: &'a CallOptions,
+) -> BoxFuture<'a, Result<Option<FileStat>>> {
+    let path = native(root, &w.path);
+    Box::pin(async move { guarded(meta, opts, || fs.stat(&path, opts)).await })
+}
+
+/// Stats every file of `plan` below `root`, up to [`STAT_AHEAD`] at once and each within a
+/// permit of `meta`, and answers what each stat found, in plan order. A stat that fails with a
+/// transient error is made once more at its turn; any other error makes the file
+/// [`Seen::Unreadable`]. Nothing is read.
 ///
 /// # Errors
 ///
-/// `Cancelled` (checked per file).
+/// `Cancelled` (checked before each stat starts and each answer is taken).
+pub(crate) async fn stat_planned(
+    fs: &dyn FileSystemPort,
+    root: &Path,
+    plan: &ReadPlan,
+    meta: &Semaphore,
+    opts: &CallOptions,
+) -> Result<Vec<Seen>> {
+    let wanted = &plan.wanted;
+    let mut out: Vec<Seen> = Vec::with_capacity(wanted.len());
+    let mut ahead: Ahead<'_, Result<Option<FileStat>>> = Ahead::new();
+    let mut started = 0_usize;
+    while started < wanted.len() || !ahead.is_empty() {
+        while ahead.len() < STAT_AHEAD
+            && let Some(w) = wanted.get(started)
+        {
+            opts.cancel.check()?;
+            ahead.push(stat_one(fs, root, w, meta, opts));
+            started += 1;
+        }
+        let Some(answer) = ahead.next().await else {
+            break;
+        };
+        opts.cancel.check()?;
+        let answer = match (answer, wanted.get(out.len())) {
+            (Err(e), Some(w)) if transient(&e) => {
+                ahead.beside(stat_one(fs, root, w, meta, opts)).await
+            }
+            (answer, _) => answer,
+        };
+        out.push(match answer {
+            Ok(Some(stat)) => Seen::Found(stat),
+            Ok(None) => Seen::Missing,
+            Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
+            Err(_) => Seen::Unreadable,
+        });
+    }
+    Ok(out)
+}
+
+/// The bytes a read of a planned file whose stat found `seen` would bring, by its stat, when it
+/// is to be read at all: `None` for a file that is skipped or counted without a read (missing,
+/// unreadable, not a file, or over its `max_bytes`).
+fn to_read(seen: Seen, max_bytes: u64) -> Option<u64> {
+    match seen {
+        Seen::Found(stat) if stat.kind == FileKind::File && stat.size <= max_bytes => {
+            Some(stat.size)
+        }
+        Seen::Missing | Seen::Unreadable | Seen::Found(_) => None,
+    }
+}
+
+/// Reads the planned file `w` below `root` within a permit of `slots`. A file longer than its
+/// `max_bytes` (it grew after its stat) is cut there, into a buffer of its own, so a read in
+/// flight never holds more than one file's limit.
+fn read_one<'a>(
+    fs: &'a dyn FileSystemPort,
+    root: &Path,
+    w: &Wanted,
+    slots: &'a Semaphore,
+    opts: &'a CallOptions,
+) -> BoxFuture<'a, Result<Vec<u8>>> {
+    let path = native(root, &w.path);
+    let max = usize::try_from(w.max_bytes).unwrap_or(usize::MAX);
+    Box::pin(async move {
+        let mut bytes = guarded(slots, opts, || fs.read_file(&path, opts)).await?;
+        if bytes.len() > max {
+            bytes = bytes.get(..max).unwrap_or_default().to_vec();
+        }
+        Ok(bytes)
+    })
+}
+
+/// Reads the files of `plan` below `root`, deciding on each in plan order from what
+/// [`stat_planned`] found (`seen`, in plan order), exactly as reading one file at a time would:
+/// a missing file and something that is not a file are skipped, a file that could not be
+/// stat-ed or read is skipped and counted, a file larger than its `max_bytes` is counted and
+/// skipped, binary content (a NUL byte in the first 8 KiB) is counted and skipped, the rest is
+/// decoded lossily, and a file of role [`FileRole::EnvNames`] passes through
+/// [`env_names_only`] before it is stored. A file that disappeared is skipped (and
+/// [`Read::vanished`] says so). The bytes in all stay within `max_total_bytes`: once a file does
+/// not fit, the rest are left out.
+///
+/// The reads run ahead of the decisions, up to [`READ_AHEAD`] files and [`AHEAD_BYTES`] bytes,
+/// each within a permit of `slots`. A read starts only for a file the bytes in all leave room
+/// for, counting every read started and not yet decided at its stat size, so none starts for a
+/// file the cut leaves out (unless an earlier file grew after its stat). A read that fails with
+/// a transient error is made once more at its turn.
+///
+/// # Errors
+///
+/// `Cancelled` (checked before each read starts and each decision).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the inputs of the walk and of the stats, what the stats found and the shared slots"
+)]
 pub(crate) async fn read(
     fs: &dyn FileSystemPort,
     root: &Path,
     plan: &ReadPlan,
+    seen: &[Seen],
+    slots: &Semaphore,
     max_total_bytes: u64,
     progress: &(dyn Fn(Progress) + Send + Sync),
     opts: &CallOptions,
 ) -> Result<Read> {
+    let wanted = &plan.wanted;
+    let seen_at = |i: usize| seen.get(i).copied().unwrap_or(Seen::Missing);
     let mut out = Read::default();
     let mut tally = Tally::default();
-    for w in &plan.wanted {
+    let mut ahead: Ahead<'_, Option<Result<Vec<u8>>>> = Ahead::new();
+    // The next planned file to consider starting, and the stat sizes of the reads started and
+    // not yet decided.
+    let mut next = 0_usize;
+    let mut ahead_bytes = 0_u64;
+    for (i, w) in wanted.iter().enumerate() {
         opts.cancel.check()?;
-        let mut path = root.to_path_buf();
-        path.extend(w.path.split('/'));
-        let stat = match fs.stat(&path, opts).await {
-            Ok(Some(stat)) => stat,
-            Ok(None) => continue,
-            Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
-            Err(_) => {
+        // Start the reads ahead. A file that needs no read is queued as answered; one that might
+        // not fit in the bytes in all waits until the files before it are decided. When nothing
+        // is started before file `i`, nothing before it is undecided, so the test is the one
+        // `Tally::over` makes: such a file is certainly left out, without a read.
+        while next < i.saturating_add(READ_AHEAD)
+            && tally.over_total == 0
+            && let Some(ahead_of) = wanted.get(next)
+        {
+            let Some(size) = to_read(seen_at(next), ahead_of.max_bytes) else {
+                ahead.push(Box::pin(ready(None)));
+                next += 1;
+                continue;
+            };
+            if tally.total.saturating_add(ahead_bytes).saturating_add(size) > max_total_bytes
+                || (ahead_bytes > 0 && ahead_bytes.saturating_add(size) > AHEAD_BYTES)
+            {
+                break;
+            }
+            opts.cancel.check()?;
+            let reading = read_one(fs, root, ahead_of, slots, opts);
+            ahead.push(Box::pin(async move { Some(reading.await) }));
+            ahead_bytes = ahead_bytes.saturating_add(size);
+            next += 1;
+        }
+        let fetched = if i < next {
+            if let Some(size) = to_read(seen_at(i), w.max_bytes) {
+                ahead_bytes = ahead_bytes.saturating_sub(size);
+            }
+            ahead.next().await.flatten()
+        } else {
+            next = i + 1;
+            None
+        };
+
+        // The decisions of a read of one file at a time, in plan order.
+        let stat = match seen_at(i) {
+            Seen::Missing => continue,
+            Seen::Unreadable => {
                 tally.unreadable += 1;
                 continue;
             }
+            Seen::Found(stat) => stat,
         };
         if stat.kind != FileKind::File {
             continue;
@@ -368,21 +595,29 @@ pub(crate) async fn read(
         if tally.over(stat.size, max_total_bytes) {
             continue;
         }
-        let bytes = match fs.read_file(&path, opts).await {
+        let answer = match fetched {
+            Some(answer) => answer,
+            // Not started: nothing is ahead of it (see above), so it is read now.
+            None => ahead.beside(read_one(fs, root, w, slots, opts)).await,
+        };
+        let answer = match answer {
+            Err(e) if transient(&e) => ahead.beside(read_one(fs, root, w, slots, opts)).await,
+            answer => answer,
+        };
+        let bytes = match answer {
             Ok(bytes) => bytes,
             Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
-            Err(e) if e.code() == ErrorCode::NotFound => continue,
+            Err(e) if e.code() == ErrorCode::NotFound => {
+                out.vanished = true;
+                continue;
+            }
             Err(e) => {
                 tracing::debug!(path = %w.path, code = %e.code(), "architecture: a file cannot be read");
                 tally.unreadable += 1;
                 continue;
             }
         };
-        // The file may have grown since it was stat-ed.
-        let bytes = bytes
-            .get(..usize::try_from(w.max_bytes).unwrap_or(usize::MAX))
-            .unwrap_or(&bytes);
-        if tally.keep(w, bytes, &mut out.files) {
+        if tally.keep(w, &bytes, &mut out.files) {
             report_reading(out.files.len(), progress);
         }
     }
