@@ -6,11 +6,12 @@
 //! an entry that disappears while it runs. Unreadable folders and files are skipped and counted
 //! in a [`Cut`]. `.env` files are reduced to their names before anything else sees them.
 //!
-//! Every planned file is stat-ed first ([`stat_planned`]), then read ([`read`]). Both run several
-//! calls at once, because a file whose content lives only in a cloud drive costs a download the
-//! first time it is read, and downloads run in parallel; but every decision (skip, count, keep)
-//! is made in plan order, exactly as reading one file at a time would make it, so the files
-//! kept, the cuts and the progress are the same. The calls in flight are bounded per scan and,
+//! The walk lists up to [`LIST_AHEAD`] folders ahead, in breadth-first order; every planned file
+//! is stat-ed ([`stat_planned`]), then read ([`read`]). All three run several calls at once,
+//! because a folder or a file that lives only in a cloud drive costs a round trip or a download,
+//! and those run in parallel; but every decision (enter, skip, count, keep) is made in queue or
+//! plan order, exactly as making one call at a time would make it, so the tree, the files kept,
+//! the cuts and the progress are the same. The calls in flight are bounded per scan and,
 //! through the service's semaphores ([`READ_SLOTS`], [`META_SLOTS`]), across every scan.
 
 use std::collections::{BTreeSet, VecDeque};
@@ -22,7 +23,7 @@ use async_lock::Semaphore;
 use futures_lite::future::{or, ready};
 use gitaverse_arch_detect::{CACHE_TAG, ReadPlan, env_names_only, skip_dir};
 use gitaverse_kernel::{AppError, BoxFuture, CallOptions, ErrorCode, Result};
-use gitaverse_ports::{FileKind, FileStat, FileSystemPort};
+use gitaverse_ports::{DirEntry, FileKind, FileStat, FileSystemPort};
 
 use crate::ahead::Ahead;
 use crate::model::{Cut, FileRole, SourceFile, TreeEntry, Wanted};
@@ -67,6 +68,9 @@ pub(crate) const AHEAD_BYTES: u64 = 16 * 1024 * 1024;
 
 /// How many stats of planned files one scan keeps queued.
 pub(crate) const STAT_AHEAD: usize = 64;
+
+/// How many folders one walk lists ahead of the folder it takes in.
+pub(crate) const LIST_AHEAD: usize = 16;
 
 /// The budgets of a walk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,8 +128,27 @@ fn child(rel: &str, name: &str) -> String {
     }
 }
 
+/// The listing of the folder `dir`, within a permit of `meta`.
+fn list_one<'a>(
+    fs: &'a dyn FileSystemPort,
+    dir: &Path,
+    meta: &'a Semaphore,
+    opts: &'a CallOptions,
+) -> BoxFuture<'a, Result<Vec<DirEntry>>> {
+    let dir = dir.to_path_buf();
+    Box::pin(async move { guarded(meta, opts, || fs.read_dir(&dir, opts)).await })
+}
+
 /// Lists the files below `root` (see the module documentation). `ignored` holds the
 /// root-relative folders git ignores, without a trailing `/`.
+///
+/// The walk is breadth first, from a queue of folders. Up to [`LIST_AHEAD`] folders at the
+/// front of the queue are listed ahead, each within a permit of `meta`, but only those that will
+/// be entered (the folder at position `p` is entered when the folders entered so far plus `p`
+/// stay under `limits.max_dirs`, as every folder taken in before it counts until the limit);
+/// the listings are taken in queue order, so the folders entered, the cuts and the progress are
+/// those of listing one folder at a time. A listing that fails with a transient error is made
+/// once more at its turn.
 ///
 /// # Errors
 ///
@@ -135,6 +158,7 @@ pub(crate) async fn walk(
     root: &Path,
     ignored: &BTreeSet<String>,
     limits: Limits,
+    meta: &Semaphore,
     progress: &(dyn Fn(Progress) + Send + Sync),
     opts: &CallOptions,
 ) -> Result<Walked> {
@@ -143,18 +167,47 @@ pub(crate) async fn walk(
     queue.push_back((root.to_path_buf(), String::new()));
     let (mut dirs, mut dirs_left, mut files_left, mut unreadable) = (0_u64, 0_u64, 0_u64, 0_u64);
     let mut reported = 0_usize;
+    // The listings started for the first `started` folders of the queue, in queue order.
+    let mut ahead: Ahead<'_, Result<Vec<DirEntry>>> = Ahead::new();
+    let mut started = 0_usize;
     progress(Progress {
         phase: Phase::Listing,
         files: 0,
     });
-    while let Some((dir, rel)) = queue.pop_front() {
+    while !queue.is_empty() {
         opts.cancel.check()?;
+        while started < LIST_AHEAD
+            && dirs.saturating_add(u64::try_from(started).unwrap_or(u64::MAX)) < limits.max_dirs
+            && let Some((dir, _)) = queue.get(started)
+        {
+            opts.cancel.check()?;
+            ahead.push(list_one(fs, dir, meta, opts));
+            started += 1;
+        }
+        let Some((dir, rel)) = queue.pop_front() else {
+            break;
+        };
+        // A folder whose listing started is always entered (see above).
+        let listed = if started > 0 {
+            started -= 1;
+            ahead.next().await
+        } else {
+            None
+        };
         if dirs >= limits.max_dirs {
             dirs_left += 1;
             continue;
         }
         dirs += 1;
-        let entries = match fs.read_dir(&dir, opts).await {
+        let listing = match listed {
+            Some(listing) => listing,
+            None => ahead.beside(list_one(fs, &dir, meta, opts)).await,
+        };
+        let listing = match listing {
+            Err(e) if transient(&e) => ahead.beside(list_one(fs, &dir, meta, opts)).await,
+            listing => listing,
+        };
+        let entries = match listing {
             Ok(entries) => entries,
             Err(e) if rel.is_empty() => return Err(e),
             Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),

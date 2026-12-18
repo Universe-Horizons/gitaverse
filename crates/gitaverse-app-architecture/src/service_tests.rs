@@ -359,11 +359,11 @@ fn a_scan_and_the_quick_summaries_share_the_slots() {
         fs.most(Call::Read)
     );
     assert!(
-        fs.most(Call::Stat) <= 4,
-        "{} stats at once",
-        fs.most(Call::Stat)
+        fs.most_meta() <= 4,
+        "{} stats and listings at once",
+        fs.most_meta()
     );
-    assert!(fs.most(Call::Read) > 1 && fs.most(Call::Stat) > 1);
+    assert!(fs.most(Call::Read) > 1 && fs.most(Call::Stat) > 1 && fs.most(Call::List) > 1);
 }
 
 // -------------------------------------------------------------------------------- reuse

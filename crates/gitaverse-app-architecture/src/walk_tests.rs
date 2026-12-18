@@ -20,7 +20,17 @@ fn paths(w: &Walked) -> Vec<&str> {
 
 fn walk_all(fs: &dyn FileSystemPort, ignored: &[&str], limits: Limits) -> Walked {
     let ignored: BTreeSet<String> = ignored.iter().map(|s| (*s).to_owned()).collect();
-    smol::block_on(walk(fs, Path::new("/repo"), &ignored, limits, &quiet, &o())).unwrap()
+    let meta = Semaphore::new(META_SLOTS);
+    smol::block_on(walk(
+        fs,
+        Path::new("/repo"),
+        &ignored,
+        limits,
+        &meta,
+        &quiet,
+        &o(),
+    ))
+    .unwrap()
 }
 
 #[test]
@@ -175,6 +185,7 @@ fn an_unreadable_folder_is_skipped_and_counted_and_a_vanished_one_is_skipped() {
         Path::new("/repo"),
         &BTreeSet::new(),
         Limits::default(),
+        &Semaphore::new(META_SLOTS),
         &quiet,
         &o(),
     ))
@@ -194,6 +205,7 @@ fn the_walk_checks_cancellation_per_folder() {
         Path::new("/repo"),
         &BTreeSet::new(),
         Limits::default(),
+        &Semaphore::new(META_SLOTS),
         &quiet,
         &CallOptions::with_cancel(token),
     ))
@@ -216,6 +228,7 @@ fn the_walk_reports_the_files_it_listed() {
         Path::new("/repo"),
         &BTreeSet::new(),
         Limits::default(),
+        &Semaphore::new(META_SLOTS),
         &record,
         &o(),
     ))
@@ -225,6 +238,333 @@ fn the_walk_reports_the_files_it_listed() {
     assert!(seen.iter().all(|p| p.phase == Phase::Listing));
     let counts: Vec<u32> = seen.iter().map(|p| p.files).collect();
     assert_eq!(counts, [0, 80, 120]);
+}
+
+// ------------------------------------------------------------------ listing ahead
+
+/// The walk of one folder at a time, as it was before the listings ran ahead, kept verbatim as
+/// the reference of the property below.
+async fn walk_one_at_a_time(
+    fs: &dyn FileSystemPort,
+    root: &Path,
+    ignored: &BTreeSet<String>,
+    limits: Limits,
+    progress: &(dyn Fn(Progress) + Send + Sync),
+    opts: &CallOptions,
+) -> Result<Walked> {
+    let mut out = Walked::default();
+    let mut queue: VecDeque<(PathBuf, String)> = VecDeque::new();
+    queue.push_back((root.to_path_buf(), String::new()));
+    let (mut dirs, mut dirs_left, mut files_left, mut unreadable) = (0_u64, 0_u64, 0_u64, 0_u64);
+    let mut reported = 0_usize;
+    progress(Progress {
+        phase: Phase::Listing,
+        files: 0,
+    });
+    while let Some((dir, rel)) = queue.pop_front() {
+        opts.cancel.check()?;
+        if dirs >= limits.max_dirs {
+            dirs_left += 1;
+            continue;
+        }
+        dirs += 1;
+        let entries = match fs.read_dir(&dir, opts).await {
+            Ok(entries) => entries,
+            Err(e) if rel.is_empty() => return Err(e),
+            Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
+            // It disappeared while the walk ran.
+            Err(e) if e.code() == ErrorCode::NotFound => continue,
+            Err(e) => {
+                tracing::debug!(path = %rel, code = %e.code(), "architecture: a folder cannot be read");
+                unreadable += 1;
+                continue;
+            }
+        };
+        let mut entries: Vec<(String, FileKind)> = entries
+            .into_iter()
+            .filter_map(|e| e.name.into_string().ok().map(|name| (name, e.kind)))
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        let tagged = entries
+            .iter()
+            .any(|(name, kind)| name == CACHE_TAG && *kind == FileKind::File);
+        if tagged && !rel.is_empty() {
+            continue;
+        }
+        for (name, kind) in entries {
+            match kind {
+                FileKind::Directory => {
+                    let path = child(&rel, &name);
+                    if !skip_dir(&name) && !ignored.contains(&path) {
+                        queue.push_back((dir.join(&name), path));
+                    }
+                }
+                FileKind::File => {
+                    if u64::try_from(out.tree.len()).unwrap_or(u64::MAX) >= limits.max_files {
+                        files_left += 1;
+                        continue;
+                    }
+                    out.tree.push(TreeEntry {
+                        path: Arc::from(child(&rel, &name)),
+                        size: None,
+                    });
+                }
+                // A symbolic link is neither followed nor read; sockets and devices are no files.
+                FileKind::Symlink | FileKind::Other => {}
+            }
+        }
+        if out.tree.len() >= reported + PROGRESS_EVERY as usize {
+            reported = out.tree.len();
+            progress(Progress {
+                phase: Phase::Listing,
+                files: to_u32(reported),
+            });
+        }
+    }
+    out.tree.sort();
+    progress(Progress {
+        phase: Phase::Listing,
+        files: to_u32(out.tree.len()),
+    });
+    if dirs_left > 0 {
+        out.cuts.push(cut(
+            "directories",
+            format!(
+                "{} directories is the limit ({} left out)",
+                limits.max_dirs,
+                count(dirs_left, "was", "were")
+            ),
+        ));
+    }
+    if files_left > 0 {
+        out.cuts.push(cut(
+            "files listed",
+            format!(
+                "{} files is the limit ({} left out)",
+                limits.max_files,
+                count(files_left, "file was", "files were")
+            ),
+        ));
+    }
+    if unreadable > 0 {
+        out.cuts.push(cut(
+            "unreadable directories",
+            format!(
+                "{} could not be read",
+                count(unreadable, "directory", "directories")
+            ),
+        ));
+    }
+    Ok(out)
+}
+
+/// The names of the folders of the property below: plain ones, one `skip_dir` names and a
+/// hidden one.
+const FOLDERS: [&str; 6] = ["a", "b", "c", "lib", "node_modules", ".cache"];
+
+/// The names of its files: texts and the cache tag.
+const FILES: [&str; 4] = ["f0.txt", "f1.txt", "f2.txt", CACHE_TAG];
+
+/// A tree of the property below: files (their folders, by index into [`FOLDERS`], and their
+/// name, by index into [`FILES`]), folders that cannot be listed and folders git ignores.
+#[derive(Debug, Clone)]
+struct TreeSpec {
+    files: Vec<(Vec<usize>, usize)>,
+    unreadable: Vec<Vec<usize>>,
+    ignored: Vec<Vec<usize>>,
+}
+
+fn folder_path(segments: &[usize]) -> String {
+    segments
+        .iter()
+        .map(|&i| FOLDERS[i % FOLDERS.len()])
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn tree_spec() -> impl Strategy<Value = TreeSpec> {
+    let segments = |min: usize| proptest::collection::vec(0..FOLDERS.len(), min..=4);
+    (
+        proptest::collection::vec((segments(0), 0..FILES.len()), 0..60),
+        proptest::collection::vec(segments(1), 0..4),
+        proptest::collection::vec(segments(1), 0..3),
+    )
+        .prop_map(|(files, unreadable, ignored)| TreeSpec {
+            files,
+            unreadable,
+            ignored,
+        })
+}
+
+/// A file system holding the tree of `spec` below `/repo`, and the folders git ignores.
+fn seeded_tree(spec: &TreeSpec, seed: u64) -> (Arc<Jittery>, BTreeSet<String>) {
+    let fs = Jittery::new(seed);
+    fs.inner.seed_dir("/repo");
+    for (segments, file) in &spec.files {
+        let dir = folder_path(segments);
+        let name = FILES[file % FILES.len()];
+        let path = if dir.is_empty() {
+            format!("/repo/{name}")
+        } else {
+            format!("/repo/{dir}/{name}")
+        };
+        fs.inner.seed_file(&path, "x");
+    }
+    for segments in &spec.unreadable {
+        fs.fail(
+            Call::List,
+            &format!("/repo/{}", folder_path(segments)),
+            io_error(false),
+        );
+    }
+    let ignored = spec.ignored.iter().map(|s| folder_path(s)).collect();
+    (fs, ignored)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    /// Listing ahead, with any completion order and any number of slots, keeps the tree, the
+    /// cuts, the progress and the folders listed (in order) of listing one folder at a time.
+    #[test]
+    fn listing_ahead_walks_as_listing_one_folder_at_a_time(
+        spec in tree_spec(),
+        max_dirs in 0_u64..30,
+        max_files in 0_u64..50,
+        seed in any::<u64>(),
+        slots in 1_usize..20,
+    ) {
+        let limits = Limits { max_dirs, max_files };
+        let (fs, ignored) = seeded_tree(&spec, seed);
+        let expected_events = Mutex::new(Vec::new());
+        let expected = smol::block_on(walk_one_at_a_time(
+            fs.as_ref(),
+            Path::new("/repo"),
+            &ignored,
+            limits,
+            &|p: Progress| expected_events.lock().unwrap().push(p),
+            &o(),
+        ))
+        .unwrap();
+        let expected_listed = fs.paths(Call::List);
+
+        let (fs, ignored) = seeded_tree(&spec, seed);
+        let events = Mutex::new(Vec::new());
+        let got = smol::block_on(walk(
+            fs.as_ref(),
+            Path::new("/repo"),
+            &ignored,
+            limits,
+            &Semaphore::new(slots),
+            &|p: Progress| events.lock().unwrap().push(p),
+            &o(),
+        ))
+        .unwrap();
+        prop_assert_eq!(got, expected);
+        prop_assert_eq!(events.into_inner().unwrap(), expected_events.into_inner().unwrap());
+        prop_assert_eq!(fs.paths(Call::List), expected_listed);
+        prop_assert!(fs.most(Call::List) <= LIST_AHEAD.min(slots));
+    }
+}
+
+/// A tree of 6 folders, each with 6 folders, each with 6 folders and a file in each (259
+/// folders listed in all).
+fn wide_tree(fs: &Jittery) {
+    for a in 0..6 {
+        for b in 0..6 {
+            for c in 0..6 {
+                fs.inner
+                    .seed_file(&format!("/repo/d{a}/d{b}/d{c}/f.txt"), "x");
+            }
+        }
+    }
+}
+
+fn walk_with(fs: &Jittery, limits: Limits, slots: usize) -> Walked {
+    smol::block_on(walk(
+        fs,
+        Path::new("/repo"),
+        &BTreeSet::new(),
+        limits,
+        &Semaphore::new(slots),
+        &quiet,
+        &o(),
+    ))
+    .unwrap()
+}
+
+#[test]
+fn listings_in_flight_never_exceed_the_lookahead_or_the_slots() {
+    let fs = Jittery::new(41);
+    wide_tree(&fs);
+    let w = walk_with(&fs, Limits::default(), 64);
+    assert_eq!(w.tree.len(), 216);
+    assert_eq!(fs.paths(Call::List).len(), 1 + 6 + 36 + 216);
+    let most = fs.most(Call::List);
+    assert!((2..=LIST_AHEAD).contains(&most), "{most} listings at once");
+
+    let fs = Jittery::new(43);
+    wide_tree(&fs);
+    walk_with(&fs, Limits::default(), 4);
+    let most = fs.most(Call::List);
+    assert!((2..=4).contains(&most), "{most} listings at once");
+}
+
+#[test]
+fn no_listing_starts_past_the_directory_limit() {
+    let fs = Jittery::new(47);
+    wide_tree(&fs);
+    let w = walk_with(
+        &fs,
+        Limits {
+            max_dirs: 5,
+            max_files: MAX_FILES,
+        },
+        META_SLOTS,
+    );
+    assert_eq!(
+        fs.paths(Call::List),
+        [
+            PathBuf::from("/repo"),
+            PathBuf::from("/repo/d0"),
+            PathBuf::from("/repo/d1"),
+            PathBuf::from("/repo/d2"),
+            PathBuf::from("/repo/d3"),
+        ]
+    );
+    assert_eq!(
+        w.cuts.first().map(|c| c.limit.as_ref()),
+        Some("directories")
+    );
+}
+
+#[test]
+fn a_transient_listing_error_is_listed_once_more() {
+    let fs = Jittery::new(53);
+    fs.inner
+        .seed([("/repo/a/x.txt", "x"), ("/repo/b/y.txt", "y")]);
+    // Once: the second attempt lists it.
+    fs.fail(Call::List, "/repo/a", io_error(true));
+    // Twice: the folder could not be read.
+    fs.fail(Call::List, "/repo/b", io_error(true));
+    fs.fail(Call::List, "/repo/b", io_error(true));
+    let w = walk_with(&fs, Limits::default(), META_SLOTS);
+    assert_eq!(paths(&w), ["a/x.txt"]);
+    let cuts: Vec<(&str, &str)> = w
+        .cuts
+        .iter()
+        .map(|c| (c.limit.as_ref(), c.detail.as_ref()))
+        .collect();
+    assert_eq!(
+        cuts,
+        [("unreadable directories", "1 directory could not be read")]
+    );
+    // The root's own transient error gets one more attempt too.
+    let fs = Jittery::new(59);
+    fs.inner.seed([("/repo/a/x.txt", "x")]);
+    fs.fail(Call::List, "/repo", io_error(true));
+    let w = walk_with(&fs, Limits::default(), META_SLOTS);
+    assert_eq!(paths(&w), ["a/x.txt"]);
 }
 
 fn wanted(path: &str, role: FileRole, max_bytes: u64) -> Wanted {

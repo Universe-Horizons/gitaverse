@@ -205,6 +205,8 @@ struct Jitter {
     in_flight: HashMap<Call, usize>,
     /// The most calls in flight at once, per kind.
     most: HashMap<Call, usize>,
+    /// The most stats and listings in flight at once, together.
+    most_meta: usize,
     /// Failures queued per call and path.
     faults: HashMap<(Call, PathBuf), VecDeque<AppError>>,
     /// Sizes `stat` reports whatever the content.
@@ -326,6 +328,11 @@ impl Jittery {
         self.lock().most.get(&call).copied().unwrap_or(0)
     }
 
+    /// The most stats and listings that were in flight at once, together.
+    pub(crate) fn most_meta(&self) -> usize {
+        self.lock().most_meta
+    }
+
     /// Records `call` of `path` as it is made: answers how many times it gives way, the failure
     /// queued for it, and the call in flight.
     fn begin(&self, call: Call, path: &Path) -> (u64, Option<AppError>, Flight<'_>) {
@@ -344,6 +351,9 @@ impl Jittery {
                 };
                 let most = state.most.entry(call).or_default();
                 *most = (*most).max(n);
+                let meta = state.in_flight.get(&Call::Stat).copied().unwrap_or(0)
+                    + state.in_flight.get(&Call::List).copied().unwrap_or(0);
+                state.most_meta = state.most_meta.max(meta);
             }
             let fault = state
                 .faults

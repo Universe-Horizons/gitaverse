@@ -248,7 +248,16 @@ impl ArchitectureService {
         };
 
         let walk_start = clock.monotonic();
-        let walked = walk(fs, &root.path, &ignored, limits, progress, opts).await?;
+        let walked = walk(
+            fs,
+            &root.path,
+            &ignored,
+            limits,
+            &self.meta_slots,
+            progress,
+            opts,
+        )
+        .await?;
         let dirs_unreadable = walked
             .cuts
             .iter()
