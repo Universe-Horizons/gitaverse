@@ -6,18 +6,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use futures_lite::future::ready;
 use gitaverse_app_analysis::repo_key;
 use gitaverse_arch_detect::{
     Budget, CACHE_TAG, DETECTORS_VERSION, DiscoverOptions, ReadPlan, plan, skip_dir,
 };
-use gitaverse_domain::{Oid, RepoId, RepoRelativePath, RepositoryInfo, Revspec, TreeEntryType};
-use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Message, Result};
+use gitaverse_domain::{
+    Blob, Oid, RepoId, RepoRelativePath, RepositoryInfo, Revspec, TreeEntryType,
+};
+use gitaverse_kernel::{AppError, BoxFuture, CallOptions, ErrorCode, Message, Result};
 use gitaverse_ports::{BlobPort, BlobReadOptions, GitEngine};
 
+use crate::ahead::Ahead;
 use crate::barrier::redact_matched;
 use crate::cache::CachedModel;
 use crate::excerpt::{MAX_EXCERPT_BYTES, excerpt_of};
-use crate::model::{Cut, SourceFile, TreeEntry};
+use crate::model::{Cut, SourceFile, TreeEntry, Wanted};
 use crate::paths::{check_relative, invalid};
 use crate::records::{DiscoveredAt, Excerpt};
 use crate::service::ArchitectureService;
@@ -25,6 +29,10 @@ use crate::walk::{MAX_FILES, Read, Tally, cut};
 
 /// The mode git gives a symbolic link: neither followed nor read, as in the working folder.
 const SYMLINK_MODE: &str = "120000";
+
+/// How many blobs of a commit are read ahead of the one decided on: git's object reader keeps
+/// two processes per repository, so a few requests queued keep both busy.
+pub(crate) const BLOB_AHEAD: usize = 4;
 
 /// The files of a commit, as discovery sees them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -107,11 +115,45 @@ pub(crate) async fn list(
     Ok(Listed { tree, cuts })
 }
 
+/// The size the listing gives `w` (0 when it gives none), and whether its blob is to be read
+/// at all: not when it is over its `max_bytes` or its path is not a repository path.
+fn blob_to_read(w: &Wanted, sizes: &BTreeMap<&str, u64>) -> (u64, bool) {
+    let size = sizes.get(&*w.path).copied().unwrap_or(0);
+    let wanted = size <= w.max_bytes && RepoRelativePath::parse(&w.path).is_ok();
+    (size, wanted)
+}
+
+/// The blob of `w` in the commit `rev`, cut at its `max_bytes`.
+fn read_blob<'a>(
+    blob: &'a dyn BlobPort,
+    info: &'a RepositoryInfo,
+    rev: &'a Revspec,
+    w: &Wanted,
+    opts: &'a CallOptions,
+) -> BoxFuture<'a, Result<Blob>> {
+    let path = RepoRelativePath::parse(&w.path);
+    let options = BlobReadOptions {
+        max_bytes: Some(w.max_bytes),
+    };
+    Box::pin(async move {
+        let path = path?;
+        // No read starts after Stop, even one queued before it.
+        opts.cancel.check()?;
+        blob.read(info, rev, &path, &options, opts).await
+    })
+}
+
 /// Reads the files of `plan` from the commit `rev` with [`BlobPort::read`] and each file's
 /// byte cap: a truncated blob is over its size limit and skipped, a binary blob is skipped, the
 /// rest is decoded lossily, and a file of role `EnvNames` passes through `env_names_only` before
 /// it is stored. A blob that is missing is skipped; one that cannot be read is skipped and
 /// counted. The bytes in all stay within `max_total_bytes` (from the listing's sizes).
+///
+/// Up to [`BLOB_AHEAD`] blobs are read ahead of the file decided on, and every decision is made
+/// in plan order, exactly as reading one blob at a time would make it. A blob starts only when
+/// the bytes in all leave room for it, counting the blobs started and not yet decided at their
+/// listed sizes, so no blob that the cut leaves out is read, and only Stop drops a read in
+/// flight (git's object reader replaces a process whose answer was dropped).
 ///
 /// # Errors
 ///
@@ -129,11 +171,47 @@ pub(crate) async fn read(
         .iter()
         .filter_map(|t| t.size.map(|s| (&*t.path, s)))
         .collect();
+    let wanted = &plan.wanted;
     let mut out = Read::default();
     let mut tally = Tally::default();
-    for w in &plan.wanted {
+    let mut ahead: Ahead<'_, Option<Result<Blob>>> = Ahead::new();
+    // The next planned file to consider starting, and the listed sizes of the blobs started and
+    // not yet decided.
+    let mut next = 0_usize;
+    let mut ahead_bytes = 0_u64;
+    for (i, w) in wanted.iter().enumerate() {
         opts.cancel.check()?;
-        let size = sizes.get(&*w.path).copied().unwrap_or(0);
+        while next < i.saturating_add(BLOB_AHEAD)
+            && tally.over_total == 0
+            && let Some(ahead_of) = wanted.get(next)
+        {
+            let (size, to_read) = blob_to_read(ahead_of, &sizes);
+            if !to_read {
+                ahead.push(Box::pin(ready(None)));
+                next += 1;
+                continue;
+            }
+            if tally.total.saturating_add(ahead_bytes).saturating_add(size) > max_total_bytes {
+                break;
+            }
+            opts.cancel.check()?;
+            let reading = read_blob(blob, info, rev, ahead_of, opts);
+            ahead.push(Box::pin(async move { Some(reading.await) }));
+            ahead_bytes = ahead_bytes.saturating_add(size);
+            next += 1;
+        }
+        let (size, to_read) = blob_to_read(w, &sizes);
+        let fetched = if i < next {
+            if to_read {
+                ahead_bytes = ahead_bytes.saturating_sub(size);
+            }
+            ahead.next().await.flatten()
+        } else {
+            next = i + 1;
+            None
+        };
+
+        // The decisions of a read of one blob at a time, in plan order.
         if size > w.max_bytes {
             tally.too_long += 1;
             continue;
@@ -141,14 +219,17 @@ pub(crate) async fn read(
         if tally.over(size, max_total_bytes) {
             continue;
         }
-        let Ok(path) = RepoRelativePath::parse(&w.path) else {
+        if RepoRelativePath::parse(&w.path).is_err() {
             tally.unreadable += 1;
             continue;
+        }
+        let found = match fetched {
+            Some(found) => found,
+            // Not started: nothing is ahead of it (the bytes in all left no room before the
+            // files ahead of it were decided), so it is read now.
+            None => ahead.beside(read_blob(blob, info, rev, w, opts)).await,
         };
-        let options = BlobReadOptions {
-            max_bytes: Some(w.max_bytes),
-        };
-        let found = match blob.read(info, rev, &path, &options, opts).await {
+        let found = match found {
             Ok(found) => found,
             Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
             Err(e) if e.code() == ErrorCode::NotFound => continue,
