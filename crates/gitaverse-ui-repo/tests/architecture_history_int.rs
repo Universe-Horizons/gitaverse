@@ -356,8 +356,15 @@ async fn ready_plan(store: &AppStore) -> (Arc<ArchExportPlan>, ExportChangesChoi
 #[test]
 fn what_changed_since_30_days_ago_is_exported_pinned_and_written_again_unchanged() {
     const DAY_S: i64 = 86_400;
-    // 10 Dec 2026, noon UTC; the commits 40, 10 and 2 days before.
-    let moment: i64 = 1_796_904_000;
+    // Now, by the clock the store's "30 days ago" reads, and the commits 40, 10 and 2 days
+    // before it: 30 days ago always falls between the first two, whatever the day.
+    let moment = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap();
     let iso = IsolatedGitEnv::new();
     let root = iso.root().join("shop");
     let dates = [moment - 40 * DAY_S, moment - 10 * DAY_S, moment - 2 * DAY_S];

@@ -92,19 +92,20 @@ pub async fn sleep(ms: u64) {
     smol::Timer::after(Duration::from_millis(ms)).await;
 }
 
-/// Polls `check` every 100 ms until it holds or 15 s pass (TS `eventually` with
-/// `{ timeoutMs: 15_000, intervalMs: 100 }`).
+/// Polls `check` every 100 ms until it holds or 60 s pass. A check that holds returns at once;
+/// the long deadline is for a slow CI runner with the whole workspace's tests beside it, where
+/// the TS default of 15 s ran out.
 pub async fn eventually<F, Fut>(mut check: F)
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,
 {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         if check().await {
             return;
         }
-        assert!(Instant::now() < deadline, "condition not met within 15 s");
+        assert!(Instant::now() < deadline, "condition not met within 60 s");
         sleep(100).await;
     }
 }
