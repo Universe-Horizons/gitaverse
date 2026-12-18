@@ -41,6 +41,7 @@ mod cache;
 mod commit;
 mod excerpt;
 mod export;
+mod fingerprint;
 mod flows;
 mod paths;
 mod records;

@@ -32,6 +32,14 @@ impl Probe {
         Arc::new(Self::default())
     }
 
+    /// A probe over `inner` (for example a file system whose times come from a clock).
+    pub(crate) fn over(inner: InMemoryFileSystem) -> Arc<Self> {
+        Arc::new(Self {
+            inner,
+            ..Self::default()
+        })
+    }
+
     /// `read_dir` and `read_file` of `path` fail with `Io`.
     pub(crate) fn unreadable(&self, path: &str) {
         self.unreadable

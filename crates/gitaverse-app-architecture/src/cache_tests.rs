@@ -188,3 +188,252 @@ fn clear_removes_every_document_of_the_cache() {
     assert_eq!(store.names(), Vec::<String>::new());
     assert_eq!(block_on(c.get("repo", &oid(1), &o())).unwrap(), None);
 }
+
+// ------------------------------------------------------------------ the last model of a folder
+
+use std::path::PathBuf;
+
+use gitaverse_arch_detect::Budget;
+use gitaverse_testing::DocumentStoreOp;
+
+use crate::paths::Root;
+use crate::walk::Limits;
+
+fn root(real: &str) -> Root {
+    Root {
+        path: PathBuf::from(real),
+        real: PathBuf::from(real),
+    }
+}
+
+/// The key of the full read of the folder `real`.
+fn key(real: &str) -> String {
+    folder_key(&root(real), Limits::default(), &Budget::default(), false)
+}
+
+/// A model padded with `padding` bytes.
+fn model(padding: usize) -> ArchModel {
+    entry("0", padding).model
+}
+
+fn put(c: &ModelCache, key: &str, fingerprint: &str, padding: usize) -> bool {
+    block_on(c.put_folder(key, fingerprint, 7, &model(padding), &o())).unwrap()
+}
+
+fn get(c: &ModelCache, key: &str, fingerprint: &str) -> Option<(u32, ArchModel)> {
+    block_on(c.folder(key, fingerprint, &o())).unwrap()
+}
+
+fn writes(store: &InMemoryDocumentStore) -> Vec<String> {
+    store.writes().into_iter().map(|w| w.name).collect()
+}
+
+#[test]
+fn a_folder_key_names_the_folder_the_shape_of_the_read_and_the_detectors() {
+    let full = key("/work/shop");
+    assert_eq!(
+        full.len(),
+        16 + 1 + 8 + 1 + DETECTORS_VERSION.to_string().len()
+    );
+    assert!(full.ends_with(&format!("-{DETECTORS_VERSION}")));
+    assert_eq!(full, key("/work/shop"));
+    assert_ne!(full, key("/work/shop-2"));
+    let shop = root("/work/shop");
+    let others = [
+        folder_key(&shop, Limits::default(), &Budget::default(), true),
+        folder_key(&shop, Limits::default(), &Budget::quick(), false),
+        folder_key(
+            &shop,
+            Limits {
+                max_dirs: 2_000,
+                max_files: 2_000,
+            },
+            &Budget::default(),
+            false,
+        ),
+    ];
+    for other in &others {
+        assert_ne!(other, &full);
+        assert_eq!(other.get(..16), full.get(..16), "the same folder");
+    }
+}
+
+#[test]
+fn a_folder_entry_is_found_again_by_its_key_and_fingerprint_only() {
+    let (c, _) = cache();
+    let shop = key("/work/shop");
+    assert!(put(&c, &shop, "fp-1", 10));
+    assert_eq!(get(&c, &shop, "fp-1"), Some((7, model(10))));
+    assert_eq!(get(&c, &shop, "fp-2"), None);
+    assert_eq!(get(&c, &key("/work/other"), "fp-1"), None);
+    let quick = folder_key(
+        &root("/work/shop"),
+        Limits::default(),
+        &Budget::quick(),
+        false,
+    );
+    assert_eq!(get(&c, &quick, "fp-1"), None);
+    // Storing again replaces it.
+    assert!(put(&c, &shop, "fp-2", 20));
+    assert_eq!(get(&c, &shop, "fp-1"), None);
+    assert_eq!(get(&c, &shop, "fp-2"), Some((7, model(20))));
+    assert_eq!(block_on(c.folder_keys(&o())).unwrap(), [shop]);
+}
+
+#[test]
+fn a_folder_entry_of_another_detectors_version_or_unlisted_is_never_returned() {
+    let (c, store) = cache();
+    let shop = key("/work/shop");
+    assert!(put(&c, &shop, "fp", 10));
+    let name = folder_document(&shop);
+    let body = |detectors: u32, model_detectors: u32| {
+        let mut m = model(10);
+        m.detectors = model_detectors;
+        json!({ "detectors": detectors, "fingerprint": "fp", "filesKept": 7, "model": m })
+    };
+    // Under this version's name, but made by another version.
+    let version = store.version(&name);
+    block_on(store.write(
+        &name,
+        &body(DETECTORS_VERSION + 1, DETECTORS_VERSION),
+        version,
+        &o(),
+    ))
+    .unwrap();
+    assert_eq!(get(&c, &shop, "fp"), None);
+    // A record that says this version over a model of another.
+    let version = store.version(&name);
+    block_on(store.write(
+        &name,
+        &body(DETECTORS_VERSION, DETECTORS_VERSION + 1),
+        version,
+        &o(),
+    ))
+    .unwrap();
+    assert_eq!(get(&c, &shop, "fp"), None);
+    // A document that is not a folder entry.
+    let version = store.version(&name);
+    block_on(store.write(&name, &json!({ "nope": true }), version, &o())).unwrap();
+    assert_eq!(get(&c, &shop, "fp"), None);
+    // A document that `architecture/folders` does not list is not trusted.
+    let other = key("/work/other");
+    block_on(store.write(
+        &folder_document(&other),
+        &body(DETECTORS_VERSION, DETECTORS_VERSION),
+        None,
+        &o(),
+    ))
+    .unwrap();
+    assert_eq!(get(&c, &other, "fp"), None);
+}
+
+#[test]
+fn keeps_at_most_two_hundred_fifty_six_folder_entries_evicting_the_oldest() {
+    let (c, store) = cache();
+    let keys: Vec<String> = (0..=MAX_FOLDERS)
+        .map(|i| key(&format!("/work/p{i}")))
+        .collect();
+    for k in &keys {
+        assert!(put(&c, k, "fp", 1));
+    }
+    let kept = block_on(c.folder_keys(&o())).unwrap();
+    assert_eq!(kept.len(), MAX_FOLDERS);
+    assert_eq!(kept.first(), keys.get(1));
+    assert_eq!(get(&c, &keys[0], "fp"), None);
+    assert!(!store.names().contains(&folder_document(&keys[0])));
+    assert!(get(&c, &keys[MAX_FOLDERS], "fp").is_some());
+}
+
+#[test]
+fn keeps_at_most_sixty_four_mebibytes_of_folder_entries_and_refuses_one_over_eight() {
+    let (c, store) = cache();
+    let big = 7_900_000;
+    let keys: Vec<String> = (0..9).map(|i| key(&format!("/work/p{i}"))).collect();
+    for k in &keys {
+        assert!(put(&c, k, "fp", big));
+    }
+    let kept = block_on(c.folder_keys(&o())).unwrap();
+    assert_eq!(
+        kept.len(),
+        8,
+        "eight entries of 7.9 MB fit in 64 MiB, nine do not"
+    );
+    assert_eq!(get(&c, &keys[0], "fp"), None);
+    assert!(u64::try_from(8 * big).unwrap() <= MAX_FOLDER_BYTES);
+    let huge = key("/work/huge");
+    assert!(!put(&c, &huge, "fp", 8_400_000));
+    assert!(!store.names().contains(&folder_document(&huge)));
+}
+
+#[test]
+fn a_hit_writes_nothing_and_the_entries_hit_are_evicted_last() {
+    let (c, store) = cache();
+    let big = 7_900_000;
+    let keys: Vec<String> = (0..10).map(|i| key(&format!("/work/p{i}"))).collect();
+    for k in &keys[..8] {
+        assert!(put(&c, k, "fp", big));
+    }
+    let before = store.writes().len();
+    assert!(get(&c, &keys[0], "fp").is_some());
+    assert!(get(&c, &keys[2], "fp").is_some());
+    assert!(get(&c, &keys[0], "other").is_none(), "a miss");
+    assert_eq!(
+        store.writes().len(),
+        before,
+        "hits and misses write nothing"
+    );
+    // The next store makes the entries hit the newest, in the order they were hit: the
+    // oldest entry not hit is evicted.
+    assert!(put(&c, &keys[8], "fp", big));
+    let order: Vec<String> = [3, 4, 5, 6, 7, 0, 2, 8]
+        .iter()
+        .map(|&i| keys[i].clone())
+        .collect();
+    assert_eq!(block_on(c.folder_keys(&o())).unwrap(), order);
+    assert!(!store.names().contains(&folder_document(&keys[1])));
+    // The hits were used once: the next store evicts the oldest again.
+    assert!(put(&c, &keys[9], "fp", big));
+    assert_eq!(get(&c, &keys[3], "fp"), None);
+    assert!(get(&c, &keys[0], "fp").is_some());
+}
+
+#[test]
+fn folder_entries_never_write_the_index_of_commit_models() {
+    let (c, store) = cache();
+    let shop = key("/work/shop");
+    assert!(put(&c, &shop, "fp", 10));
+    let other = key("/work/other");
+    assert!(put(&c, &other, "fp", 10));
+    assert!(get(&c, &shop, "fp").is_some());
+    let written = writes(&store);
+    assert!(
+        !written.iter().any(|n| n == "architecture/index"),
+        "{written:?}"
+    );
+    assert!(!store.names().contains(&"architecture/index".to_owned()));
+    // And the commit models never touch the folder entries.
+    block_on(c.put("repo", &entry(&oid(1), 10), &o())).unwrap();
+    assert_eq!(block_on(c.folder_keys(&o())).unwrap(), [shop, other]);
+}
+
+#[test]
+fn clear_removes_the_folder_entries_and_their_list() {
+    let (c, store) = cache();
+    let shop = key("/work/shop");
+    assert!(put(&c, &shop, "fp", 10));
+    block_on(c.put("repo", &entry(&oid(1), 10), &o())).unwrap();
+    assert!(store.names().contains(&"architecture/folders".to_owned()));
+    block_on(c.clear(&o())).unwrap();
+    assert_eq!(store.names(), Vec::<String>::new());
+    assert_eq!(get(&c, &shop, "fp"), None);
+}
+
+#[test]
+fn a_store_that_fails_fails_the_folder_operations_with_its_error() {
+    let (c, store) = cache();
+    let shop = key("/work/shop");
+    store.fail_next(DocumentStoreOp::Write, ErrorCode::Io);
+    assert!(block_on(c.put_folder(&shop, "fp", 1, &model(1), &o())).is_err());
+    store.fail_next(DocumentStoreOp::Read, ErrorCode::Io);
+    assert!(block_on(c.folder(&shop, "fp", &o())).is_err());
+}

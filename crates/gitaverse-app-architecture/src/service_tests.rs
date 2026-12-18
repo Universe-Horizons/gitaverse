@@ -1,6 +1,7 @@
 //! The service over an in-memory file system, a resolver with no open repository, fixed layers
 //! and the inline pool.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use gitaverse_app_analysis::InlinePool;
@@ -8,7 +9,10 @@ use gitaverse_arch_export::{END_MARKER, START_MARKER};
 use gitaverse_domain::RepositoryInfo;
 use gitaverse_kernel::CancellationToken;
 use gitaverse_ports::GitEngine;
-use gitaverse_testing::{FakeClock, InMemoryDocumentStore, InMemoryFileSystem};
+use gitaverse_testing::{
+    DocumentStoreOp, FakeClock, InMemoryDocumentStore, InMemoryFileSystem,
+    InMemoryFileSystemOptions,
+};
 
 use super::*;
 use crate::fs_tests::{Call, Jittery, Probe};
@@ -360,6 +364,346 @@ fn a_scan_and_the_quick_summaries_share_the_slots() {
         fs.most(Call::Stat)
     );
     assert!(fs.most(Call::Read) > 1 && fs.most(Call::Stat) > 1);
+}
+
+// -------------------------------------------------------------------------------- reuse
+
+/// A clock in 2033: every file seeded before it is older.
+fn later() -> FakeClock {
+    FakeClock::starting_at(Duration::from_secs(2_000_000_000), Duration::ZERO)
+}
+
+/// The service over `fs` and `store`, on `clock`.
+fn service_in(
+    fs: Arc<dyn FileSystemPort>,
+    store: &Arc<InMemoryDocumentStore>,
+    clock: &FakeClock,
+) -> ArchitectureService {
+    ArchitectureService::new(ArchitectureDeps {
+        fs,
+        repos: Arc::new(NoRepos),
+        settings: Arc::new(NoLayers),
+        documents: Arc::clone(store) as Arc<dyn DocumentStorePort>,
+        clock: Arc::new(clock.clone()),
+        pool: Arc::new(InlinePool),
+        gateway: None,
+        analysis_settings: Arc::new(crate::fakes_tests::FixedAnalysis::default()),
+        random: Arc::new(crate::fakes_tests::CountingRandom::default()),
+    })
+}
+
+/// The shop with 130 more source files, and its service on a store of its own, in 2033.
+fn reuse_rig() -> (Arc<Probe>, ArchitectureService, Arc<InMemoryDocumentStore>) {
+    let fs = Probe::new();
+    seed_shop(&fs.inner, "/repo", 130);
+    let store = Arc::new(InMemoryDocumentStore::new());
+    let s = service_in(Arc::clone(&fs) as Arc<dyn FileSystemPort>, &store, &later());
+    (fs, s, store)
+}
+
+/// A discovery of `/repo` and its progress.
+fn discover_recorded(s: &ArchitectureService) -> (Discovered, Vec<Progress>) {
+    let seen = Mutex::new(Vec::new());
+    let record = |p: Progress| seen.lock().unwrap().push(p);
+    let d = smol::block_on(s.discover("/repo", None, &record, &o())).unwrap();
+    (d, seen.into_inner().unwrap())
+}
+
+/// The files (not the folders) the probe read after its first `from` calls.
+fn files_read_since(fs: &Probe, from: usize) -> Vec<PathBuf> {
+    fs.reads()
+        .get(from..)
+        .unwrap_or_default()
+        .iter()
+        .filter(|p| fs.inner.peek(&p.to_string_lossy()).is_some())
+        .cloned()
+        .collect()
+}
+
+/// The keys of the folder entries kept.
+fn kept(s: &ArchitectureService) -> Vec<String> {
+    smol::block_on(s.cache.folder_keys(&o())).unwrap()
+}
+
+fn gone() -> AppError {
+    AppError::new(
+        ErrorCode::NotFound,
+        Message::new("testing.gone", "It is gone."),
+    )
+}
+
+#[test]
+fn a_second_discovery_with_nothing_changed_reads_no_planned_file() {
+    let (fs, s, store) = reuse_rig();
+    let (first, first_progress) = discover_recorded(&s);
+    assert!(first.model.coverage.files_read > 100);
+    assert_eq!(kept(&s).len(), 1);
+    let writes = store.writes().len();
+    let from = fs.reads().len();
+    let (second, second_progress) = discover_recorded(&s);
+    assert_eq!(files_read_since(&fs, from), Vec::<PathBuf>::new());
+    assert!(fs.reads().len() > from, "the walk lists the folders again");
+    assert_eq!(second.model, first.model);
+    assert_eq!(
+        second_progress, first_progress,
+        "the progress of the reading is the same"
+    );
+    let reading: Vec<u32> = second_progress
+        .iter()
+        .filter(|p| p.phase != Phase::Listing)
+        .map(|p| p.files)
+        .collect();
+    let n = u32::try_from(first.model.coverage.files_read).unwrap();
+    assert_eq!(reading, [50, 100, n, n]);
+    assert_eq!(second.saved, first.saved);
+    assert_eq!(store.writes().len(), writes, "a hit writes nothing");
+}
+
+#[test]
+fn a_planned_file_whose_time_moved_is_read_again_and_the_model_shows_its_change() {
+    let (fs, s, _) = reuse_rig();
+    let (first, _) = discover_recorded(&s);
+    let image = |d: &Discovered| {
+        d.model
+            .containers
+            .iter()
+            .find(|c| &*c.name == "db")
+            .and_then(|c| c.image.as_deref().map(str::to_owned))
+    };
+    assert_eq!(image(&first).as_deref(), Some("postgres:16"));
+    // The same size: only its time and its bytes change.
+    let compose = fs.inner.peek_text("/repo/docker-compose.yml").unwrap();
+    fs.inner.seed([(
+        "/repo/docker-compose.yml",
+        compose.replace("postgres:16", "postgres:17").as_str(),
+    )]);
+    let from = fs.reads().len();
+    let (second, _) = discover_recorded(&s);
+    assert!(
+        files_read_since(&fs, from).len() > 100,
+        "everything is read again"
+    );
+    assert_eq!(image(&second).as_deref(), Some("postgres:17"));
+}
+
+#[test]
+fn an_unplanned_file_added_or_removed_reads_everything_again() {
+    let (fs, s, _) = reuse_rig();
+    let (first, _) = discover_recorded(&s);
+    fs.inner.seed([("/repo/notes/todo.txt", "later")]);
+    let from = fs.reads().len();
+    let (with_notes, _) = discover_recorded(&s);
+    assert!(files_read_since(&fs, from).len() > 100);
+    assert_eq!(
+        with_notes.model.coverage.files_listed,
+        first.model.coverage.files_listed + 1
+    );
+    smol::block_on(fs.inner.remove(
+        Path::new("/repo/notes/todo.txt"),
+        &gitaverse_ports::RemoveOptions::default(),
+        &o(),
+    ))
+    .unwrap();
+    let from = fs.reads().len();
+    let (without, _) = discover_recorded(&s);
+    assert!(files_read_since(&fs, from).len() > 100);
+    assert_eq!(without.model, first.model);
+}
+
+#[test]
+fn a_scan_with_an_unreadable_folder_or_file_or_a_vanished_file_is_never_kept() {
+    // A folder.
+    let (fs, s, _) = reuse_rig();
+    fs.unreadable("/repo/src/routes");
+    let (d, _) = discover_recorded(&s);
+    assert!(
+        d.model
+            .coverage
+            .cuts
+            .iter()
+            .any(|c| &*c.limit == LIMIT_UNREADABLE_DIRS)
+    );
+    assert_eq!(kept(&s), Vec::<String>::new());
+
+    // A file.
+    let (fs, s, _) = reuse_rig();
+    fs.unreadable("/repo/package.json");
+    let (d, _) = discover_recorded(&s);
+    assert!(
+        d.model
+            .coverage
+            .cuts
+            .iter()
+            .any(|c| &*c.limit == LIMIT_UNREADABLE_FILES)
+    );
+    assert_eq!(kept(&s), Vec::<String>::new());
+    let from = fs.reads().len();
+    discover_recorded(&s);
+    assert_ne!(
+        files_read_since(&fs, from),
+        Vec::<PathBuf>::new(),
+        "read again"
+    );
+
+    // A file the stat found that is gone when it is read.
+    let fs = Jittery::new(31);
+    seed_shop(&fs.inner, "/repo", 3);
+    fs.fail(Call::Read, "/repo/package.json", gone());
+    let s = service_in(
+        Arc::clone(&fs) as Arc<dyn FileSystemPort>,
+        &Arc::new(InMemoryDocumentStore::new()),
+        &later(),
+    );
+    smol::block_on(s.discover("/repo", None, &quiet, &o())).unwrap();
+    assert_eq!(kept(&s), Vec::<String>::new());
+    // The next scan finds it again and keeps its model.
+    smol::block_on(s.discover("/repo", None, &quiet, &o())).unwrap();
+    assert_eq!(kept(&s).len(), 1);
+}
+
+#[test]
+fn ignore_rules_that_cannot_be_read_are_never_kept() {
+    let (fs, s, _) = reuse_rig();
+    let id = RepoId::parse("repo-1").unwrap();
+    let d = smol::block_on(s.discover("/repo", Some(&id), &quiet, &o())).unwrap();
+    assert!(
+        d.model
+            .coverage
+            .cuts
+            .iter()
+            .any(|c| &*c.limit == LIMIT_IGNORE_RULES)
+    );
+    assert_eq!(kept(&s), Vec::<String>::new());
+    let from = fs.reads().len();
+    smol::block_on(s.discover("/repo", Some(&id), &quiet, &o())).unwrap();
+    assert_ne!(files_read_since(&fs, from), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_file_written_within_two_seconds_is_kept_only_once_it_settled() {
+    let clock = later();
+    let fs = Probe::over(InMemoryFileSystem::with_options(
+        InMemoryFileSystemOptions {
+            clock: Some(Arc::new(clock.clone())),
+            ..InMemoryFileSystemOptions::default()
+        },
+    ));
+    seed_shop(&fs.inner, "/repo", 3);
+    let s = service_in(
+        Arc::clone(&fs) as Arc<dyn FileSystemPort>,
+        &Arc::new(InMemoryDocumentStore::new()),
+        &clock,
+    );
+    discover_recorded(&s);
+    assert_eq!(kept(&s), Vec::<String>::new(), "written just now");
+    clock.advance(Duration::from_secs(1));
+    discover_recorded(&s);
+    assert_eq!(kept(&s), Vec::<String>::new(), "written a second ago");
+    clock.advance(Duration::from_secs(2));
+    discover_recorded(&s);
+    assert_eq!(kept(&s).len(), 1, "written three seconds ago");
+    let from = fs.reads().len();
+    discover_recorded(&s);
+    assert_eq!(files_read_since(&fs, from), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_quick_summary_and_a_discovery_of_one_folder_keep_entries_of_their_own() {
+    let (fs, s, _) = reuse_rig();
+    let roots = vec!["/repo".to_owned()];
+    let first = smol::block_on(s.summaries(&roots, &o())).unwrap();
+    let (found, _) = discover_recorded(&s);
+    assert_eq!(kept(&s).len(), 2);
+    let from = fs.reads().len();
+    let again = smol::block_on(s.summaries(&roots, &o())).unwrap();
+    let (found_again, _) = discover_recorded(&s);
+    assert_eq!(files_read_since(&fs, from), Vec::<PathBuf>::new());
+    assert_eq!(again, first);
+    assert_eq!(found_again.model, found.model);
+}
+
+#[test]
+fn a_stop_during_the_check_or_the_reading_keeps_nothing() {
+    // During the walk.
+    let (fs, s, store) = reuse_rig();
+    let token = CancellationToken::new();
+    fs.cancel_on("/repo/src", token.clone());
+    let e = smol::block_on(s.discover("/repo", None, &quiet, &CallOptions::with_cancel(token)))
+        .unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Cancelled);
+    assert_eq!(store.writes(), Vec::new());
+
+    // During the reading.
+    let fs = Jittery::new(37);
+    seed_shop(&fs.inner, "/repo", 40);
+    let store = Arc::new(InMemoryDocumentStore::new());
+    let s = service_in(Arc::clone(&fs) as Arc<dyn FileSystemPort>, &store, &later());
+    let token = CancellationToken::new();
+    fs.cancel_on_read(5, token.clone());
+    let e = smol::block_on(s.discover("/repo", None, &quiet, &CallOptions::with_cancel(token)))
+        .unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Cancelled);
+    assert_eq!(store.writes(), Vec::new());
+    assert_eq!(kept(&s), Vec::<String>::new());
+}
+
+#[test]
+fn after_the_cache_is_cleared_the_next_discovery_reads_again() {
+    let (fs, s, _) = reuse_rig();
+    discover_recorded(&s);
+    assert_eq!(kept(&s).len(), 1);
+    smol::block_on(s.clear_cache(&o())).unwrap();
+    assert_eq!(kept(&s), Vec::<String>::new());
+    let from = fs.reads().len();
+    discover_recorded(&s);
+    assert!(files_read_since(&fs, from).len() > 100);
+}
+
+#[test]
+fn a_model_kept_by_one_build_is_never_reused_by_another() {
+    let fs = Probe::new();
+    seed_shop(&fs.inner, "/repo", 3);
+    let store = Arc::new(InMemoryDocumentStore::new());
+    let one = service_in(Arc::clone(&fs) as Arc<dyn FileSystemPort>, &store, &later())
+        .with_build("0.0.0+aaaaaaaaaaaa");
+    discover_recorded(&one);
+    let from = fs.reads().len();
+    discover_recorded(&one);
+    assert_eq!(
+        files_read_since(&fs, from),
+        Vec::<PathBuf>::new(),
+        "the same build reuses it"
+    );
+    let other = service_in(Arc::clone(&fs) as Arc<dyn FileSystemPort>, &store, &later())
+        .with_build("0.0.0+bbbbbbbbbbbb");
+    let from = fs.reads().len();
+    discover_recorded(&other);
+    assert_ne!(
+        files_read_since(&fs, from),
+        Vec::<PathBuf>::new(),
+        "another build reads again"
+    );
+}
+
+#[test]
+fn a_store_that_fails_never_fails_the_scan() {
+    let (fs, s, store) = reuse_rig();
+    store.fail_next(DocumentStoreOp::Write, ErrorCode::Io);
+    let (d, _) = discover_recorded(&s);
+    assert_eq!(&*d.model.system.name, "demo");
+    assert_eq!(kept(&s), Vec::<String>::new());
+    // Nothing was kept, so the next scan reads again, and keeps it.
+    let from = fs.reads().len();
+    let (again, _) = discover_recorded(&s);
+    assert_ne!(files_read_since(&fs, from), Vec::<PathBuf>::new());
+    assert_eq!(again.model, d.model);
+    assert_eq!(kept(&s).len(), 1);
+    // A store that cannot be read is a miss: the folder is read.
+    store.fail_next(DocumentStoreOp::Read, ErrorCode::Io);
+    let from = fs.reads().len();
+    let (third, _) = discover_recorded(&s);
+    assert_ne!(files_read_since(&fs, from), Vec::<PathBuf>::new());
+    assert_eq!(third.model, d.model);
 }
 
 // ---------------------------------------------------------------------- the second barrier

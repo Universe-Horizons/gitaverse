@@ -38,6 +38,12 @@ pub(crate) const MAX_FILES: u64 = 200_000;
 /// How often (in files) the walk and the reading report their progress.
 pub(crate) const PROGRESS_EVERY: u32 = 50;
 
+/// The limit of the cut of the folders the walk could not list.
+pub(crate) const LIMIT_UNREADABLE_DIRS: &str = "unreadable directories";
+
+/// The limit of the cut of the files that could not be stat-ed or read.
+pub(crate) const LIMIT_UNREADABLE_FILES: &str = "unreadable files";
+
 /// The most planned files the service reads at once: every scan and every quick summary
 /// together, through the service's `read_slots`. A file whose content lives only in a cloud
 /// drive is downloaded by its first read; measured on such files, reading 1, 8, 32 and 64 at a
@@ -228,7 +234,7 @@ pub(crate) async fn walk(
     }
     if unreadable > 0 {
         out.cuts.push(cut(
-            "unreadable directories",
+            LIMIT_UNREADABLE_DIRS,
             format!(
                 "{} could not be read",
                 count(unreadable, "directory", "directories")
@@ -335,7 +341,7 @@ impl Tally {
         }
         if self.unreadable > 0 {
             cuts.push(cut(
-                "unreadable files",
+                LIMIT_UNREADABLE_FILES,
                 format!(
                     "{} could not be read",
                     count(self.unreadable, "file", "files")

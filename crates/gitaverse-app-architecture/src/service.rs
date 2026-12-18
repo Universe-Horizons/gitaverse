@@ -8,7 +8,7 @@ use std::time::Duration;
 use async_lock::Semaphore;
 use gitaverse_app_analysis::{AnalysisSettingsSource, BlockingPool, ModelGateway, RepoResolver};
 use gitaverse_app_settings::{SettingsReadOptions, SettingsService, setting};
-use gitaverse_arch_detect::{Budget, DiscoverOptions, plan};
+use gitaverse_arch_detect::{Budget, DETECTORS_VERSION, DiscoverOptions, plan};
 use gitaverse_arch_export::{Changes, FileChange, FileWrite, plan_export, render};
 use gitaverse_change_map::LayerMap;
 use gitaverse_domain::{RepoId, RepositoryInfo};
@@ -19,12 +19,13 @@ use gitaverse_ports::{
 
 use crate::ages::AgeLimits;
 use crate::barrier::redact_matched;
-use crate::cache::ModelCache;
+use crate::cache::{ModelCache, folder_key};
 use crate::excerpt::{MAX_EXCERPT_BYTES, excerpt_of};
 use crate::export::{
     README, check_documents, check_since, document_of, file_of, line_count, recommended,
     sane_prefs, target_of,
 };
+use crate::fingerprint::{Input, fingerprint};
 use crate::flows::FlowsState;
 use crate::model::{
     ArchDocument, ArchModel, Cut, ExportPrefs, SourceFile, TreeEntry, with_removed,
@@ -32,10 +33,19 @@ use crate::model::{
 use crate::paths::{Root, check_relative, check_root, ensure_inside, invalid, is_binary};
 use crate::records::{Discovered, Excerpt, ExportPlan, ExportRequest, Phase, Progress, SavedFile};
 use crate::summary::QUICK_LIMITS;
-use crate::walk::{Limits, META_SLOTS, READ_SLOTS, cut, read, stat_planned, walk};
+use crate::walk::{
+    LIMIT_UNREADABLE_DIRS, LIMIT_UNREADABLE_FILES, Limits, META_SLOTS, PROGRESS_EVERY, READ_SLOTS,
+    Seen, cut, read, stat_planned, walk,
+};
 
 /// The limit of the cut made when the ignore rules of the repository cannot be read.
 pub(crate) const LIMIT_IGNORE_RULES: &str = "ignore rules";
+
+/// How recent (in milliseconds before its stats began) a planned file's modification may be for
+/// a scan's model to be kept for reuse. A file written that recently may change again within
+/// the granularity of its timestamp without its stat changing (git's racy rule); two seconds
+/// also cover FAT's timestamps.
+pub(crate) const RACY_MS: i64 = 2_000;
 
 /// The repository-relative path of the saved model.
 pub const SAVED_PATH: &str = ".gitaverse/architecture.json";
@@ -111,6 +121,8 @@ pub struct ArchitectureService {
     /// The stats of planned files and the listings of the walk in flight at once, by every
     /// scan and quick summary together ([`META_SLOTS`]; tests lower them).
     pub(crate) meta_slots: Arc<Semaphore>,
+    /// The app's build ([`with_build`](Self::with_build)); empty when the service was not told.
+    pub(crate) build: Arc<str>,
     /// Flows: prepared plans, runs in flight and the cache of results.
     pub(crate) flows: FlowsState,
 }
@@ -133,8 +145,18 @@ impl ArchitectureService {
             quick_limits: QUICK_LIMITS,
             read_slots: Arc::new(Semaphore::new(READ_SLOTS)),
             meta_slots: Arc::new(Semaphore::new(META_SLOTS)),
+            build: Arc::from(""),
             flows,
         }
+    }
+
+    /// The service, told the app's `build` (its version and commit). The last model of a
+    /// working folder is reused only by the build that made it: models made by another build
+    /// are never reused, so a new build reads every folder once again.
+    #[must_use]
+    pub fn with_build(mut self, build: impl Into<Arc<str>>) -> Self {
+        self.build = build.into();
+        self
     }
 
     /// The open repository `id`.
@@ -158,6 +180,16 @@ impl ArchitectureService {
     /// before anything else sees them, and every `matched` text of the model passes the
     /// credential rules once more. Every budget that is hit, every unreadable folder or file and
     /// ignore rules that could not be read are a cut of the model's coverage.
+    ///
+    /// Every planned file is stat-ed before any is read, and up to 32 files are read at once
+    /// (with every other scan and quick summary), decided in plan order, so the result is the
+    /// one of reading them one by one. The last model of each folder is kept in the app's
+    /// documents with the fingerprint of the scan that made it (see `fingerprint.rs`: the
+    /// tree, the rules and the stats of the planned files, never a file's content). When a
+    /// scan's fingerprint equals the kept one, no planned file is read and no detector runs:
+    /// the kept model is answered, after the progress a reading would have reported. A scan is
+    /// kept only when nothing in it was unreadable, no file vanished while it was read, the
+    /// ignore rules were read, and no planned file was modified within [`RACY_MS`] of its stats.
     ///
     /// # Errors
     ///
@@ -193,14 +225,17 @@ impl ArchitectureService {
         opts: &CallOptions,
     ) -> Result<Discovered> {
         let fs = self.deps.fs.as_ref();
+        let clock = self.deps.clock.as_ref();
         let root = check_root(fs, root, opts).await?;
         let mut cuts: Vec<Cut> = Vec::new();
+        let mut ignore_failed = false;
         let ignored = match repo {
             Some(id) => match self.ignored(&root, id, opts).await {
                 Ok(ignored) => ignored,
                 Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
                 Err(e) => {
                     tracing::debug!(code = %e.code(), "architecture: the ignore rules cannot be read");
+                    ignore_failed = true;
                     cuts.push(cut(
                         LIMIT_IGNORE_RULES,
                         "the repository's ignore rules could not be read, so ignored folders were walked"
@@ -212,46 +247,109 @@ impl ArchitectureService {
             None => BTreeSet::new(),
         };
 
-        let clock = self.deps.clock.as_ref();
         let walk_start = clock.monotonic();
         let walked = walk(fs, &root.path, &ignored, limits, progress, opts).await?;
+        let dirs_unreadable = walked
+            .cuts
+            .iter()
+            .any(|c| &*c.limit == LIMIT_UNREADABLE_DIRS);
         cuts.extend(walked.cuts);
         let planned = plan(&walked.tree, &budget);
         cuts.extend(planned.cuts.iter().cloned());
-        let stat_start = clock.monotonic();
-        let seen = stat_planned(fs, &root.path, &planned, &self.meta_slots, opts).await?;
-        let read_start = clock.monotonic();
-        let reading = read(
-            fs,
-            &root.path,
-            &planned,
-            &seen,
-            &self.read_slots,
-            budget.max_total_bytes,
-            progress,
-            opts,
-        )
-        .await?;
-        cuts.extend(reading.cuts);
-        opts.cancel.check()?;
-        let detect_start = clock.monotonic();
 
-        let files_read = u32::try_from(reading.files.len()).unwrap_or(u32::MAX);
-        progress(Progress {
-            phase: Phase::Assembling,
-            files: files_read,
+        // Every stat comes after this instant, the reference of the racy rule.
+        let stat_start = clock.monotonic();
+        let stats_began = clock.now();
+        let seen = stat_planned(fs, &root.path, &planned, &self.meta_slots, opts).await?;
+        let layers = self.deps.settings.layers(&root.path.to_string_lossy());
+        let key = folder_key(&root, limits, &budget, repo.is_some());
+        let fingerprint = fingerprint(&Input {
+            detectors: DETECTORS_VERSION,
+            build: &self.build,
+            root: &root,
+            limits,
+            budget: &budget,
+            layers: layers.as_ref(),
+            repo: repo.is_some(),
+            ignored: &ignored,
+            ignore_failed,
+            tree: &walked.tree,
+            cuts: &cuts,
+            test_data_files: planned.test_data_files,
+            wanted: &planned.wanted,
+            seen: &seen,
         });
-        let options = DiscoverOptions {
-            root_name: root.name(),
-            layers: self.deps.settings.layers(&root.path.to_string_lossy()),
-            cuts,
-            ..DiscoverOptions::default()
+        let read_start = clock.monotonic();
+        let kept = match self.cache.folder(&key, &fingerprint, opts).await {
+            Ok(kept) => kept,
+            Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
+            Err(e) => {
+                tracing::debug!(code = %e.code(), "architecture: the folder's model cannot be read");
+                None
+            }
         };
-        let mut model = self
-            .run_discover(walked.tree, reading.files, options)
+        let reused = kept.is_some();
+        let (model, redacted, detect_start) = if let Some((files_kept, model)) = kept {
+            // Nothing changed: the progress of the reading, and the model it made.
+            report_kept(files_kept, progress);
+            opts.cancel.check()?;
+            (model, 0, clock.monotonic())
+        } else {
+            let reading = read(
+                fs,
+                &root.path,
+                &planned,
+                &seen,
+                &self.read_slots,
+                budget.max_total_bytes,
+                progress,
+                opts,
+            )
             .await?;
-        let redacted = redact_matched(&mut model);
-        opts.cancel.check()?;
+            let keep = !dirs_unreadable
+                && !ignore_failed
+                && !reading.vanished
+                && !reading
+                    .cuts
+                    .iter()
+                    .any(|c| &*c.limit == LIMIT_UNREADABLE_FILES)
+                && settled(&seen, stats_began);
+            cuts.extend(reading.cuts);
+            opts.cancel.check()?;
+            let detect_start = clock.monotonic();
+
+            let files_kept = u32::try_from(reading.files.len()).unwrap_or(u32::MAX);
+            progress(Progress {
+                phase: Phase::Assembling,
+                files: files_kept,
+            });
+            let options = DiscoverOptions {
+                root_name: root.name(),
+                layers,
+                cuts,
+                ..DiscoverOptions::default()
+            };
+            let mut model = self
+                .run_discover(walked.tree, reading.files, options)
+                .await?;
+            let redacted = redact_matched(&mut model);
+            opts.cancel.check()?;
+            if keep {
+                match self
+                    .cache
+                    .put_folder(&key, &fingerprint, files_kept, &model, opts)
+                    .await
+                {
+                    Ok(_) => {}
+                    Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
+                    Err(e) => tracing::debug!(
+                        code = %e.code(),
+                        "architecture: the folder's model cannot be kept"
+                    ),
+                }
+            }
+            (model, redacted, detect_start)
+        };
         let detect_end = clock.monotonic();
 
         let (saved, saved_document) = match self.read_saved_at(&root, opts).await {
@@ -280,6 +378,7 @@ impl ArchitectureService {
             cuts = model.coverage.cuts.len(),
             redacted,
             saved = ?saved,
+            reused,
             walk_ms = millis(stat_start.saturating_sub(walk_start)),
             stat_ms = millis(read_start.saturating_sub(stat_start)),
             read_ms = millis(detect_start.saturating_sub(read_start)),
@@ -647,6 +746,38 @@ impl ArchitectureService {
 /// Whole milliseconds of `d`, for the engine log.
 fn millis(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The progress a reading that kept `files_kept` files reported, and the assembly that
+/// followed: the files read every [`PROGRESS_EVERY`] files, then the files read when the reading
+/// ended, then the assembly. A reused model reports it as its reading did.
+fn report_kept(files_kept: u32, progress: &(dyn Fn(Progress) + Send + Sync)) {
+    for n in 1..=files_kept / PROGRESS_EVERY {
+        progress(Progress {
+            phase: Phase::Reading,
+            files: n * PROGRESS_EVERY,
+        });
+    }
+    progress(Progress {
+        phase: Phase::Reading,
+        files: files_kept,
+    });
+    progress(Progress {
+        phase: Phase::Assembling,
+        files: files_kept,
+    });
+}
+
+/// True when every planned file whose stat found it was last modified more than [`RACY_MS`]
+/// before `stats_began` (the wall clock when the stats began). A file modified later, or dated
+/// in the future, may change again without its stat changing, so the scan is not kept.
+fn settled(seen: &[Seen], stats_began: Duration) -> bool {
+    let began = i64::try_from(stats_began.as_millis()).unwrap_or(i64::MAX);
+    let limit = began.saturating_sub(RACY_MS);
+    seen.iter().all(|s| match s {
+        Seen::Found(stat) => stat.mtime_ms < limit,
+        Seen::Missing | Seen::Unreadable => true,
+    })
 }
 
 /// The refusal of a repository that is not open.

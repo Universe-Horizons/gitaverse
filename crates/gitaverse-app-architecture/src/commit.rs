@@ -376,8 +376,9 @@ impl ArchitectureService {
         Ok(excerpt_of(path, &text, start, lines))
     }
 
-    /// Empties the cache of models (and of ages answers) and the cache of flows results. The
-    /// consent records of flows are kept.
+    /// Empties the cache of models (and of ages answers), the last model kept for each working
+    /// folder, and the cache of flows results: the next discovery of a folder reads it again.
+    /// The consent records of flows are kept.
     ///
     /// # Errors
     ///
