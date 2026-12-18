@@ -264,7 +264,8 @@ pub(super) fn export_params(
 
 impl RepoService {
     /// Discovers the architecture of the folder at `root`: the model as discovered beside what is
-    /// saved. `repo_id` is the repository open at `root`. Nothing is written.
+    /// saved. `repo_id` is the repository open at `root`; `fresh` reads every file again, where
+    /// a folder whose files did not change answers its kept model (Refresh). Nothing is written.
     ///
     /// # Errors
     ///
@@ -274,6 +275,7 @@ impl RepoService {
         &self,
         root: &str,
         repo_id: Option<&str>,
+        fresh: bool,
         o: &CallOptions,
     ) -> BridgeResult<ArchDiscovery> {
         let s = self.scoped(repo_id, o);
@@ -283,6 +285,7 @@ impl RepoService {
                 ArchitectureDiscoverParams {
                     root: root.to_owned(),
                     repo_id: repo_id.map(str::to_owned),
+                    fresh: fresh.then_some(true),
                 },
                 &s.opts,
             )

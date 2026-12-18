@@ -35,11 +35,13 @@ use gitaverse_application::architecture::{
 use gitaverse_application::{SettingsService, SettingsServiceDeps};
 use gitaverse_domain::{RepoId, RepositoryInfo};
 use gitaverse_kernel::{CallOptions, ErrorCode, Result as KResult};
-use gitaverse_ports::{GitEngine, Platform, SecureRandomPort};
+use gitaverse_ports::{FileSystemPort, GitEngine, Platform, SecureRandomPort};
 use gitaverse_testing::read_model::{
     InMemoryReadModel, ScenarioBuilder, ScenarioCommit, ScenarioData,
 };
-use gitaverse_testing::{FakeClock, InMemoryDocumentStore, InMemoryFileSystem};
+use gitaverse_testing::{
+    FakeClock, InMemoryDocumentStore, InMemoryFileSystem, InMemoryFileSystemOptions,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -89,7 +91,11 @@ struct Rig {
 }
 
 fn service() -> Arc<ArchitectureService> {
-    let fs = InMemoryFileSystem::default();
+    service_over(Arc::new(InMemoryFileSystem::default()))
+}
+
+/// The service over `fs`, seeded with the demo folder.
+fn service_over(fs: Arc<InMemoryFileSystem>) -> Arc<ArchitectureService> {
     fs.seed([
         (
             "/repo/package.json",
@@ -102,7 +108,7 @@ fn service() -> Arc<ArchitectureService> {
         ("/repo/README.md", "# Demo\n\nA demo.\n"),
     ]);
     Arc::new(ArchitectureService::new(ArchitectureDeps {
-        fs: Arc::new(fs),
+        fs: fs as Arc<dyn FileSystemPort>,
         repos: Arc::new(NoRepos),
         settings: Arc::new(SettingsService::new(SettingsServiceDeps {
             store: Arc::new(InMemoryDocumentStore::new()),
@@ -120,7 +126,11 @@ fn service() -> Arc<ArchitectureService> {
 }
 
 fn rig() -> Rig {
-    let methods = architecture_methods(ArchitectureApiDeps { service: service() })
+    rig_of(service())
+}
+
+fn rig_of(service: Arc<ArchitectureService>) -> Rig {
+    let methods = architecture_methods(ArchitectureApiDeps { service })
         .methods()
         .to_vec();
     Rig {
@@ -280,6 +290,16 @@ fn validates_each_rule() {
         "architecture.discover",
         json!({ "root": "/repo", "repoId": "" })
     ));
+    for fresh in [true, false] {
+        assert!(r.valid(
+            "architecture.discover",
+            json!({ "root": "/repo", "fresh": fresh })
+        ));
+    }
+    assert!(!r.valid(
+        "architecture.discover",
+        json!({ "root": "/repo", "fresh": "yes" })
+    ));
     assert!(!r.valid(
         "architecture.saved.read",
         json!({ "root": "x".repeat(4097) })
@@ -428,10 +448,19 @@ fn parameter_and_result_types_survive_a_json_round_trip() {
     let discover = ArchitectureDiscoverParams {
         root: "/repo".into(),
         repo_id: Some("r-1".into()),
+        fresh: None,
     };
     assert_eq!(
         round_trip(&discover),
         json!({ "root": "/repo", "repoId": "r-1" })
+    );
+    let fresh = ArchitectureDiscoverParams {
+        fresh: Some(true),
+        ..discover
+    };
+    assert_eq!(
+        round_trip(&fresh),
+        json!({ "root": "/repo", "repoId": "r-1", "fresh": true })
     );
     let write = ArchitectureSavedWriteParams {
         root: "/repo".into(),
@@ -612,6 +641,48 @@ fn a_discover_result_serialises_with_the_names_of_the_wire_and_emits_progress() 
             progress.iter().all(|(_, _, scope)| scope.repo_id.is_none()),
             "to every connection"
         );
+    });
+}
+
+#[test]
+fn a_fresh_discover_reads_every_file_again_where_a_plain_one_answers_the_kept_model() {
+    smol::block_on(async {
+        // Files dated by a stopped clock, long before the service's: a rewrite of the same size
+        // keeps the size and the time, which is all the kept model's fingerprint sees.
+        let files = Arc::new(InMemoryFileSystem::with_options(
+            InMemoryFileSystemOptions {
+                clock: Some(Arc::new(FakeClock::starting_at(
+                    std::time::Duration::from_secs(1_000_000),
+                    std::time::Duration::ZERO,
+                ))),
+                ..InMemoryFileSystemOptions::default()
+            },
+        ));
+        let r = rig_of(service_over(Arc::clone(&files)));
+        let name = |v: &Value| v["model"]["system"]["name"].as_str().map(str::to_owned);
+        let first = r
+            .call("architecture.discover", json!({ "root": "/repo" }))
+            .await
+            .unwrap();
+        assert_eq!(name(&first).as_deref(), Some("demo"));
+        let manifest = files.peek_text("/repo/package.json").unwrap();
+        files.seed([(
+            "/repo/package.json",
+            manifest.replace("\"demo\"", "\"dema\"").as_str(),
+        )]);
+        let plain = r
+            .call("architecture.discover", json!({ "root": "/repo" }))
+            .await
+            .unwrap();
+        assert_eq!(name(&plain).as_deref(), Some("demo"), "the kept model");
+        let fresh = r
+            .call(
+                "architecture.discover",
+                json!({ "root": "/repo", "fresh": true }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(name(&fresh).as_deref(), Some("dema"));
     });
 }
 

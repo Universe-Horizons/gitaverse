@@ -4,7 +4,7 @@ Rust-only (no TypeScript package): the `architecture` method group over `Archite
 
 | Method or event | Params | Result |
 | --- | --- | --- |
-| `architecture.discover` | `{root, repoId?}` | `Discovered` (`{model, saved: missing \| present \| newer \| invalid, savedDocument}`) |
+| `architecture.discover` | `{root, repoId?, fresh?}` | `Discovered` (`{model, saved: missing \| present \| newer \| invalid, savedDocument}`) |
 | `architecture.saved.read` | `{root}` | `ArchDocument \| null` |
 | `architecture.saved.write` | `{root, document}` | `{}` |
 | `architecture.export.preview` | `{root, model, choice?, sections, changes?}` | `ExportPlan` (`{files, preview, recommended, readmeLines}`) |

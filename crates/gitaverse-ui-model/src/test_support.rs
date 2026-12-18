@@ -335,6 +335,8 @@ pub struct FakeArchitecture {
     pub discoveries: BTreeMap<String, BridgeResult<ArchDiscovery>>,
     /// `architecture_discover` calls: root and repository id.
     pub discover_calls: Vec<(String, Option<String>)>,
+    /// Whether each `architecture_discover` call asked to read every file again, in call order.
+    pub discover_fresh: Vec<bool>,
     /// While true, `architecture_discover` answers only once its gate in `discover_held` is
     /// opened ([`FakeBridge::release_discovery`]).
     pub hold_discoveries: bool,
@@ -550,6 +552,7 @@ impl Default for FakeArchitecture {
         Self {
             discoveries: BTreeMap::new(),
             discover_calls: Vec::new(),
+            discover_fresh: Vec::new(),
             hold_discoveries: false,
             discover_held: Vec::new(),
             save_result: Ok(()),
@@ -2163,12 +2166,14 @@ impl GitBridge for FakeBridge {
         &self,
         root: String,
         repo_id: Option<String>,
+        fresh: bool,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<ArchDiscovery>> {
         let mut s = self.lock();
         s.token("architecture_discover", &opts);
         let a = &mut s.architecture;
         a.discover_calls.push((root.clone(), repo_id));
+        a.discover_fresh.push(fresh);
         let result = a
             .discoveries
             .get(&root)

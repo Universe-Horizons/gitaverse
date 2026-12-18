@@ -1405,15 +1405,18 @@ pub trait GitBridge: Send + Sync {
     /// Discovers the architecture of the folder at `root` (`architecture.discover`; Rust
     /// addition, F-197): the model as discovered, beside what is saved in
     /// `.gitaverse/architecture.json`. `repo_id` is the repository open at `root`, whose ignore
-    /// rules the walk follows. Progress arrives as [`BridgeEvent::ArchitectureProgress`];
-    /// cancelling `opts` stops the discovery. The default answers `Unsupported`.
+    /// rules the walk follows. A folder whose files did not change answers the model the core
+    /// kept for it, unless `fresh` asks to read every file again (Refresh). Progress arrives as
+    /// [`BridgeEvent::ArchitectureProgress`]; cancelling `opts` stops the discovery. The default
+    /// answers `Unsupported`.
     fn architecture_discover(
         &self,
         root: String,
         repo_id: Option<String>,
+        fresh: bool,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<ArchDiscovery>> {
-        let _ = (root, repo_id, opts);
+        let _ = (root, repo_id, fresh, opts);
         Box::pin(std::future::ready(Err(architecture_unsupported())))
     }
     /// Writes `document` to `.gitaverse/architecture.json` in the folder at `root`

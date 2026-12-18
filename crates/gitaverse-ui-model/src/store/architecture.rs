@@ -559,7 +559,7 @@ impl AppStore {
             true
         });
         if read {
-            self.refresh_architecture();
+            self.read_architecture(false);
         }
     }
 
@@ -585,15 +585,23 @@ impl AppStore {
     // ------------------------------------------------------------------ discovery
 
     /// Reads the active tab's folder again (Refresh, Try again, Read the architecture): a new
-    /// discovery that cancels a running one of this tab only.
+    /// discovery that cancels a running one of this tab only and reads every file again, so a
+    /// model the core kept for the folder is never answered.
     pub fn refresh_architecture(&self) {
+        self.read_architecture(true);
+    }
+
+    /// A new discovery of the active tab's folder that cancels a running one of this tab only.
+    /// `fresh` reads every file again; otherwise a folder whose files did not change answers the
+    /// model the core kept for it at once (showing the view, the automatic refresh).
+    fn read_architecture(&self, fresh: bool) {
         let s = self.state();
         let Some(key) = s.architecture_key() else {
             return;
         };
         let repo_id = s.active_tab().and_then(|t| t.repo_id.clone());
         drop(s);
-        self.discover_architecture(&key, repo_id);
+        self.discover_architecture(&key, repo_id, fresh);
     }
 
     /// Stops the active tab's discovery: the view goes back to its model, or to the first-time
@@ -620,7 +628,7 @@ impl AppStore {
         });
     }
 
-    fn discover_architecture(&self, key: &str, repo_id: Option<String>) {
+    fn discover_architecture(&self, key: &str, repo_id: Option<String>, fresh: bool) {
         let bridge = self.deps.bridge.clone().filter(|_| !self.arch_demo(key));
         let Some(bridge) = bridge else {
             self.update(|s| {
@@ -672,6 +680,7 @@ impl AppStore {
         let pending = bridge.architecture_discover(
             key.to_owned(),
             repo_id,
+            fresh,
             CallOptions::with_cancel(token.clone()),
         );
         let me = self.me.clone();
@@ -911,7 +920,7 @@ impl AppStore {
                 .map_or(0, |last| (last.saturating_add(step) - now).max(0))
         };
         if wait == 0 {
-            self.refresh_architecture();
+            self.read_architecture(false);
             return;
         }
         if !self.inner().arch.refresh_armed.insert(key.clone()) {

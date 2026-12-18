@@ -928,10 +928,11 @@ impl GitBridge for RepoBridge {
         &self,
         root: String,
         repo_id: Option<String>,
+        fresh: bool,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<ArchDiscovery>> {
         self.with_service(move |s| async move {
-            s.architecture_discover(&root, repo_id.as_deref(), &opts)
+            s.architecture_discover(&root, repo_id.as_deref(), fresh, &opts)
                 .await
         })
     }
