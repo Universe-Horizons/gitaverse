@@ -112,6 +112,10 @@ pub struct FeatureOptions {
     pub stall_timeout: Option<Duration>,
     /// The shell of the integrated terminal (default: from the environment, `select_shell`).
     pub shell: Option<ShellSpec>,
+    /// The app's build (its version and commit, as the "What's new" record names it). The
+    /// Architecture service reuses the last model of a working folder only when the same build
+    /// made it, so a new build reads every folder once again (default: none, an empty build).
+    pub build_id: Option<String>,
 }
 
 impl std::fmt::Debug for FeatureOptions {
@@ -126,6 +130,7 @@ impl std::fmt::Debug for FeatureOptions {
             .field("credential_timeout", &self.credential_timeout)
             .field("stall_timeout", &self.stall_timeout)
             .field("shell", &self.shell)
+            .field("build_id", &self.build_id)
             .finish()
     }
 }
@@ -880,17 +885,20 @@ async fn build(
     }));
     let analysis_settings = Arc::clone(&settings);
     // -- Architecture (Rust addition, ADR-0009) -------------------------------------------------
-    let architecture = Arc::new(ArchitectureService::new(ArchitectureDeps {
-        fs: Arc::clone(&d.fs),
-        repos: Arc::clone(&d.registry) as Arc<dyn RepoResolver>,
-        settings: Arc::clone(&settings) as Arc<dyn ArchSettingsSource>,
-        documents: Arc::clone(&d.store),
-        clock: Arc::clone(&d.clock),
-        pool: Arc::new(UnblockPool),
-        gateway: Some(analysis.gateway()),
-        analysis_settings: Arc::clone(&settings) as Arc<dyn AnalysisSettingsSource>,
-        random: Arc::clone(&random),
-    }));
+    let architecture = Arc::new(
+        ArchitectureService::new(ArchitectureDeps {
+            fs: Arc::clone(&d.fs),
+            repos: Arc::clone(&d.registry) as Arc<dyn RepoResolver>,
+            settings: Arc::clone(&settings) as Arc<dyn ArchSettingsSource>,
+            documents: Arc::clone(&d.store),
+            clock: Arc::clone(&d.clock),
+            pool: Arc::new(UnblockPool),
+            gateway: Some(analysis.gateway()),
+            analysis_settings: Arc::clone(&settings) as Arc<dyn AnalysisSettingsSource>,
+            random: Arc::clone(&random),
+        })
+        .with_build(o.build_id.clone().unwrap_or_default()),
+    );
 
     let groups = vec![
         remote_methods(RemoteDeps {
