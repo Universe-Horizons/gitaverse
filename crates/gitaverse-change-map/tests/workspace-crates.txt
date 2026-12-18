@@ -13,6 +13,7 @@ gitaverse-adapter-os
 gitaverse-adapter-pty
 gitaverse-api
 gitaverse-api-analysis
+gitaverse-api-architecture
 gitaverse-api-hosting
 gitaverse-api-local
 gitaverse-api-productivity
@@ -20,6 +21,7 @@ gitaverse-api-remote
 gitaverse-api-rewrite
 gitaverse-app-analysis
 gitaverse-app-appstate
+gitaverse-app-architecture
 gitaverse-app-commands
 gitaverse-app-files
 gitaverse-app-integrations
@@ -36,6 +38,11 @@ gitaverse-app-terminal
 gitaverse-app-workspaces
 gitaverse-application
 gitaverse-application-testing
+gitaverse-arch-code
+gitaverse-arch-detect
+gitaverse-arch-export
+gitaverse-arch-manifests
+gitaverse-arch-model
 gitaverse-change-map
 gitaverse-cli
 gitaverse-code-evidence
@@ -53,11 +60,13 @@ gitaverse-git-write
 gitaverse-graph
 gitaverse-host
 gitaverse-hosting-common
+gitaverse-imagination-mcp
 gitaverse-kernel
 gitaverse-patch
 gitaverse-ports
 gitaverse-test-support
 gitaverse-testing
+gitaverse-ui-architecture
 gitaverse-ui-diff
 gitaverse-ui-graph
 gitaverse-ui-imagination

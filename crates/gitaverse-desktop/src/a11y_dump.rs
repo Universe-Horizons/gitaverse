@@ -9,11 +9,16 @@
 //! an error on its SSH public key, and signing with a GPG key),
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
-//! theme, the analysis boards and dialogs, and Imagination's gallery, new-drawing dialog,
+//! theme, the analysis boards and dialogs, the demo's Architecture (its Overview, its
+//! Containers diagram with a part selected and the legend open, its Export dialog, its
+//! Containers diagram against the baseline of 30 days ago, its Flows tab with the demo's flows
+//! and the dialog that asks before lines of code go to Claude), and
+//! Imagination's gallery, new-drawing dialog,
 //! editor, history, compare, fill, export, navigation tools, pen pressure settings, page
-//! overview and layer groups, then a folder without git in its folder tab and its "Initialize
-//! git repository" dialog, and the release notes dialog ("What's new in Gitaverse") over a
-//! fixed, fictional release notes, recording GPUI's tree
+//! overview and layer groups, then a folder without git in its folder tab (its repositories,
+//! the first with a services line) and its "Initialize git repository" dialog, and the release
+//! notes dialog ("What's new in Gitaverse") over a fixed, fictional release notes, recording
+//! GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
@@ -26,7 +31,13 @@ use gitaverse_ui_imagination::model::{BrushKind, Rgb8};
 use gitaverse_ui_imagination::stack::StackItem;
 use gitaverse_ui_imagination::view::Popover;
 use gitaverse_ui_model::analysis::{
-    AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, Phase,
+    AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, ConsentAsk, ConsentReason,
+    Effort, Enabled, ExcludeReason, ExcludedFile, Phase, PlannedFile,
+};
+use gitaverse_ui_model::architecture::{
+    ArchDrift, ArchExportPlan, ArchExportRequest, ArchFlowsPlan, ArchRootSummary, ArchSource,
+    ArchSummary, Diagram, ExportChange, ExportChoice, ExportDialog, ExportFile, FlowWindow,
+    FlowsStatus, Since,
 };
 use gitaverse_ui_model::demo::plan_for;
 use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, TreeUi};
@@ -34,10 +45,11 @@ use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::types::FileChange;
 use gitaverse_ui_model::whats_new::{new_since, note_content, note_id, record};
 use gitaverse_ui_model::{
-    AnalysisStatus, AppStore, Board, BuildInfo, FileArea, FolderHome, FolderSummary, GitIdentity,
-    InitForm, InitTemplates, Modal, ProfileField, ProfileSaveError, ProfileSshState, ProfileView,
-    SigningChoice, SshKeyChoice, SshKeyDraft, Tab, TabKind, ThemeKind, folder_tab_id,
-    parse_release_notes,
+    AnalysisStatus, AppStore, Board, BuildInfo, FileArea, FolderHome, FolderRepo, FolderRepoKind,
+    FolderRepoRow, FolderRepoSummary, FolderRepos, FolderSummary, GitIdentity, InitForm,
+    InitTemplates, LastCommit, Modal, ProfileField, ProfileSaveError, ProfileSshState, ProfileView,
+    ScanStatus, ServicesState, SigningChoice, SshKeyChoice, SshKeyDraft, SummaryState, Tab,
+    TabKind, ThemeKind, folder_tab_id, parse_release_notes, services_line,
 };
 use gpui::{Context, Window};
 
@@ -57,7 +69,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 47] = [
+pub(crate) const SCREENS: [Screen; 53] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -335,6 +347,43 @@ pub(crate) const SCREENS: [Screen; 47] = [
             });
         },
     },
+    // Architecture (Rust addition, F-197, F-198): the demo repository's, shown from its
+    // toolbar's action (the demo's model needs no core), on its Overview; then the Containers
+    // diagram with the API selected (its details and evidence rows) and the legend open; then
+    // the Export dialog in its Ready state over a fictional plan (the demo writes no files, so
+    // the state is set directly).
+    Screen {
+        name: "architecture",
+        show: show_dump_architecture,
+    },
+    Screen {
+        name: "architecture-containers",
+        show: show_dump_containers,
+    },
+    Screen {
+        name: "dialog-arch-export",
+        show: show_dump_arch_export,
+    },
+    // Change over time (Rust addition, F-199): the Containers diagram against the demo's
+    // baseline of 30 days ago, with nothing selected and the legend open: the worker and the
+    // queue are new, the cache changed and Mailgun removed, and the Since button, the legend's
+    // status entries and the "Fairly new" labels say so.
+    Screen {
+        name: "architecture-changes",
+        show: show_dump_changes,
+    },
+    // Flows with Claude (Rust addition, F-200): the demo's Flows tab with its two flows (the
+    // demo "finds" them at once, nothing is sent), the first drawn as a sequence with its steps
+    // as a numbered list; then the dialog that asks before numbered lines of code go to Claude,
+    // in its review state, set directly as the `analysis-consent` screen's is.
+    Screen {
+        name: "architecture-flows",
+        show: show_dump_flows,
+    },
+    Screen {
+        name: "architecture-flows-consent",
+        show: show_dump_flows_consent,
+    },
     // A commit's changed drawing in the diff pane, as pictures (Rust addition): the demo's
     // newest version of "Lanes and stars" against the one before.
     Screen {
@@ -432,6 +481,201 @@ pub(crate) const SCREENS: [Screen; 47] = [
     },
 ];
 
+/// The demo's Architecture on its Overview (the analysis run of the screen before is gone).
+fn show_dump_architecture(store: &AppStore) {
+    store.close_all_overlays();
+    store.update(|s| {
+        s.analysis.status = AnalysisStatus::Idle;
+        s.analysis.board = Board::Diff;
+        true
+    });
+    store.show_architecture();
+    // Architecture opens with its outline closed (the owner's decision D3 of 2026-12-17): the
+    // dump opens it, so that the outline's tree and rows are checked.
+    let outline_open = store
+        .state()
+        .active_architecture()
+        .is_some_and(|v| v.outline_open);
+    if !outline_open {
+        store.toggle_arch_outline();
+    }
+    store.set_arch_diagram(Diagram::Overview);
+}
+
+/// The name of the part the Containers screen selects (the demo's API).
+const DUMP_PART: &str = "api";
+
+/// The Containers diagram with [`DUMP_PART`] selected and the legend open.
+fn show_dump_containers(store: &AppStore) {
+    store.set_arch_diagram(Diagram::Containers);
+    let s = store.state();
+    let view = s.active_architecture();
+    let part = view
+        .and_then(|v| v.model.as_ref())
+        .and_then(|m| m.containers.iter().find(|c| &*c.name == DUMP_PART))
+        .map(|c| c.id.clone());
+    let legend_open = view.is_some_and(|v| v.legend_open);
+    drop(s);
+    store.select_arch_element(part);
+    if !legend_open {
+        store.toggle_arch_legend();
+    }
+}
+
+/// The Export dialog's plan on the dump (fictional): `docs/architecture.md` as a new file, a
+/// link line added to the README, and the start of the generated text.
+fn dump_export_plan() -> ArchExportPlan {
+    ArchExportPlan {
+        files: vec![
+            ExportFile {
+                path: "docs/architecture.md".to_owned(),
+                exists: false,
+                change: ExportChange::NewFile,
+                lines: 214,
+                region_lines: 214,
+            },
+            ExportFile {
+                path: "README.md".to_owned(),
+                exists: true,
+                change: ExportChange::LinkAdded,
+                lines: 341,
+                region_lines: 1,
+            },
+        ],
+        preview: Arc::from(
+            "## Architecture\n\n```mermaid\nflowchart LR\n  web[\"web\"] --> api[\"api\"]\n  \
+             api --> db[(\"db\")]\n```\n",
+        ),
+        recommended: ExportChoice::Docs,
+        readme_lines: Some(340),
+    }
+}
+
+/// The Export dialog of the demo's Architecture, Ready with [`dump_export_plan`].
+fn show_dump_arch_export(store: &AppStore) {
+    store.close_all_overlays();
+    store.update(|s| {
+        let Some(key) = s.architecture_key() else {
+            return false;
+        };
+        let Some(v) = s.architecture.views.get_mut(&key) else {
+            return false;
+        };
+        v.export = Some((
+            ArchExportRequest::default(),
+            ExportDialog::Ready(Arc::new(dump_export_plan())),
+        ));
+        s.modal = Some(Modal::ArchExport);
+        true
+    });
+}
+
+/// The Containers diagram of the demo's Architecture against its baseline of 30 days ago, with
+/// nothing selected and the legend open (the dialog of the screen before is closed).
+fn show_dump_changes(store: &AppStore) {
+    store.close_all_overlays();
+    store.set_arch_diagram(Diagram::Containers);
+    store.select_arch_element(None);
+    store.set_arch_since(Since::DaysAgo(30));
+    let legend_open = store
+        .state()
+        .active_architecture()
+        .is_some_and(|v| v.legend_open);
+    if !legend_open {
+        store.toggle_arch_legend();
+    }
+}
+
+/// The demo's Flows tab with its flows: the Containers screen's baseline is dropped, and the
+/// button "Find flows with Claude" shows the demo's two hand-written flows at once.
+fn show_dump_flows(store: &AppStore) {
+    store.close_all_overlays();
+    store.set_arch_since(Since::Nothing);
+    store.select_arch_element(None);
+    store.set_arch_diagram(Diagram::Flows);
+    store.find_flows();
+}
+
+/// What the flows consent dialog lists on the dump (fictional): two source files with the lines
+/// of their windows (the worker's six lines go whole), and the `.env.example` file, which is
+/// never sent.
+fn dump_flows_plan() -> ArchFlowsPlan {
+    let window = |id: &str, path: &str, start: u32, lines: u32| FlowWindow {
+        id: id.into(),
+        path: path.into(),
+        start,
+        lines,
+        whole_file: path == "services/worker/src/index.ts",
+    };
+    let file = |path: &str, bytes: u64, est_tokens: u64| PlannedFile {
+        path: path.into(),
+        bytes,
+        est_tokens,
+        layer: "Other".into(),
+    };
+    ArchFlowsPlan {
+        plan_id: "d3m0f".into(),
+        included: vec![
+            file("services/api/src/routes/orders.ts", 900, 260),
+            file("services/worker/src/index.ts", 300, 90),
+        ],
+        excluded: vec![ExcludedFile {
+            path: ".env.example".into(),
+            reason: ExcludeReason::SecretPath,
+            rule: Some("secret-path".into()),
+            line: None,
+            overridable: false,
+        }],
+        windows: vec![
+            window("W1", "services/api/src/routes/orders.ts", 5, 4),
+            window("W2", "services/api/src/routes/orders.ts", 10, 8),
+            window("W3", "services/worker/src/index.ts", 1, 6),
+        ],
+        bytes: 6_400,
+        est_input_tokens: 1_900,
+        est_output_tokens: (2_000, 12_000),
+        est_cost_usd: Some((0.052, 0.27)),
+        model: gitaverse_ui_model::analysis::DEFAULT_MODEL.into(),
+        effort: Effort::Medium,
+        max_tokens: 12_000,
+        backend: Backend::ApiKey,
+        budget_usd: None,
+        consent: ConsentAsk {
+            reasons: vec![ConsentReason::First],
+            new_paths: 0,
+        },
+        enabled: Enabled::On,
+    }
+}
+
+/// The exact prompt the flows dialog shows on the dump (fictional, six lines, one wider than
+/// the dialog).
+const DUMP_FLOWS_PROMPT: &str = "You find the key runtime flows of a repository.
+<gitaverse-data id=\"gv-d3m0f\">
+# windows
+{\"window\":\"W1\",\"path\":\"services/api/src/routes/orders.ts\",\"start\":5,\"lines\":4,\"container\":\"ctr:services/api#api\"}
+5 ordersRouter.post('/', async (req, res) => {
+</gitaverse-data>";
+
+/// The dialog "Send these lines to Claude?" over the demo's Flows tab, in its review state: the
+/// view waits in [`FlowsStatus::Review`] with [`dump_flows_plan`] and shows its exact prompt
+/// ([`DUMP_FLOWS_PROMPT`]), as the dialog opens; nothing is sent.
+fn show_dump_flows_consent(store: &AppStore) {
+    store.close_all_overlays();
+    store.update(|s| {
+        let Some(key) = s.architecture_key() else {
+            return false;
+        };
+        let Some(v) = s.architecture.views.get_mut(&key) else {
+            return false;
+        };
+        v.flows.status = FlowsStatus::Review(Arc::new(dump_flows_plan()));
+        v.flows.preview = Some(Arc::from(DUMP_FLOWS_PROMPT));
+        s.modal = Some(Modal::FlowsConsent);
+        true
+    });
+}
+
 /// The dump's release notes (fictional).
 const DUMP_NOTES: &str = "# What's new in Gitaverse
 
@@ -475,7 +719,87 @@ fn show_dump_whats_new(store: &AppStore) {
 /// The dump's folder without git (fictional).
 const DUMP_FOLDER: &str = "/home/alex/art/sketches";
 
-/// Shows [`DUMP_FOLDER`] in a folder tab with its home: three drawings, twelve files.
+/// One day, in milliseconds.
+const DUMP_DAY_MS: i64 = 86_400_000;
+
+/// The services line of the dump's first repository (fictional): two services, two data stores
+/// and two external systems from its saved model, and a manifest that now declares one service
+/// more and one fewer than the saved model holds.
+fn dump_services() -> ServicesState {
+    let summary = ArchRootSummary {
+        root: format!("{DUMP_FOLDER}/shop/api"),
+        source: ArchSource::Saved,
+        services: vec!["api".to_owned(), "web".to_owned()],
+        data_stores: vec!["PostgreSQL".to_owned(), "Redis".to_owned()],
+        externals: vec!["Stripe".to_owned(), "SendGrid".to_owned()],
+        caches_only: false,
+        counts: ArchSummary {
+            services: 2,
+            data_stores: 2,
+            external_systems: 2,
+            ..ArchSummary::default()
+        },
+        drift: Some(ArchDrift {
+            added: 1,
+            removed: 1,
+        }),
+    };
+    services_line(&summary).map_or(ServicesState::Nothing, ServicesState::Ready)
+}
+
+/// The repositories the dump's folder home lists after a finished scan (F-195): a repository
+/// whose summary is read (branch `main`, 3 changed files, a last commit two days before `now`:
+/// `relative_date` rounds to whole days, so its name ends in "2 days ago" whenever the dump
+/// runs), a linked worktree and a bare repository. None is selected.
+fn dump_folder_repos(now: i64) -> FolderRepos {
+    let repo = |rel: &str, kind: FolderRepoKind| FolderRepo {
+        path: format!("{DUMP_FOLDER}/{rel}"),
+        rel: rel.to_owned(),
+        kind,
+        via_symlink: false,
+        depth: 2,
+    };
+    let ready = FolderRepoRow {
+        repo: repo("shop/api", FolderRepoKind::Repository),
+        summary: SummaryState::Ready(FolderRepoSummary {
+            path: format!("{DUMP_FOLDER}/shop/api"),
+            branch: Some("main".to_owned()),
+            changed: 3,
+            dirty: true,
+            last_commit: Some(LastCommit {
+                oid: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678".to_owned(),
+                summary: "fix login".to_owned(),
+                author: "Alex Example".to_owned(),
+                time_ms: now - 2 * DUMP_DAY_MS,
+            }),
+            ..FolderRepoSummary::default()
+        }),
+        services: dump_services(),
+    };
+    let worktree = FolderRepoRow {
+        repo: repo(
+            "shop/api-hotfix",
+            FolderRepoKind::LinkedWorktree {
+                main: Some("shop/api".to_owned()),
+            },
+        ),
+        summary: SummaryState::Ready(FolderRepoSummary {
+            path: format!("{DUMP_FOLDER}/shop/api-hotfix"),
+            branch: Some("hotfix/1.2".to_owned()),
+            ..FolderRepoSummary::default()
+        }),
+        services: ServicesState::Nothing,
+    };
+    let bare = FolderRepoRow::new(repo("shop/site.git", FolderRepoKind::Bare));
+    FolderRepos {
+        status: ScanStatus::Done,
+        rows: vec![ready, worktree, bare],
+        ..FolderRepos::default()
+    }
+}
+
+/// Shows [`DUMP_FOLDER`] in a folder tab with its home: three drawings, twelve files, and three
+/// repositories below it.
 fn show_dump_folder(store: &AppStore) {
     store.close_all_overlays();
     let now = store.now_ms();
@@ -502,6 +826,8 @@ fn show_dump_folder(store: &AppStore) {
                 error: None,
             },
         );
+        s.folder_repos
+            .insert(DUMP_FOLDER.to_owned(), dump_folder_repos(now));
         true
     });
 }
@@ -557,6 +883,8 @@ fn dump_profile() -> ProfileView {
 /// versions (the diff pane draws them).
 fn show_drawing_diff(store: &AppStore) {
     store.close_all_overlays();
+    // Back to the history from the Architecture screens.
+    store.hide_architecture();
     store.update(|s| {
         s.analysis.status = AnalysisStatus::Idle;
         s.analysis.board = Board::Diff;
@@ -763,6 +1091,26 @@ mod tests {
     }
 
     #[test]
+    fn the_dump_folder_lists_three_repositories_whose_first_has_a_services_line() {
+        let rows = dump_folder_repos(1_700_000_000_000);
+        let kinds: Vec<_> = rows.rows.iter().map(|r| r.repo.kind.clone()).collect();
+        assert_eq!(kinds.len(), 3);
+        assert!(matches!(kinds[1], FolderRepoKind::LinkedWorktree { .. }));
+        assert_eq!(kinds[2], FolderRepoKind::Bare);
+        // Any `now` within half a day of the one the commit was dated from still says 2 days.
+        for skew in [0, 3_600_000, 43_000_000] {
+            let name =
+                gitaverse_ui_model::row_aria(&rows.rows[0], false, false, 1_700_000_000_000 + skew);
+            assert_eq!(
+                name,
+                "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago, \
+                 2 services, data stores PostgreSQL and Redis, external systems Stripe and \
+                 SendGrid, from the saved model, 1 new and 1 gone since it was saved"
+            );
+        }
+    }
+
+    #[test]
     fn screen_names_are_unique_identifiers() {
         let mut seen = HashSet::new();
         for screen in &SCREENS {
@@ -864,7 +1212,176 @@ mod tests {
                         screen.name != "imagination-gallery"
                     );
                 }
+                "architecture" => {
+                    assert!(s.modal.is_none() && !s.palette);
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.model.is_some());
+                    assert!(v.outline_open, "the rules on the outline's tree hold");
+                    assert_eq!(v.diagram, Diagram::Overview);
+                    assert!(matches!(s.analysis.status, AnalysisStatus::Idle));
+                }
+                "architecture-containers" => {
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.legend_open && v.outline_open);
+                    // The button at the end of the api's Details, with the demo's baseline.
+                    assert_eq!(
+                        gitaverse_ui_model::architecture::details_back_label(v),
+                        "Back to the changes"
+                    );
+                    assert_eq!(v.diagram, Diagram::Containers);
+                    let model = v.model.as_deref().unwrap();
+                    let selected = v.selection.as_ref().unwrap();
+                    assert_eq!(
+                        gitaverse_ui_model::architecture::part_name(model, selected).text(),
+                        "api, service"
+                    );
+                    // The names the accessibility rules expect on this screen.
+                    let layout = v.layout.as_deref().unwrap();
+                    let legend = gitaverse_ui_model::architecture::legend(model, layout, true);
+                    assert!(
+                        legend
+                            .groups
+                            .iter()
+                            .flat_map(|g| &g.entries)
+                            .any(|e| e.name == "Service or API, 1 part, highlight"),
+                        "{legend:?}"
+                    );
+                    assert!(layout.nodes.iter().any(|n| n.name == "api, service"));
+                    assert!(
+                        layout
+                            .nodes
+                            .iter()
+                            .any(|n| n.name.ends_with(", approximate")),
+                        "an approximate part is drawn"
+                    );
+                }
+                "dialog-arch-export" => {
+                    assert_eq!(s.modal, Some(Modal::ArchExport));
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown);
+                    assert!(matches!(v.export, Some((_, ExportDialog::Ready(_)))));
+                }
+                "architecture-changes" => {
+                    assert!(s.modal.is_none() && !s.palette);
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.legend_open && v.outline_open);
+                    assert_eq!(v.diagram, Diagram::Containers);
+                    assert!(v.selection.is_none());
+                    assert_eq!(v.since, Since::DaysAgo(30));
+                    // The names the accessibility rules expect on this screen.
+                    assert_eq!(
+                        gitaverse_ui_model::architecture::since_label(v),
+                        "Since: 30 days ago \u{b7} 4 changes"
+                    );
+                    let model = v.model.as_deref().unwrap();
+                    let layout = v.layout.as_deref().unwrap();
+                    assert!(
+                        layout
+                            .nodes
+                            .iter()
+                            .any(|n| { n.name.contains(", new since 30 days ago, added ") })
+                    );
+                    assert!(
+                        layout
+                            .nodes
+                            .iter()
+                            .any(|n| n.name.contains(", removed since 30 days ago"))
+                    );
+                    assert!(
+                        layout
+                            .nodes
+                            .iter()
+                            .any(|n| n.name.contains(", changed since 30 days ago"))
+                    );
+                    let legend = gitaverse_ui_model::architecture::legend(model, layout, true);
+                    let entries: Vec<_> = legend.groups.iter().flat_map(|g| &g.entries).collect();
+                    assert!(
+                        entries
+                            .iter()
+                            .any(|e| e.name == "New, 2 parts, show only these")
+                    );
+                    assert!(entries.iter().any(|e| e.name == "\u{2264} 90 d"));
+                    assert!(legend.groups.iter().any(|g| g.title == "Fairly new"));
+                }
+                "architecture-flows" => {
+                    assert!(s.modal.is_none() && !s.palette);
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.outline_open);
+                    assert_eq!(v.diagram, Diagram::Flows);
+                    assert!(matches!(v.flows.status, FlowsStatus::Ready(_)));
+                    assert_eq!(v.since, Since::Nothing);
+                    // The names the accessibility rules expect on this screen: the steps as a
+                    // numbered list under the flow's title, and the participants in words.
+                    let layout = v.flows.layout.as_deref().unwrap();
+                    assert_eq!(layout.title, "Checkout");
+                    // The flow picker shows, as the demo holds more than one flow.
+                    let model = v.model.as_deref().unwrap();
+                    assert!(gitaverse_ui_model::architecture::tab_flows(model).len() >= 2);
+                    // The second message, as the numbered list names it ("2. web to api: ...").
+                    let second = layout
+                        .rows
+                        .iter()
+                        .filter(|r| r.is_message())
+                        .nth(1)
+                        .unwrap();
+                    let (from, to) = second.ends().unwrap();
+                    assert_eq!(
+                        format!(
+                            "2. {} to {}: {}",
+                            layout.participants[from].title,
+                            layout.participants[to].title,
+                            second.text
+                        ),
+                        "2. web to api: POST /checkout"
+                    );
+                    let names: Vec<_> = layout.participants.iter().map(|p| &*p.name).collect();
+                    assert!(names.contains(&"api, service"), "{names:?}");
+                    assert!(
+                        names
+                            .iter()
+                            .any(|n| n.starts_with("Stripe, external system")),
+                        "{names:?}"
+                    );
+                }
+                "architecture-flows-consent" => {
+                    assert_eq!(s.modal, Some(Modal::FlowsConsent));
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.outline_open);
+                    assert_eq!(v.diagram, Diagram::Flows);
+                    let FlowsStatus::Review(plan) = &v.flows.status else {
+                        panic!("the dialog is in its review state");
+                    };
+                    assert_eq!(plan.included.len(), 2);
+                    // The dialog's title, and the sending button, as the rules name them.
+                    let request = gitaverse_ui_model::consent::consent_request(&s).unwrap();
+                    assert_eq!(request.title, "Send these lines to Claude?");
+                    assert_eq!(request.files.len(), 2);
+                    assert!(
+                        request.files[0]
+                            .label()
+                            .starts_with("services/api/src/routes/orders.ts \u{b7} lines 5-"),
+                        "{}",
+                        request.files[0].label()
+                    );
+                    assert!(request.can_send());
+                    // A short file that goes whole says so, and the dialog opens with the
+                    // exact prompt; the facts never say that whole files are never sent.
+                    assert_eq!(
+                        request.files[1].label(),
+                        "services/worker/src/index.ts \u{b7} lines 1-6, the whole file \u{b7} about 90 tokens"
+                    );
+                    assert_eq!(request.preview.as_deref(), Some(DUMP_FLOWS_PROMPT));
+                    assert!(
+                        request
+                            .facts
+                            .iter()
+                            .all(|(_, v)| !v.contains("never whole files")),
+                        "{:?}",
+                        request.facts
+                    );
+                }
                 "diff-drawing" => {
+                    assert!(!s.architecture_shown());
                     let f = s.sel_file.as_ref().unwrap();
                     assert_eq!(f.p, gitaverse_ui_imagination::demo::LANES_PATH);
                     assert!(s.diff.as_ref().is_some_and(|d| d.versions.is_some()));
@@ -894,6 +1411,16 @@ mod tests {
                     assert!(s.modal.is_none() && !s.palette);
                     assert_eq!(s.active_folder(), Some(DUMP_FOLDER));
                     assert!(s.folder_homes.contains_key(DUMP_FOLDER));
+                    let r = s.folder_repos.get(DUMP_FOLDER).unwrap();
+                    assert_eq!(r.status, ScanStatus::Done);
+                    assert_eq!(r.rows.len(), 3);
+                    // The first row has its services line, with the indicator of drift.
+                    let ServicesState::Ready(line) = &r.rows[0].services else {
+                        panic!("the first row has a services line");
+                    };
+                    assert_eq!(line.groups.len(), 3);
+                    assert_eq!(line.drift.as_deref(), Some("1 new, 1 gone since saved"));
+                    assert!(r.selected.is_empty());
                 }
                 "confirm" => {
                     assert!(s.modal.is_none() && !s.palette);

@@ -1,0 +1,640 @@
+//! [`ArchitectureService`]: discovery of a folder, the saved model, the export and excerpts.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use gitaverse_app_analysis::{AnalysisSettingsSource, BlockingPool, ModelGateway, RepoResolver};
+use gitaverse_app_settings::{SettingsReadOptions, SettingsService, setting};
+use gitaverse_arch_detect::{Budget, DiscoverOptions, plan};
+use gitaverse_arch_export::{Changes, FileChange, FileWrite, plan_export, render};
+use gitaverse_change_map::LayerMap;
+use gitaverse_domain::{RepoId, RepositoryInfo};
+use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Message, Result};
+use gitaverse_ports::{
+    ClockPort, DocumentStorePort, FileKind, FileSystemPort, GitEngine, SecureRandomPort,
+};
+
+use crate::ages::AgeLimits;
+use crate::barrier::redact_matched;
+use crate::cache::ModelCache;
+use crate::excerpt::{MAX_EXCERPT_BYTES, excerpt_of};
+use crate::export::{
+    README, check_documents, check_since, document_of, file_of, line_count, recommended,
+    sane_prefs, target_of,
+};
+use crate::flows::FlowsState;
+use crate::model::{
+    ArchDocument, ArchModel, Cut, ExportPrefs, SourceFile, TreeEntry, with_removed,
+};
+use crate::paths::{Root, check_relative, check_root, ensure_inside, invalid, is_binary};
+use crate::records::{Discovered, Excerpt, ExportPlan, ExportRequest, Phase, Progress, SavedFile};
+use crate::summary::QUICK_LIMITS;
+use crate::walk::{Limits, cut, read, walk};
+
+/// The limit of the cut made when the ignore rules of the repository cannot be read.
+pub(crate) const LIMIT_IGNORE_RULES: &str = "ignore rules";
+
+/// The repository-relative path of the saved model.
+pub const SAVED_PATH: &str = ".gitaverse/architecture.json";
+
+/// Where the layers of a repository's components come from (the settings service in the host;
+/// a fixed value in tests).
+pub trait ArchSettingsSource: Send + Sync {
+    /// The layers of the folder at `root` (`ui.diffLayers` with the repository's override);
+    /// `None` when the setting is unset or invalid.
+    fn layers(&self, root: &str) -> Option<LayerMap>;
+}
+
+impl ArchSettingsSource for SettingsService {
+    fn layers(&self, root: &str) -> Option<LayerMap> {
+        let layers: Vec<(String, Vec<String>)> = self
+            .get(setting::UI_DIFF_LAYERS, &SettingsReadOptions::repo(root))
+            .into_iter()
+            .map(|l| (l.name, l.patterns))
+            .collect();
+        if layers.is_empty() {
+            return None;
+        }
+        LayerMap::from_spec(&layers).ok()
+    }
+}
+
+/// What [`ArchitectureService`] needs.
+#[derive(Clone)]
+pub struct ArchitectureDeps {
+    /// Files: the folder's tree, the saved model and the export.
+    pub fs: Arc<dyn FileSystemPort>,
+    /// Open repositories (their ignore rules).
+    pub repos: Arc<dyn RepoResolver>,
+    /// The layers of the components.
+    pub settings: Arc<dyn ArchSettingsSource>,
+    /// The app's documents (the cache of models, the flows results and the consent of flows).
+    pub documents: Arc<dyn DocumentStorePort>,
+    /// Timestamps.
+    pub clock: Arc<dyn ClockPort>,
+    /// Where discovery runs.
+    pub pool: Arc<dyn BlockingPool>,
+    /// The language model of "Analyse with Claude" (its backends, key and error mapping), which
+    /// flows send through; `None`: flows are off.
+    pub gateway: Option<Arc<ModelGateway>>,
+    /// The analysis settings (`analysis.enabled`, the backend, the model, the effort, the
+    /// limits and the consent threshold), which flows share.
+    pub analysis_settings: Arc<dyn AnalysisSettingsSource>,
+    /// Random bytes (the fence ids and plan ids of flows).
+    pub random: Arc<dyn SecureRandomPort>,
+}
+
+impl std::fmt::Debug for ArchitectureDeps {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ArchitectureDeps")
+    }
+}
+
+/// The architecture of a repository or a folder: discovery, the saved model, the export and
+/// the cited lines of an evidence. Nothing is written until the caller asks
+/// ([`write_saved`](Self::write_saved), [`export_write`](Self::export_write)), and nothing leaves
+/// the computer.
+pub struct ArchitectureService {
+    pub(crate) deps: ArchitectureDeps,
+    /// The cache of models by commit, and of ages answers.
+    pub(crate) cache: ModelCache,
+    /// The limits of [`ages`](Self::ages) (tests lower them).
+    pub(crate) age_limits: AgeLimits,
+    /// The walk of a quick read (tests lower them).
+    pub(crate) quick_limits: Limits,
+    /// Flows: prepared plans, runs in flight and the cache of results.
+    pub(crate) flows: FlowsState,
+}
+
+impl std::fmt::Debug for ArchitectureService {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ArchitectureService")
+    }
+}
+
+impl ArchitectureService {
+    /// A service over `deps`.
+    pub fn new(deps: ArchitectureDeps) -> Self {
+        let cache = ModelCache::new(Arc::clone(&deps.documents));
+        let flows = FlowsState::new(Arc::clone(&deps.documents));
+        Self {
+            deps,
+            cache,
+            age_limits: AgeLimits::default(),
+            quick_limits: QUICK_LIMITS,
+            flows,
+        }
+    }
+
+    /// The open repository `id`.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` (`architecture.repoNotOpen`) when it is not open.
+    pub(crate) fn resolve(&self, id: &RepoId) -> Result<(RepositoryInfo, GitEngine)> {
+        self.deps.repos.resolve(id).ok_or_else(not_open)
+    }
+
+    /// Discovers the working folder at `root` (absolute). `repo` is the open repository at
+    /// `root`, whose ignore rules the walk follows. `progress` hears each phase and the files
+    /// listed or read. The model is returned as discovered, beside what is on disk at
+    /// [`SAVED_PATH`]: the saved document's overrides are not applied and its flows are not
+    /// carried (the view model does both).
+    ///
+    /// The walk never enters a folder that `gitaverse_arch_detect::skip_dir` names, one that holds
+    /// a `CACHEDIR.TAG` file, or one git ignores; symbolic links are neither followed nor read.
+    /// It stops at 20,000 directories or 200,000 files. `.env` files are reduced to their names
+    /// before anything else sees them, and every `matched` text of the model passes the
+    /// credential rules once more. Every budget that is hit, every unreadable folder or file and
+    /// ignore rules that could not be read are a cut of the model's coverage.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` for a relative path or a path that is not a folder; `NotFound` for a
+    /// folder that does not exist; `Cancelled` when `opts` is cancelled; `Internal` for a defect
+    /// of the assembler; the file system's errors for the folder itself.
+    pub async fn discover(
+        &self,
+        root: &str,
+        repo: Option<&RepoId>,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        opts: &CallOptions,
+    ) -> Result<Discovered> {
+        self.discover_with(
+            root,
+            repo,
+            Limits::default(),
+            Budget::default(),
+            progress,
+            opts,
+        )
+        .await
+    }
+
+    /// [`discover`](Self::discover) with the walk's `limits` and the plan's `budget`.
+    pub(crate) async fn discover_with(
+        &self,
+        root: &str,
+        repo: Option<&RepoId>,
+        limits: Limits,
+        budget: Budget,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        opts: &CallOptions,
+    ) -> Result<Discovered> {
+        let fs = self.deps.fs.as_ref();
+        let root = check_root(fs, root, opts).await?;
+        let mut cuts: Vec<Cut> = Vec::new();
+        let ignored = match repo {
+            Some(id) => match self.ignored(&root, id, opts).await {
+                Ok(ignored) => ignored,
+                Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
+                Err(e) => {
+                    tracing::debug!(code = %e.code(), "architecture: the ignore rules cannot be read");
+                    cuts.push(cut(
+                        LIMIT_IGNORE_RULES,
+                        "the repository's ignore rules could not be read, so ignored folders were walked"
+                            .to_owned(),
+                    ));
+                    BTreeSet::new()
+                }
+            },
+            None => BTreeSet::new(),
+        };
+
+        let walked = walk(fs, &root.path, &ignored, limits, progress, opts).await?;
+        cuts.extend(walked.cuts);
+        let planned = plan(&walked.tree, &budget);
+        cuts.extend(planned.cuts.iter().cloned());
+        let reading = read(
+            fs,
+            &root.path,
+            &planned,
+            budget.max_total_bytes,
+            progress,
+            opts,
+        )
+        .await?;
+        cuts.extend(reading.cuts);
+        opts.cancel.check()?;
+
+        let files_read = u32::try_from(reading.files.len()).unwrap_or(u32::MAX);
+        progress(Progress {
+            phase: Phase::Assembling,
+            files: files_read,
+        });
+        let options = DiscoverOptions {
+            root_name: root.name(),
+            layers: self.deps.settings.layers(&root.path.to_string_lossy()),
+            cuts,
+            ..DiscoverOptions::default()
+        };
+        let mut model = self
+            .run_discover(walked.tree, reading.files, options)
+            .await?;
+        let redacted = redact_matched(&mut model);
+        opts.cancel.check()?;
+
+        let (saved, saved_document) = match self.read_saved_at(&root, opts).await {
+            Ok(Some(document)) => (SavedFile::Present, Some(document)),
+            Ok(None) => (SavedFile::Missing, None),
+            Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
+            Err(e) if e.code() == ErrorCode::Unsupported => {
+                tracing::debug!(
+                    key = e.message().key,
+                    "architecture: the saved file is newer"
+                );
+                (SavedFile::Newer, None)
+            }
+            Err(e) => {
+                tracing::debug!(
+                    code = %e.code(),
+                    key = e.message().key,
+                    "architecture: the saved file cannot be used"
+                );
+                (SavedFile::Invalid, None)
+            }
+        };
+        tracing::debug!(
+            files_listed = model.coverage.files_listed,
+            files_read = model.coverage.files_read,
+            cuts = model.coverage.cuts.len(),
+            redacted,
+            saved = ?saved,
+            "architecture discovered"
+        );
+        Ok(Discovered {
+            model,
+            saved,
+            saved_document,
+        })
+    }
+
+    /// The folders git ignores in the repository `id`, relative to `root` without a trailing
+    /// `/`.
+    async fn ignored(
+        &self,
+        root: &Root,
+        id: &RepoId,
+        opts: &CallOptions,
+    ) -> Result<BTreeSet<String>> {
+        let (info, engine) = self.resolve(id)?;
+        let Some(worktree) = info.worktree.as_ref() else {
+            return Err(AppError::new(
+                ErrorCode::Unsupported,
+                Message::new(
+                    "architecture.bare",
+                    "A bare repository has no working folder.",
+                ),
+            ));
+        };
+        let dirs = engine.status.ignored_directories(&info, opts).await?;
+        let worktree = self
+            .deps
+            .fs
+            .realpath(Path::new(worktree.as_str()), opts)
+            .await?;
+        // The root may be the worktree or a folder inside it.
+        let Ok(inside) = root.real.strip_prefix(&worktree) else {
+            return Ok(BTreeSet::new());
+        };
+        let prefix: String = inside
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        Ok(dirs
+            .iter()
+            .filter_map(|d| {
+                let d = d.trim_end_matches('/');
+                if prefix.is_empty() {
+                    Some(d.to_owned())
+                } else {
+                    d.strip_prefix(&prefix)
+                        .and_then(|rest| rest.strip_prefix('/'))
+                        .map(str::to_owned)
+                }
+            })
+            .filter(|d| !d.is_empty())
+            .collect())
+    }
+
+    /// Runs the pure pipeline on the blocking pool (one job).
+    pub(crate) async fn run_discover(
+        &self,
+        tree: Vec<TreeEntry>,
+        files: Vec<SourceFile>,
+        options: DiscoverOptions,
+    ) -> Result<ArchModel> {
+        let slot: Arc<Mutex<Option<Result<ArchModel>>>> = Arc::default();
+        let out = Arc::clone(&slot);
+        self.deps
+            .pool
+            .run(Box::new(move || {
+                let model = gitaverse_arch_detect::discover(&tree, &files, &options);
+                *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(model);
+            }))
+            .await;
+        let result = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+        result.unwrap_or_else(|| Err(AppError::internal("the discovery job did not finish")))
+    }
+
+    /// The saved document of the folder at `root`; `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` (`architecture.document.newer`) for a document written by a newer
+    /// Gitaverse; `ParseError` for one that does not parse; `InvalidArgument` for a folder path
+    /// that is not absolute or not a folder, and for a saved file outside the folder or behind a
+    /// symbolic link; `NotFound` for a folder that does not exist; `Cancelled`; the file
+    /// system's errors.
+    pub async fn read_saved(&self, root: &str, opts: &CallOptions) -> Result<Option<ArchDocument>> {
+        let root = check_root(self.deps.fs.as_ref(), root, opts).await?;
+        self.read_saved_at(&root, opts).await
+    }
+
+    async fn read_saved_at(&self, root: &Root, opts: &CallOptions) -> Result<Option<ArchDocument>> {
+        match self.read_text(root, SAVED_PATH, opts).await? {
+            None => Ok(None),
+            Some(text) => ArchDocument::from_json(&text).map(Some),
+        }
+    }
+
+    /// The text of the repository-relative `rel` (already validated) after the checks of
+    /// [`ensure_inside`]; `None` when there is no such file.
+    async fn read_text(
+        &self,
+        root: &Root,
+        rel: &str,
+        opts: &CallOptions,
+    ) -> Result<Option<String>> {
+        let fs = self.deps.fs.as_ref();
+        ensure_inside(fs, root, rel, opts).await?;
+        let path = root.join(rel);
+        if fs.stat(&path, opts).await?.is_none() {
+            return Ok(None);
+        }
+        match fs.read_file(&path, opts).await {
+            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+            Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Writes `document` to [`SAVED_PATH`] in the folder at `root`, atomically. A document whose
+    /// bytes equal the file's writes nothing.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` (`architecture.document.newer`) when the file on disk was written by a
+    /// newer Gitaverse (it is never overwritten); `InvalidArgument` for a folder path that is
+    /// not absolute or not a folder, and when `.gitaverse` or the file is a symbolic link that
+    /// leads outside the folder (`architecture.outsideFolder`); `NotFound` for a folder that
+    /// does not exist; `Cancelled`; the file system's errors.
+    pub async fn write_saved(
+        &self,
+        root: &str,
+        document: &ArchDocument,
+        opts: &CallOptions,
+    ) -> Result<()> {
+        let fs = self.deps.fs.as_ref();
+        let root = check_root(fs, root, opts).await?;
+        let json = document.to_json()?;
+        if let Some(text) = self.read_text(&root, SAVED_PATH, opts).await? {
+            if text == json {
+                tracing::debug!(
+                    path = SAVED_PATH,
+                    "architecture: the saved file is unchanged"
+                );
+                return Ok(());
+            }
+            if let Err(e) = ArchDocument::from_json(&text)
+                && e.code() == ErrorCode::Unsupported
+            {
+                return Err(e);
+            }
+        }
+        self.write_inside(&root, &[(SAVED_PATH, json.as_bytes())], opts)
+            .await?;
+        tracing::debug!(path = SAVED_PATH, "architecture: saved");
+        Ok(())
+    }
+
+    /// Writes each `(rel, bytes)` below `root`: every target is checked first, then every
+    /// parent folder is created and checked again, then the files are written; a refusal writes
+    /// nothing.
+    async fn write_inside(
+        &self,
+        root: &Root,
+        files: &[(&str, &[u8])],
+        opts: &CallOptions,
+    ) -> Result<()> {
+        let fs = self.deps.fs.as_ref();
+        for (rel, _) in files {
+            ensure_inside(fs, root, rel, opts).await?;
+        }
+        for (rel, _) in files {
+            opts.cancel.check()?;
+            let path = root.join(rel);
+            if let Some(parent) = path.parent() {
+                fs.mkdirp(parent, opts).await?;
+            }
+            ensure_inside(fs, root, rel, opts).await?;
+        }
+        for (rel, bytes) in files {
+            opts.cancel.check()?;
+            fs.write_file_atomic(&root.join(rel), bytes, opts).await?;
+        }
+        Ok(())
+    }
+
+    /// The files an export of `model` into the folder at `root` would write, with the text.
+    /// Nothing is written.
+    ///
+    /// `recommended` is the target the README's size (or the saved document's preferences, when
+    /// the saved file is readable) recommends; `request.choice` `None` takes it. With
+    /// `request.changes` the document starts with the section "What changed since …": the
+    /// baseline is compared with `model` (`changes`, where a flow found by Claude is never new,
+    /// changed or removed, and `with_removed` to draw what was removed).
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` for a target outside the folder or behind a symbolic link
+    /// (`architecture.outsideFolder`), a custom path that is not a Markdown path inside the
+    /// folder, a file whose markers are unbalanced, a diagram the export's lint refuses, the
+    /// label of a baseline that is not one line of 1 to 80 characters
+    /// (`architecture.export.since`), and a folder path that is not absolute or not a folder; `NotFound` for a folder that does not
+    /// exist; `Cancelled`; the file system's errors.
+    pub async fn export_preview(
+        &self,
+        root: &str,
+        model: &ArchModel,
+        request: &ExportRequest,
+        opts: &CallOptions,
+    ) -> Result<ExportPlan> {
+        let root = check_root(self.deps.fs.as_ref(), root, opts).await?;
+        Ok(self.plan_export_at(&root, model, request, opts).await?.plan)
+    }
+
+    async fn plan_export_at(
+        &self,
+        root: &Root,
+        model: &ArchModel,
+        request: &ExportRequest,
+        opts: &CallOptions,
+    ) -> Result<Planned> {
+        if let Some(changes) = &request.changes {
+            check_since(&changes.since)?;
+        }
+        let prefs = match self.read_saved_at(root, opts).await {
+            Ok(Some(document)) => sane_prefs(&document.export),
+            Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
+            Ok(None) | Err(_) => ExportPrefs::default(),
+        };
+        let readme = self.read_text(root, README, opts).await?;
+        let recommended = recommended(readme.as_deref(), &prefs);
+        let choice = request
+            .choice
+            .clone()
+            .unwrap_or_else(|| recommended.clone());
+        let target = target_of(&choice)?;
+        let (doc_path, doc_dir) = document_of(&target);
+        let mut existing: BTreeMap<String, Option<String>> = BTreeMap::new();
+        if doc_path != README {
+            let text = self.read_text(root, doc_path, opts).await?;
+            existing.insert(doc_path.to_owned(), text);
+        }
+        existing.insert(README.to_owned(), readme.clone());
+        opts.cancel.check()?;
+        let compared = request.changes.as_ref().map(|c| {
+            let d = crate::model::changes(&c.base, model);
+            let merged = with_removed(&c.base, model, &d);
+            (c.since.as_str(), d, merged)
+        });
+        let changes = compared.as_ref().map(|(since, diff, merged)| Changes {
+            since,
+            diff,
+            merged,
+        });
+        let writes = plan_export(
+            model,
+            &request.sections,
+            &target,
+            &existing,
+            changes.as_ref(),
+        )?;
+        let preview = render(model, &request.sections, doc_dir, changes.as_ref());
+        let plan = ExportPlan {
+            files: writes.iter().map(file_of).collect(),
+            preview,
+            recommended,
+            readme_lines: readme.as_deref().map(line_count),
+        };
+        Ok(Planned { writes, plan })
+    }
+
+    /// Writes the export of `model` into the folder at `root`; answers the repository-relative
+    /// paths written (a file the export would not change is not written).
+    ///
+    /// # Errors
+    ///
+    /// `Internal` (`architecture.export.lint`) when a document about to be written holds a
+    /// diagram that would not render (nothing is written then); otherwise as
+    /// [`export_preview`](Self::export_preview).
+    pub async fn export_write(
+        &self,
+        root: &str,
+        model: &ArchModel,
+        request: &ExportRequest,
+        opts: &CallOptions,
+    ) -> Result<Vec<String>> {
+        let root = check_root(self.deps.fs.as_ref(), root, opts).await?;
+        let Planned { writes, .. } = self.plan_export_at(&root, model, request, opts).await?;
+        check_documents(&writes)?;
+        let changed: Vec<(&str, &[u8])> = writes
+            .iter()
+            .filter(|w| w.change != FileChange::Unchanged)
+            .map(|w| (w.path.as_str(), w.after.as_bytes()))
+            .collect();
+        self.write_inside(&root, &changed, opts).await?;
+        let written: Vec<String> = changed.iter().map(|(p, _)| (*p).to_owned()).collect();
+        tracing::debug!(files = written.len(), "architecture: exported");
+        Ok(written)
+    }
+
+    /// The `lines` lines from line `start` (1-based) of the file at the repository-relative
+    /// `path` in the folder at `root`, with 3 lines of context on each side, each cut at 400
+    /// characters; the values of an `.env` file (or of a file the credential rules name) masked.
+    /// The cited range is clamped to the file.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` for a path that is not relative or holds `..`, a path outside the
+    /// folder or behind a symbolic link (`architecture.outsideFolder`), a file larger than
+    /// 2 MiB or binary, something that is not a file, and a folder path that is not absolute or
+    /// not a folder; `NotFound` for a missing file or folder; `Cancelled`; the file system's
+    /// errors.
+    pub async fn excerpt(
+        &self,
+        root: &str,
+        path: &str,
+        start: u32,
+        lines: u32,
+        opts: &CallOptions,
+    ) -> Result<Excerpt> {
+        check_relative(path)?;
+        let fs = self.deps.fs.as_ref();
+        let root = check_root(fs, root, opts).await?;
+        ensure_inside(fs, &root, path, opts).await?;
+        let native = root.join(path);
+        let Some(stat) = fs.stat(&native, opts).await? else {
+            return Err(AppError::new(
+                ErrorCode::NotFound,
+                Message::new("architecture.excerpt.missing", "{path} does not exist.")
+                    .with_param("path", path.to_owned()),
+            ));
+        };
+        if stat.kind != FileKind::File {
+            return Err(invalid(
+                "architecture.excerpt.notFile",
+                "{path} is not a file.",
+                path,
+            ));
+        }
+        if stat.size > MAX_EXCERPT_BYTES {
+            return Err(invalid(
+                "architecture.excerpt.tooLarge",
+                "{path} is too large to show.",
+                path,
+            ));
+        }
+        let bytes = fs.read_file(&native, opts).await?;
+        if is_binary(&bytes) {
+            return Err(invalid(
+                "architecture.excerpt.binary",
+                "{path} is a binary file.",
+                path,
+            ));
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        Ok(excerpt_of(path, &text, start, lines))
+    }
+}
+
+/// The refusal of a repository that is not open.
+pub(crate) fn not_open() -> AppError {
+    AppError::new(
+        ErrorCode::NotFound,
+        Message::new("architecture.repoNotOpen", "The repository is not open."),
+    )
+}
+
+/// An export's plan: the files with their texts, and the record the caller sees.
+struct Planned {
+    writes: Vec<FileWrite>,
+    plan: ExportPlan,
+}
+
+#[cfg(test)]
+#[path = "service_tests.rs"]
+mod tests;

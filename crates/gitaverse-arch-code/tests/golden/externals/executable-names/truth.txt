@@ -1,0 +1,8 @@
+# Products the case uses (one per line) and must not find (with a leading !).
+# git and docker are named only by their executables' file names; the near misses, the comment
+# and the test module name nothing.
+git
+docker
+!kubectl
+!ssh
+!psql

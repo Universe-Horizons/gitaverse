@@ -1,0 +1,11 @@
+services:
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgres://placeholder-value@db:5432/orders
+      REDIS_URL: redis://placeholder-value@cache:6379
+      # MONGO_URL: mongodb://placeholder-value@legacy:27017
+  db:
+    image: postgres:16
+  cache:
+    image: redis:7

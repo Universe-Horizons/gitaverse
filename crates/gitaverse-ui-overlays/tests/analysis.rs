@@ -60,6 +60,21 @@ fn consent_shows_what_goes_and_sends_only_after_analyse(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn the_analysis_dialog_keeps_its_title_and_its_analyse_button(cx: &mut TestAppContext) {
+    let mut w = shop(cx);
+    w.store.analyse();
+    w.settle();
+    assert_eq!(w.st().modal, Some(Modal::AnalysisConsent));
+    assert_eq!(
+        dialog_title(&w.st()).as_deref(),
+        Some("Send this change to Claude?")
+    );
+    assert!(w.has("button-consent-analyse"));
+    assert!(!w.has("button-consent-send"), "Send is the flows dialog's");
+    assert!(!w.has("dialog-flows-consent"));
+}
+
+#[gpui::test]
 fn escape_cancels_consent_and_sends_nothing(cx: &mut TestAppContext) {
     let mut w = shop(cx);
     w.store.analyse();

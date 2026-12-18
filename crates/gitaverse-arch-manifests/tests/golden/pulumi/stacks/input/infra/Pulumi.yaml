@@ -1,0 +1,6 @@
+name: shop-infra
+description: The shop's cloud resources.
+runtime:
+  name: nodejs
+  options:
+    typescript: true

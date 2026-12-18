@@ -10,6 +10,7 @@ use gitaverse_kernel::{CallOptions, CancellationToken, Result};
 use gitaverse_ports::{ClockPort, DocumentStorePort, FileSystemPort};
 
 use crate::bulk::BulkPuller;
+use crate::folder_repos::{FolderReposDeps, FolderReposService};
 use crate::inbox_service::{InboxService, InboxServiceDeps, IssueLister, PullRequestLister};
 use crate::sessions::WorkspaceSessions;
 use crate::wip_service::{StatusReader, WipService, WipServiceDeps, WorkspaceSource};
@@ -38,6 +39,9 @@ pub struct WorkspaceServicesDeps {
     pub pull_requests: Arc<dyn PullRequestLister>,
     /// Issue listing of the inbox.
     pub issues: Arc<dyn IssueLister>,
+    /// The user's home folder: the folder scan never searches its `Library` (Rust addition,
+    /// F-195).
+    pub home: Option<String>,
 }
 
 impl fmt::Debug for WorkspaceServicesDeps {
@@ -45,6 +49,7 @@ impl fmt::Debug for WorkspaceServicesDeps {
         f.debug_struct("WorkspaceServicesDeps")
             .field("sessions", &self.sessions)
             .field("concurrency", &self.concurrency)
+            .field("home", &self.home)
             .finish_non_exhaustive()
     }
 }
@@ -58,6 +63,8 @@ pub struct WorkspaceServices {
     pub inbox: InboxService,
     /// The WIP view.
     pub wip: WipService,
+    /// Repositories in a folder: the scan and the summaries (Rust addition, F-195).
+    pub folders: FolderReposService,
 }
 
 impl WorkspaceServices {
@@ -82,7 +89,7 @@ impl WorkspaceServices {
     }
 }
 
-/// Builds the workspace, inbox and WIP services.
+/// Builds the workspace, inbox, WIP and folder services.
 pub fn create_workspace_services(deps: WorkspaceServicesDeps) -> WorkspaceServices {
     let status = deps
         .status
@@ -104,6 +111,13 @@ pub fn create_workspace_services(deps: WorkspaceServicesDeps) -> WorkspaceServic
         fs: Arc::clone(&deps.fs),
         concurrency: deps.concurrency,
     });
+    let folders = FolderReposService::new(FolderReposDeps {
+        fs: Arc::clone(&deps.fs),
+        sessions: deps.sessions.clone(),
+        status: Arc::clone(&status),
+        home: deps.home,
+        concurrency: deps.concurrency,
+    });
     let inbox = InboxService::new(InboxServiceDeps {
         workspaces: source,
         sessions: deps.sessions,
@@ -117,5 +131,6 @@ pub fn create_workspace_services(deps: WorkspaceServicesDeps) -> WorkspaceServic
         workspaces,
         inbox,
         wip,
+        folders,
     }
 }

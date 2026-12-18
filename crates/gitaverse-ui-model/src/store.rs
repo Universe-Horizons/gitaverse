@@ -49,8 +49,14 @@
 
 mod actions;
 mod analysis;
+mod architecture;
+mod architecture_curation;
+mod architecture_export;
+mod architecture_flows;
+mod architecture_since;
 mod branches;
 mod changes;
+mod folder_repos;
 mod folders;
 mod layout;
 mod live;
@@ -77,6 +83,7 @@ use crate::bridge::{
 use crate::state::{AppState, Callback, Operation, Tab, Toast, ToastKind, ToastOptions};
 
 pub use self::analysis::{WIP_LOOKUP_MS, analysis_target, wip_probe};
+pub use self::architecture::{ARCH_REFRESH_MS, ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, ARCH_ZOOM_STEP};
 pub use self::branches::{CheckoutMode, SequencerStep};
 pub use self::layout::PaletteItem;
 pub use self::live::{LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS};
@@ -275,6 +282,15 @@ struct Inner {
     /// Watches the store while the dialog is open or waiting: sends a replaced dialog back to
     /// waiting and opens the waiting one once no overlay is open.
     whats_new_listener: Option<Release>,
+    /// The running scan of each folder tab's folder, by folder path (Rust addition, F-195): one
+    /// token per folder, so a scan never cancels another folder's.
+    folder_scans: HashMap<String, CancellationToken>,
+    /// The summary loads of each folder tab's repositories, by folder path.
+    folder_summaries: HashMap<String, folder_repos::SummaryLoad>,
+    /// The bulk open running ("Open all" in a folder home): its own queue and failures, apart
+    /// from a session restore.
+    bulk_open: folder_repos::BulkOpen,
+    arch: architecture::ArchInner,
 }
 
 impl Inner {
@@ -512,6 +528,8 @@ impl AppStore {
             tokens.extend(inner.details_token.take());
             tokens.extend(inner.wip_stats_token.take());
             tokens.extend(inner.churn_loads.drain().map(|(_, l)| l.token));
+            tokens.extend(Self::take_folder_tokens(&mut inner));
+            tokens.extend(inner.arch.take_tokens());
             (
                 (
                     inner.op_timer.take(),
@@ -522,6 +540,7 @@ impl AppStore {
                     inner.save_timer.take(),
                     inner.session_listener.take(),
                     inner.whats_new_listener.take(),
+                    inner.arch.take_timers(),
                 ),
                 tokens,
             )
@@ -916,7 +935,11 @@ impl AppStore {
                 repo_id,
                 generations,
                 areas,
-            } => self.repo_changed(repo_id, *generations, *areas),
+            } => {
+                self.repo_changed(repo_id, *generations, *areas);
+                self.folder_repo_changed(repo_id);
+                self.architecture_repo_changed(repo_id, *areas);
+            }
             BridgeEvent::Degraded { repo_id, reason } => self.repo_degraded(repo_id, reason),
             BridgeEvent::Credential(prompt) => {
                 let prompt = prompt.clone();
@@ -932,6 +955,17 @@ impl AppStore {
             } => self.analysis_progress(repo_id, plan_id, *phase),
             BridgeEvent::AnalysisCacheOffer { .. } => self.analysis_cache_offered(),
             BridgeEvent::ProfileChanged => self.spawn(self.load_profile()),
+            BridgeEvent::FolderScanProgress {
+                scan_id,
+                directories,
+                found,
+            } => self.folder_scan_progress(scan_id, *directories, found),
+            BridgeEvent::ArchitectureProgress { root, phase, files } => {
+                self.architecture_progress(root, *phase, *files);
+            }
+            BridgeEvent::ArchitectureFlowsProgress { plan_id, phase } => {
+                self.architecture_flows_progress(plan_id, *phase);
+            }
             BridgeEvent::Progress {
                 repo_id,
                 label,
@@ -1081,9 +1115,25 @@ mod tests;
 #[cfg(test)]
 mod tests_analysis;
 #[cfg(test)]
+mod tests_arch_motion;
+#[cfg(test)]
+mod tests_architecture;
+#[cfg(test)]
+mod tests_architecture_curation;
+#[cfg(test)]
+mod tests_architecture_decisions;
+#[cfg(test)]
+mod tests_architecture_export;
+#[cfg(test)]
+mod tests_architecture_flows;
+#[cfg(test)]
+mod tests_architecture_since;
+#[cfg(test)]
 mod tests_changes;
 #[cfg(test)]
 mod tests_demo;
+#[cfg(test)]
+mod tests_folder_repos;
 #[cfg(test)]
 mod tests_folders;
 #[cfg(test)]

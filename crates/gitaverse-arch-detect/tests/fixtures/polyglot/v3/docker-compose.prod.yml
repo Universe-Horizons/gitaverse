@@ -1,0 +1,5 @@
+services:
+  api:
+    image: ghcr.io/example/shop-api
+  worker:
+    image: ghcr.io/example/shop-worker

@@ -1,0 +1,10 @@
+replicaCount: 1
+image:
+  repository: registry.gitlab.com/example/infra-mini/reports
+  tag: "2.1.0"
+env:
+  REPORTS_DATABASE_URL: placeholder-value
+postgresql:
+  enabled: true
+  auth:
+    password: placeholder-value

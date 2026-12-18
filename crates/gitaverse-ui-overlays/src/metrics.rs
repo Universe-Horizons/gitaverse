@@ -73,6 +73,10 @@ pub mod dialog {
     pub const WHATS_NEW_ICON: Pixels = px(16.0);
     /// How far Up and Down scroll its list.
     pub const WHATS_NEW_LINE_STEP: Pixels = px(24.0);
+    /// The colour chip of a kind in the Export dialog's "Colours" row (ui-spec.md section 9).
+    pub const ARCH_KIND_CHIP: Pixels = px(16.0);
+    /// The kind's icon on that chip.
+    pub const ARCH_KIND_ICON: Pixels = px(12.0);
 }
 
 /// The interactive rebase dialog.

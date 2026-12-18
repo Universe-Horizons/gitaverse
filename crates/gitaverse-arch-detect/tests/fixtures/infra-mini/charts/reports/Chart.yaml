@@ -1,0 +1,11 @@
+apiVersion: v2
+name: reports
+description: The reports service and its own database.
+type: application
+version: 0.2.0
+appVersion: "2.1.0"
+dependencies:
+  - name: postgresql
+    version: 16.3.x
+    repository: https://charts.bitnami.com/bitnami
+    condition: postgresql.enabled

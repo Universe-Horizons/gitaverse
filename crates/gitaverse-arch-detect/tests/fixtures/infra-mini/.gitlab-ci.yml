@@ -1,0 +1,29 @@
+stages:
+  - build
+  - deploy
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+build-image:
+  stage: build
+  image: docker:27
+  script:
+    - docker build -t registry.gitlab.com/example/infra-mini/api:$CI_COMMIT_SHA .
+    - docker push registry.gitlab.com/example/infra-mini/api:$CI_COMMIT_SHA
+
+deploy-staging:
+  stage: deploy
+  environment: staging
+  script:
+    - kubectl apply -k k8s/overlays/staging
+
+deploy-production:
+  stage: deploy
+  environment: production
+  needs:
+    - deploy-staging
+  when: manual
+  script:
+    - kubectl apply -k k8s/overlays/production

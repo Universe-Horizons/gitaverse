@@ -1,0 +1,10 @@
+{
+  "name": "shop-api",
+  "version": "1.0.0",
+  "dependencies": {
+    "express": "^4.19.0",
+    "bullmq": "^5.4.0",
+    "stripe": "^14.20.0",
+    "axios": "^1.6.0"
+  }
+}

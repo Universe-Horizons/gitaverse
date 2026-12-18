@@ -1,0 +1,457 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [
+    {
+      "system": "gitLabCi",
+      "path": ".gitlab-ci.yml",
+      "name": "Shop pipeline",
+      "triggers": [
+        {
+          "kind": "pullRequest",
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+            "detector": "gitlab-ci.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "push",
+          "detail": "default branch",
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+            "detector": "gitlab-ci.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "tag",
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "$CI_COMMIT_TAG",
+            "detector": "gitlab-ci.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "schedule",
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "$CI_PIPELINE_SOURCE == \"schedule\"",
+            "detector": "gitlab-ci.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "manual",
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "$CI_PIPELINE_SOURCE == \"web\"",
+            "detector": "gitlab-ci.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "push",
+          "detail": "main",
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 82,
+              "lines": 1
+            },
+            "matched": "$CI_COMMIT_BRANCH == \"main\"",
+            "detector": "gitlab-ci.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "key": "build",
+          "name": "build",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "build",
+              "text": "npm run build",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 33,
+                  "lines": 1
+                },
+                "matched": "build.script[1] runs npm run build",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            },
+            {
+              "kind": "check",
+              "text": "npm run test",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 46,
+                  "lines": 1
+                },
+                "matched": "build.script[2] runs npm run test",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 41,
+              "lines": 6
+            },
+            "matched": "job \"build\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "docker",
+          "name": "docker",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "build",
+              "text": "docker build",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 52,
+                  "lines": 1
+                },
+                "matched": "docker.script[0] runs docker build",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            },
+            {
+              "kind": "publish",
+              "text": "docker push",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 53,
+                  "lines": 1
+                },
+                "matched": "docker.script[1] runs docker push",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 48,
+              "lines": 6
+            },
+            "matched": "job \"docker\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "lint",
+          "name": "lint",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "check",
+              "text": "npm run lint",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 59,
+                  "lines": 1
+                },
+                "matched": "lint.script[0] runs npm run lint",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 55,
+              "lines": 5
+            },
+            "matched": "job \"lint\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "unit",
+          "name": "unit",
+          "needs": [
+            "build",
+            "docker"
+          ],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "check",
+              "text": "npm test",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 63,
+                  "lines": 1
+                },
+                "matched": "unit.script[0] runs npm test",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 61,
+              "lines": 3
+            },
+            "matched": "job \"unit\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "looped",
+          "name": "looped",
+          "needs": [
+            "build",
+            "docker"
+          ],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "check",
+              "text": "cargo test",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 74,
+                  "lines": 1
+                },
+                "matched": "looped.script[0] runs cargo test",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 72,
+              "lines": 3
+            },
+            "matched": "job \"looped\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "deploy-staging",
+          "name": "deploy-staging",
+          "needs": [
+            "lint",
+            "unit",
+            "looped"
+          ],
+          "environment": "staging",
+          "manual": false,
+          "steps": [
+            {
+              "kind": "deploy",
+              "text": "kubectl apply",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 80,
+                  "lines": 1
+                },
+                "matched": "deploy-staging.script[0] runs kubectl apply",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 76,
+              "lines": 7
+            },
+            "matched": "job \"deploy-staging\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "deploy-$[[ inputs.env ]]",
+          "name": "deploy-per inputs.env",
+          "needs": [
+            "deploy-staging",
+            "docker"
+          ],
+          "environment": "per inputs.env",
+          "manual": true,
+          "steps": [
+            {
+              "kind": "deploy",
+              "text": "helm upgrade",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 92,
+                  "lines": 1
+                },
+                "matched": "deploy-per inputs.env.script[0] runs helm upgrade",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 84,
+              "lines": 9
+            },
+            "matched": "job \"deploy-per inputs.env\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "report",
+          "name": "report",
+          "needs": [
+            "deploy-staging",
+            "deploy-$[[ inputs.env ]]"
+          ],
+          "manual": false,
+          "steps": [],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 94,
+              "lines": 7
+            },
+            "matched": "job \"report\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": ".gitlab-ci.yml",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "pipeline \"Shop pipeline\"",
+        "detector": "gitlab-ci.pipeline",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": ".gitlab-ci.yml includes 3 more configuration files, which are not read.",
+      "about": [],
+      "evidence": [
+        {
+          "path": ".gitlab-ci.yml",
+          "lines": {
+            "start": 17,
+            "lines": 5
+          },
+          "matched": "include (3)",
+          "detector": "gitlab-ci.include",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi",
+    "cloudformation",
+    "gitlab-ci"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi",
+    "cloudformation"
+  ]
+}

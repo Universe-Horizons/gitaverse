@@ -1,0 +1,6 @@
+app = "shop-api"
+primary_region = "mad"
+
+[http_service]
+  internal_port = 3000
+  force_https = true

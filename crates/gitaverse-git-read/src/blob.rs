@@ -1,20 +1,22 @@
 //! `BlobCli`: [`BlobPort`] over the `cat-file --batch-command` pool (small objects), a
-//! streaming `cat-file <type> <oid>` for big ones (inside the pool), and `git ls-tree`. Port of
-//! `read/blob.ts`.
+//! streaming `cat-file <type> <oid>` for big ones (inside the pool), and `git ls-tree` (one
+//! level, or the whole tree with `-r` in one process). Port of `read/blob.ts`.
 
 use std::sync::Arc;
 
+use futures_lite::StreamExt;
 use gitaverse_domain::{
-    Blob, BlobInfo, Oid, RepoRelativePath, RepositoryInfo, Revspec, TreeEntry, sniff_binary,
-    sniff_mime,
+    Blob, BlobInfo, Oid, RepoRelativePath, RepositoryInfo, Revspec, TreeEntry, TreeEntryType,
+    sniff_binary, sniff_mime,
 };
 use gitaverse_git_exec::{ObjectInfo, ObjectReadOptions};
 use gitaverse_git_parsers::{LsTreeParser, StreamingParser};
 use gitaverse_kernel::{AppError, BoxFuture, CallOptions, ErrorCode, Result};
-use gitaverse_ports::{BlobPort, BlobReadOptions};
+use gitaverse_ports::{BlobPort, BlobReadOptions, TreeListing};
 
 use crate::internal::{
-    ReadContext, aborted_result, decode_text, has_control_char, is_abort, read_command, run_git,
+    ReadContext, StreamPipeline, aborted_result, decode_text, has_control_char, is_abort,
+    read_command, run_git, stream_parsed,
 };
 use crate::read_engine_error;
 
@@ -127,14 +129,14 @@ impl BlobCli {
         })
     }
 
-    async fn ls_tree_impl(
+    /// The id of the tree at `path` of `rev` (the root tree when `None`).
+    async fn tree_oid(
         &self,
         repo: &RepositoryInfo,
         rev: &Revspec,
         path: Option<&RepoRelativePath>,
         opts: &CallOptions,
-    ) -> Result<Vec<TreeEntry>> {
-        aborted_result(opts)?;
+    ) -> Result<Oid> {
         let spec = match path {
             None => format!("{rev}^{{tree}}"),
             Some(p) => self.spec(repo, rev, p, opts).await?,
@@ -156,12 +158,24 @@ impl BlobCli {
                 path = path.map_or("", RepoRelativePath::as_str)
             ));
         }
+        Ok(info.oid)
+    }
+
+    async fn ls_tree_impl(
+        &self,
+        repo: &RepositoryInfo,
+        rev: &Revspec,
+        path: Option<&RepoRelativePath>,
+        opts: &CallOptions,
+    ) -> Result<Vec<TreeEntry>> {
+        aborted_result(opts)?;
+        let tree = self.tree_oid(repo, rev, path, opts).await?;
         let b = read_command(&self.ctx, Some(repo))
             .sub("ls-tree")
             .flag("-z")
             .flag("--long")
             // An object id is a valid revision.
-            .rev(&Revspec::from(info.oid));
+            .rev(&Revspec::from(tree));
         let run = run_git(&self.ctx, &b, opts).await?;
         let parsed = LsTreeParser::new().parse_all(&run.stdout)?;
         let Some(dir) = path else {
@@ -175,6 +189,49 @@ impl BlobCli {
                 Ok(e)
             })
             .collect()
+    }
+
+    /// One `git ls-tree -r -z --long` of the root tree of `rev` (resolved and checked as
+    /// [`ls_tree_impl`](Self::ls_tree_impl) does), streamed: tree entries are dropped, and git
+    /// is stopped once one entry more than `limit` has been parsed, so memory stays bounded by
+    /// the limit.
+    async fn ls_tree_recursive_impl(
+        &self,
+        repo: &RepositoryInfo,
+        rev: &Revspec,
+        limit: Option<usize>,
+        opts: &CallOptions,
+    ) -> Result<TreeListing> {
+        aborted_result(opts)?;
+        let tree = self.tree_oid(repo, rev, None, opts).await?;
+        let cmd = read_command(&self.ctx, Some(repo))
+            .sub("ls-tree")
+            .flag("-r")
+            .flag("-z")
+            .flag("--long")
+            .rev(&Revspec::from(tree))
+            .try_build()?;
+        let mut pipeline =
+            StreamPipeline::new(|e: TreeEntry| (e.entry_type != TreeEntryType::Tree).then_some(e));
+        // One more than the limit tells whether entries were left out.
+        pipeline.limit = limit.map(|n| u64::try_from(n).unwrap_or(u64::MAX).saturating_add(1));
+        let mut stream = stream_parsed(
+            &self.ctx,
+            move || Ok(cmd),
+            LsTreeParser::new(),
+            pipeline,
+            opts,
+        );
+        let mut entries = Vec::new();
+        while let Some(entry) = stream.next().await {
+            entries.push(entry);
+        }
+        stream.completion().await?;
+        let truncated = limit.is_some_and(|n| entries.len() > n);
+        if let Some(n) = limit {
+            entries.truncate(n);
+        }
+        Ok(TreeListing::sorted(entries, truncated))
     }
 
     /// The object name of `path` at `rev`: `<rev>:<path>` for the pool, or (a path with a line
@@ -278,5 +335,15 @@ impl BlobPort for BlobCli {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Vec<TreeEntry>>> {
         Box::pin(self.ls_tree_impl(repo, rev, path, opts))
+    }
+
+    fn ls_tree_recursive<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        rev: &'a Revspec,
+        limit: Option<usize>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<TreeListing>> {
+        Box::pin(self.ls_tree_recursive_impl(repo, rev, limit, opts))
     }
 }

@@ -1,0 +1,151 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [
+    {
+      "system": "gitLabCi",
+      "path": ".gitlab-ci.yml",
+      "name": ".gitlab-ci.yml",
+      "triggers": [
+        {
+          "kind": "push",
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 1,
+              "lines": 1
+            },
+            "matched": "every push (no rules)",
+            "detector": "gitlab-ci.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "key": "test",
+          "name": "test",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "check",
+              "text": "cargo test",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 5,
+                  "lines": 1
+                },
+                "matched": "test.script[0] runs cargo test",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 3,
+              "lines": 3
+            },
+            "matched": "job \"test\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "package",
+          "name": "package",
+          "needs": [
+            "test"
+          ],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "build",
+              "text": "cargo build",
+              "evidence": {
+                "path": ".gitlab-ci.yml",
+                "lines": {
+                  "start": 10,
+                  "lines": 1
+                },
+                "matched": "package.script[0] runs cargo build",
+                "detector": "gitlab-ci.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".gitlab-ci.yml",
+            "lines": {
+              "start": 7,
+              "lines": 4
+            },
+            "matched": "job \"package\"",
+            "detector": "gitlab-ci.job",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": ".gitlab-ci.yml",
+        "lines": {
+          "start": 1,
+          "lines": 13
+        },
+        "matched": "pipeline \".gitlab-ci.yml\"",
+        "detector": "gitlab-ci.pipeline",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi",
+    "cloudformation",
+    "gitlab-ci"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes",
+    "terraform",
+    "helm",
+    "pulumi",
+    "cloudformation"
+  ]
+}

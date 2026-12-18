@@ -150,8 +150,10 @@ fn the_shortcut_sheet_lists_every_group() {
             "Imagination"
         ]
     );
-    assert_eq!(KEY_GROUPS.iter().map(|g| g.1.len()).sum::<usize>(), 44);
-    assert_eq!(KEY_GROUPS[4].1[2], ("Ctrl /", "This sheet"));
+    assert_eq!(KEY_GROUPS.iter().map(|g| g.1.len()).sum::<usize>(), 45);
+    assert_eq!(KEY_GROUPS[4].1[3], ("Ctrl /", "This sheet"));
+    // Rust addition (F-197): Architecture, with the side-panel keys.
+    assert_eq!(KEY_GROUPS[4].1[2], ("Ctrl Shift A", "Architecture"));
     // Rust additions: moving between branches.
     assert!(KEY_GROUPS[0].1.contains(&("Ctrl G", "Go to branch")));
     assert!(

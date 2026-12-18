@@ -62,7 +62,7 @@ use gitaverse_ports::{
     FileWatcherPort, GitEngine, InitOptions, NoopDisposer, PathSelection, PathSides, Pathspec,
     ReadTreeOptions, RefEnrichField, RefListOptions, RefUpdatePort, RefsPort, RemoveOptions,
     RepositoryDiscoveryPort, ResetMode, ResetOptions, ResetPort, StatusOptions, StatusPort,
-    UpdatableRef, UpstreamOptions, WorkingTreePort, WriteTreeOptions,
+    TreeListing, UpdatableRef, UpstreamOptions, WorkingTreePort, WriteTreeOptions,
 };
 use gitaverse_testing::read_model::{
     InMemoryReadModel, ScenarioBuilder, ScenarioBuilderOptions, blob_oid, files,
@@ -1157,6 +1157,51 @@ impl BlobPort for FakePorts {
                 _ => None,
             });
         ready(entries.ok_or_else(|| fake_error(ErrorCode::UnknownRevision, "unknown revision")))
+    }
+
+    fn ls_tree_recursive<'a>(
+        &'a self,
+        _repo: &'a RepositoryInfo,
+        rev: &'a Revspec,
+        limit: Option<usize>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<TreeListing>> {
+        if let Some(e) = self.fail("blob.lsTreeRecursive") {
+            return ready(Err(e));
+        }
+        if let Err(e) = opts.cancel.check() {
+            return ready(Err(e));
+        }
+        let st = self.state();
+        let Some(tree) = Self::tree_of(&st, rev.as_str()) else {
+            return ready(Err(fake_error(
+                ErrorCode::UnknownRevision,
+                "unknown revision",
+            )));
+        };
+        // `flatten` is keyed by path, so it is already in bytewise order.
+        let files = flatten(&st, &tree, "");
+        let truncated = limit.is_some_and(|n| files.len() > n);
+        let mut entries = Vec::new();
+        for (path, x) in files.into_iter().take(limit.unwrap_or(usize::MAX)) {
+            let path = match RepoRelativePath::parse(&path) {
+                Ok(p) => p,
+                Err(e) => return ready(Err(e)),
+            };
+            let (entry_type, size) = match st.objects.get(x.oid.as_str()) {
+                Some(GitObject::Blob(data)) => (TreeEntryType::Blob, Some(data.len() as u64)),
+                _ if x.mode == "160000" => (TreeEntryType::Commit, None),
+                _ => (TreeEntryType::Blob, None),
+            };
+            entries.push(TreeEntry {
+                path,
+                mode: x.mode,
+                entry_type,
+                oid: x.oid,
+                size,
+            });
+        }
+        ready(Ok(TreeListing::sorted(entries, truncated)))
     }
 }
 

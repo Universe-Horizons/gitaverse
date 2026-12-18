@@ -161,6 +161,30 @@ fn every_read_port_method_is_recorded_under_its_ts_name() {
     });
 }
 
+/// Rust addition (Architecture, ADR-0009): the recursive tree listing is recorded once (the
+/// model's default walk calls its own `ls_tree`, not the recorder's) and forwarded.
+#[test]
+fn the_recursive_tree_listing_is_recorded_and_forwarded() {
+    smol::block_on(async {
+        let data = ScenarioBuilder::new()
+            .commit("a", files(&[("a.txt", "a\n"), ("d/b.txt", "b\n")]))
+            .build();
+        let model = InMemoryReadModel::new(&data);
+        let info = data.repo.clone();
+        let rec = Arc::new(Recorder::default());
+        let e = record_engine(GitEngine::new(model.engine(), Arc::new(NoopDisposer)), &rec);
+        let head = Revspec::parse("HEAD").unwrap();
+        let listing = e
+            .blob
+            .ls_tree_recursive(&info, &head, Some(5), &CallOptions::default())
+            .await
+            .unwrap();
+        let paths: Vec<&str> = listing.entries.iter().map(|x| x.path.as_str()).collect();
+        assert_eq!(paths, ["a.txt", "d/b.txt"]);
+        assert_eq!(names(&rec), ["blob.lsTreeRecursive"]);
+    });
+}
+
 #[test]
 fn every_write_port_method_is_recorded_under_its_ts_name_and_forwarded() {
     smol::block_on(async {

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "shop-api"
+version = "0.1.0"
+dependencies = [
+    "fastapi[standard]>=0.110",
+    "celery[redis]>=5.3",
+    "psycopg2-binary==2.9.9",
+    "stripe>=8; python_version >= '3.9'",
+    "shop_core",
+]
+
+[project.optional-dependencies]
+s3 = ["boto3"]
+test = ["pytest>=8", "httpx"]
+
+[project.scripts]
+shop-api = "api.main:run"
+
+[tool.uv.sources]
+shop-core = { workspace = true }

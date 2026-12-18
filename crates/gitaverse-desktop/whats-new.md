@@ -22,6 +22,46 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### New: The key flows of a repository, with Claude
+<!-- id: architecture-flows; show: analysis-settings; icon: auto_awesome -->
+On the Flows tab of Architecture, press **Find flows with Claude** to see how sign-in, payments and webhooks work, as sequence diagrams. You see the files, the lines and the exact prompt first, every time, and choose what goes; nothing is sent before you press **Send**.
+
+### Improved: Architecture reads more kinds of projects
+<!-- id: architecture-more-ecosystems; icon: account_tree -->
+Architecture now understands Python, Go, Java, Kotlin and .NET projects, Kubernetes, Helm, Terraform, Pulumi and CloudFormation, GitLab pipelines and more database models. Nothing in examples folders is drawn: not their code, their deployment files or their sample apps.
+
+### New: Correct what the architecture shows
+<!-- id: architecture-curation; icon: edit -->
+Select a part and open its menu to rename it, add a note or hide it when it is not part of your architecture. Hidden parts are listed in the outline, where you can show them again, and **Save** keeps your changes with the repository.
+
+### Improved: A larger, calmer architecture view
+<!-- id: architecture-view-decisions; icon: account_tree -->
+The diagram now opens larger, with the outline one key away: **Ctrl+J**. Big diagrams stay readable, with quieter links and names that never get too small, and a removed part says which commit removed it.
+
+### New: See what changed in the architecture
+<!-- id: architecture-changes; icon: history -->
+In the Architecture view, press **Since** to compare with the saved model, a commit, a tag or a few days ago. New, changed and removed parts say so with a badge, and parts added in the last 90 days glow and show their age.
+
+### Improved: Services at a glance in a folder
+<!-- id: folder-services-line; icon: folder_open -->
+In a folder without git, each repository in the list now shows its services, data stores and outside systems on a second line, and says when the saved architecture is out of date. Open a row's menu and choose **Architecture** to see it.
+
+### Improved: Animations follow your reduced-motion setting
+<!-- id: reduced-motion; icon: tune -->
+When your system asks for reduced motion, Gitaverse now shows the end of its animations at once: the glow around a commit, tooltips, progress bars, the page turn in Imagination and everything that moves in Architecture. Change it in your system's accessibility settings.
+
+### New: See the architecture of a repository
+<!-- id: architecture-view; icon: account_tree -->
+Press **Architecture** in the toolbar, or **Ctrl+Shift+A**, to see what a repository or folder is made of: services, data stores and outside systems, coloured by kind, each with the file that proves it. Point at a part to light up what it talks to.
+
+### New: Architecture diagrams for your README
+<!-- id: architecture-export; icon: account_tree -->
+Press **Export** in the Architecture view to write six colour diagrams of your system into your README or a document of its own. Exporting again changes only the part Gitaverse wrote, and nothing is written until you press it.
+
+### New: Repositories inside a folder
+<!-- id: folder-repositories; icon: folder_open -->
+A folder without git now lists the repositories inside it, with their branch, changes and last commit. Click one to open it, or tick several and press **Open selected**.
+
 ### Fixed: The clone dialog starts with an empty address
 <!-- id: clone-empty-address -->
 The address field of the clone dialog no longer comes filled in with a sample repository that you had to clear first. Paste the address of the repository you want; the grey example in the field shows the form it takes.

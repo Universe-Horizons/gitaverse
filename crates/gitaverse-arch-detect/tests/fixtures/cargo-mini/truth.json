@@ -1,0 +1,58 @@
+{
+  "fixture": "cargo-mini",
+  "system": "cargo-mini",
+  "containers": [
+    {
+      "name": "mini-app",
+      "kind": "service",
+      "root": "crates/app",
+      "technology": [
+        "axum"
+      ]
+    },
+    {
+      "name": "mini-cli",
+      "kind": "cli",
+      "root": "crates/cli",
+      "technology": [
+        "clap"
+      ]
+    }
+  ],
+  "libraries": [
+    {
+      "name": "mini-core",
+      "root": "crates/core"
+    }
+  ],
+  "tools": [
+    {
+      "name": "mini-tools",
+      "root": "crates/tools",
+      "note": "binary behind required-features test-tools, a tool, not a deployable"
+    }
+  ],
+  "dataStores": [],
+  "externals": [],
+  "entities": [],
+  "environments": [],
+  "pipelines": [],
+  "configNames": [],
+  "dependencyEdges": [
+    {
+      "from": "mini-app",
+      "to": "mini-core"
+    },
+    {
+      "from": "mini-cli",
+      "to": "mini-core"
+    }
+  ],
+  "mustNot": {
+    "containers": [
+      "mini-core",
+      "mini-tools"
+    ]
+  },
+  "notes": "Hand written. The workspace root has no package of its own."
+}

@@ -1,0 +1,14 @@
+# Products the case uses (one per line) and must not find (with a leading !).
+# The test items of src/watch/mod.rs and the test module src/watch/props.rs name the others.
+redis
+stripe
+postgresql
+sendgrid
+!mongodb
+!twilio
+!paypal
+!mysql
+!kafka
+!rabbitmq
+!mailgun
+!slack-api

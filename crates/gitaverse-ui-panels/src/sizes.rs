@@ -85,3 +85,59 @@ pub(crate) const FOLDER_CARD_MIN: Pixels = px(200.0);
 pub(crate) const FOLDER_THUMB_HEIGHT: Pixels = px(48.0);
 /// The folder home cards' glyph.
 pub(crate) const FOLDER_CARD_ICON: Pixels = px(22.0);
+/// A repository's branch pill on the folder home (F-195): the graph's ref pill height,
+/// `metrics::pill::HEIGHT` of `gitaverse-ui-graph` (`.ref-pill { height: 15px }`), which this
+/// crate may not depend on.
+pub(crate) const BRANCH_PILL_HEIGHT: Pixels = px(15.0);
+/// The columns of a repository row (Rust addition, ui-spec §1), in steps of the theme's
+/// `space::PX12` ([`FOLDER_REPO_COLUMN_STEP`]): every row puts its path, chips, branch, state
+/// and age at the same x, and the last commit takes what is left. In the 760 px column
+/// ([`FOLDER_HOME_WIDTH`]) that leaves the last commit 145 px when no row has a kind's chip,
+/// 97 px with `bare` or `link` and 73 px with `worktree` or `submodule`.
+pub(crate) const FOLDER_REPO_COLUMN_STEP: Pixels = gitaverse_ui_theme::metrics::space::PX12;
+/// The relative path's column, in [`FOLDER_REPO_COLUMN_STEP`]s (144 px).
+pub(crate) const FOLDER_REPO_PATH_STEPS: f32 = 12.0;
+/// The chips of a repository row, as wide as each one draws: one word in Geist at `font::PILL`
+/// in a pill [`BRANCH_PILL_HEIGHT`] high with 5 px of padding and a 1 px border, `open` (in
+/// Semibold) with its check, rounded up: the wider of the font's advances (`submodule` 60.8 px,
+/// `worktree` 52.4, `open` 46.5, `bare` 31.8, `link` 28) and the test text system's, which the
+/// view tests measure. The chips' column is always drawn, in whole steps:
+/// `open` and the widest kind's chip (`worktree`, `submodule`, `bare`, `link`) of any row
+/// listed, open now or not, so it never moves when a tab opens; only a row with three chips
+/// lets its kind's chip give way.
+pub(crate) const FOLDER_REPO_CHIP_OPEN: Pixels = px(47.0);
+/// The `worktree` chip.
+pub(crate) const FOLDER_REPO_CHIP_WORKTREE: Pixels = px(58.0);
+/// The `submodule` chip.
+pub(crate) const FOLDER_REPO_CHIP_SUBMODULE: Pixels = px(64.0);
+/// The `bare` chip.
+pub(crate) const FOLDER_REPO_CHIP_BARE: Pixels = px(35.0);
+/// The `link` chip.
+pub(crate) const FOLDER_REPO_CHIP_LINK: Pixels = px(35.0);
+/// Between two chips.
+pub(crate) const FOLDER_REPO_CHIP_GAP: Pixels = gitaverse_ui_theme::metrics::space::PX4;
+/// The branch's column, in steps (108 px: `(detached a1b2c3d)` fits).
+pub(crate) const FOLDER_REPO_BRANCH_STEPS: f32 = 9.0;
+/// The state's column (`● 3 changed ↑2`), in steps (108 px). Every state starts with a dot, so
+/// the words line up. Ahead and behind keep their width; the words give way, and the state's
+/// tooltip says them in full whenever they are not `clean` (`● merge in progress · 3 changed`
+/// does not fit).
+pub(crate) const FOLDER_REPO_STATE_STEPS: f32 = 9.0;
+/// The last commit's age, right-aligned, in steps (72 px: `11 months ago` fits).
+pub(crate) const FOLDER_REPO_AGE_STEPS: f32 = 6.0;
+/// A repository row's services line: one caption line (10.5 px, 14 px of line) that every row
+/// with a line has under its 28 px row. The list's virtualisation takes a height per row, so
+/// only the rows that have a line are taller (Rust addition).
+pub(crate) const FOLDER_REPO_LINE_HEIGHT: Pixels = px(14.0);
+/// A repository row's top and bottom border together (1 px each): the row's own content is
+/// `row::FILE` less this.
+pub(crate) const FOLDER_REPO_BORDERS: Pixels = px(2.0);
+/// The side of the small square before a group of a services line (ui-spec.md section 12).
+pub(crate) const FOLDER_REPO_SQUARE: Pixels = px(8.0);
+/// The folder home's repository filter (Rust addition).
+pub(crate) const FOLDER_REPOS_FILTER_WIDTH: Pixels = px(200.0);
+/// The rows the folder home's repository list shows before it scrolls (Rust addition).
+pub(crate) const FOLDER_REPOS_LIST_ROWS: usize = 14;
+/// The tallest the repository list grows: [`FOLDER_REPOS_LIST_ROWS`] rows of 28 px
+/// (`metrics::row::FILE`).
+pub(crate) const FOLDER_REPOS_LIST_HEIGHT: Pixels = px(392.0);

@@ -1,0 +1,7 @@
+# The admin site.
+Django>=4.2,<5  # web
+django-environ==0.11.2
+-r requirements-base.txt
+sendgrid==6.11.0 \
+    --hash=sha256:0000
+-e ../../libs/core

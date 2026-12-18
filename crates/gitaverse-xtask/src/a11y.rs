@@ -465,6 +465,26 @@ pub const RULES: &[Rule] = &[
         why: "the status bar's Initialize link is a named button",
     },
     Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::VirtualList("Repositories in sketches"),
+        why: "the repositories found below a folder are a list that reports its size and the position of each row",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(
+            &["ListItem"],
+            Name::Is(
+                "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago, 2 services, data stores PostgreSQL and Redis, external systems Stripe and SendGrid, from the saved model, 1 new and 1 gone since it was saved",
+            ),
+        ),
+        why: "a repository's row says where it is, its branch, its changes, its last commit and its services line (where it comes from and what changed since it was saved) in its name",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("Open all ")),
+        why: "the header opens every repository listed with a named button",
+    },
+    Rule {
         screens: Screens::Named("dialog-init"),
         expect: Expect::Node(&["Dialog"], Name::Is("Initialize git repository")),
         why: "the init dialog is a dialog named by its title",
@@ -662,6 +682,267 @@ pub const RULES: &[Rule] = &[
         screens: Screens::Named("analysis-running"),
         expect: Expect::Node(&["Status"], Name::StartsWith("Analysis running")),
         why: "a running analysis announces its phase",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["Button"], Name::Is("Architecture")),
+        why: "the toolbar shows and hides Architecture with a named button",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["TabList"], Name::Is("Architecture diagrams")),
+        why: "the diagrams are a tab list named Architecture diagrams",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["Tab"], Name::Is("Overview")),
+        why: "the diagram tab Overview is a named tab",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["Tab"], Name::Is("Context")),
+        why: "the diagram tab Context is a named tab",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["Tab"], Name::Is("Containers")),
+        why: "the diagram tab Containers is a named tab",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["Tab"], Name::Is("Components")),
+        why: "the diagram tab Components is a named tab",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["Tab"], Name::Is("Data")),
+        why: "the diagram tab Data is a named tab",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["Tab"], Name::Is("Flows")),
+        why: "the diagram tab Flows is a named tab",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["Tab"], Name::Is("CI/CD")),
+        why: "the diagram tab CI/CD is a named tab",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["Tree"], Name::Is("Outline")),
+        why: "the outline lists every part in a named tree",
+    },
+    Rule {
+        screens: Screens::Prefix("architecture"),
+        expect: Expect::Node(&["TreeItem"], Name::Is("api, service")),
+        why: "an outline row is named after its part and its kind in words",
+    },
+    Rule {
+        screens: Screens::Named("architecture-containers"),
+        expect: Expect::Node(&["Group"], Name::StartsWith("Containers diagram: ")),
+        why: "the canvas is a group named after its diagram, its parts and its links",
+    },
+    Rule {
+        screens: Screens::Named("architecture-containers"),
+        expect: Expect::Node(&["Button"], Name::Is("api, service")),
+        why: "a part on the canvas is named after itself and its kind in words (ui-spec.md section 15.9)",
+    },
+    Rule {
+        screens: Screens::Named("architecture-containers"),
+        expect: Expect::Node(&["Button"], Name::EndsWith(", approximate")),
+        why: "an inferred part says in its name that it is approximate",
+    },
+    Rule {
+        screens: Screens::Named("architecture-containers"),
+        expect: Expect::Node(&["Button"], Name::Is("Legend")),
+        why: "the legend opens and closes with a named button",
+    },
+    Rule {
+        screens: Screens::Named("architecture-containers"),
+        expect: Expect::Node(&["Button"], Name::Is("Service or API, 1 part, highlight")),
+        why: "a legend entry says its kind, how many parts and what it does",
+    },
+    Rule {
+        screens: Screens::Named("architecture-containers"),
+        expect: Expect::Node(&["Button", "ToggleButton"], Name::Is("Motion")),
+        why: "motion along the links is switched with a named toggle",
+    },
+    Rule {
+        screens: Screens::Named("architecture-containers"),
+        expect: Expect::Node(&["Button"], Name::Is("Back to the changes")),
+        why: "a selected part's Details ends with a named button back to the list of changes, as Escape",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["Dialog"], Name::Is("Export architecture diagrams")),
+        why: "the Export dialog is a dialog named by its title",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(
+            &["RadioButton"],
+            Name::Is("docs/architecture.md, linked from README.md"),
+        ),
+        why: "each target of the export is a named radio button",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["RadioButton"], Name::Is("README.md, as a section")),
+        why: "each target of the export is a named radio button",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["RadioButton"], Name::Is("Another file…")),
+        why: "each target of the export is a named radio button",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["CheckBox"], Name::Is("System context")),
+        why: "each section of the export is a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["CheckBox"], Name::Is("Containers")),
+        why: "each section of the export is a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["CheckBox"], Name::Is("Components")),
+        why: "each section of the export is a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["CheckBox"], Name::Is("Data model")),
+        why: "each section of the export is a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["CheckBox"], Name::Is("Key flows")),
+        why: "each section of the export is a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["CheckBox"], Name::Is("CI/CD")),
+        why: "each section of the export is a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["CheckBox"], Name::Is("Evidence tables")),
+        why: "each section of the export is a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["Button"], Name::Is("Cancel")),
+        why: "the Export dialog is cancelled with a named button",
+    },
+    Rule {
+        screens: Screens::Named("dialog-arch-export"),
+        expect: Expect::Node(&["Button"], Name::Is("Export")),
+        why: "the Export dialog writes the files with a named button",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Contains("new since 30 days ago, added ")),
+        why: "a new part says in its name that it is new, since when, and how old it is (ui-spec.md section 15.9)",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Contains("removed since 30 days ago")),
+        why: "a removed part says in its name that it is gone and since when: the word, never only the hatch",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Contains("changed since 30 days ago")),
+        why: "a changed part says in its name that it changed and since when: the word, never only the border",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Is("Since: 30 days ago · 4 changes")),
+        why: "the Since button names the baseline and how many changes it found",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Is("New, 2 parts, show only these")),
+        why: "a legend status entry says its status, how many parts and that it filters",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Label"], Name::Is("≤ 90 d")),
+        why: "the legend's Fairly new group says in words how old each step is",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["Group"], Name::Is("Checkout, sequence diagram")),
+        why: "a flow's sequence diagram is one group named after the flow",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["List"], Name::Is("Checkout, Steps")),
+        why: "the steps of the shown flow are a numbered list named after it, because the lines of a canvas are invisible to a screen reader",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["ListItem"], Name::Is("2. web to api: POST /checkout")),
+        why: "each step is a named item with its number, its sender, its receiver and what it does",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["Button"], Name::Is("api, service")),
+        why: "a participant of a sequence is named after itself and its kind in words, as its card is",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows"),
+        expect: Expect::Node(&["Group"], Name::Is("Flow")),
+        why: "once flows are found the flow picker (a named group of buttons) stands where the button Find flows with Claude was",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Dialog,
+        why: "the dialog that asks before lines of code are sent takes the focus",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Dialog"], Name::Is("Send these lines to Claude?")),
+        why: "the dialog is named by its question, which says that lines of code, not a change, are sent",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(
+            &["CheckBox"],
+            Name::StartsWith("services/api/src/routes/orders.ts · lines "),
+        ),
+        why: "each file that goes is a named check box with its line ranges, so that it can be left out",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["CheckBox"], Name::Contains(", the whole file \u{b7} ")),
+        why: "a short file that a window covers whole says so on its check box, so that no whole file goes unannounced",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Document"], Name::StartsWith("Exact prompt, read-only, ")),
+        why: "the dialog opens with the exact prompt shown, read-only and named with its line count, so that nothing leaves before it is seen (ADR-0009)",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Button"], Name::Is("Hide prompt")),
+        why: "the prompt shown at once can be hidden with a named button",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::NoNode(Name::Contains("never whole files")),
+        why: "flows can send a short file whole, so their dialog never says that whole files are never sent",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Button"], Name::Is("Cancel")),
+        why: "the dialog is cancelled with a named button",
+    },
+    Rule {
+        screens: Screens::Named("architecture-flows-consent"),
+        expect: Expect::Node(&["Button"], Name::Is("Send")),
+        why: "the lines are sent only with a named button",
     },
     Rule {
         screens: Screens::Prefix("imagination-"),

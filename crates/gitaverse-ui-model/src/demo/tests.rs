@@ -62,6 +62,82 @@ fn formats_dates_and_relative_times() {
 }
 
 #[test]
+fn relative_times_say_years_from_twelve_calendar_months() {
+    let now = utc_millis(2026, 12, 9, 10, 0);
+    // The demo folder's commits of 1 Jan 2024: 35 whole months, once "36 months ago".
+    assert_eq!(
+        relative_date(utc_millis(2024, 1, 1, 0, 1), now),
+        "3 years ago"
+    );
+    // Twelve whole months is a year, the minute before it is not.
+    assert_eq!(
+        relative_date(utc_millis(2025, 12, 9, 10, 0), now),
+        "1 year ago"
+    );
+    assert_eq!(
+        relative_date(utc_millis(2025, 12, 9, 10, 1), now),
+        "11 months ago"
+    );
+    // Rounding 360 days to 30-day months would say 12: below a year it never does.
+    assert_eq!(
+        relative_date(utc_millis(2025, 12, 14, 10, 0), now),
+        "11 months ago"
+    );
+    assert_eq!(
+        relative_date(utc_millis(2025, 7, 9, 10, 0), now),
+        "1 year ago"
+    );
+    assert_eq!(
+        relative_date(utc_millis(2025, 6, 9, 10, 0), now),
+        "2 years ago"
+    );
+    assert_eq!(
+        relative_date(utc_millis(2016, 12, 9, 10, 0), now),
+        "10 years ago"
+    );
+    // A leap day: a year once 1 March comes.
+    let leap = utc_millis(2024, 2, 29, 12, 0);
+    assert_eq!(
+        relative_date(leap, utc_millis(2025, 2, 28, 12, 0)),
+        "11 months ago"
+    );
+    assert_eq!(
+        relative_date(leap, utc_millis(2025, 3, 1, 12, 0)),
+        "1 year ago"
+    );
+}
+
+#[test]
+fn calendar_months_count_whole_months() {
+    let at = |y, m, d| utc_millis(y, m, d, 12, 0);
+    assert_eq!(calendar_months_between(at(2026, 1, 15), at(2026, 1, 15)), 0);
+    assert_eq!(calendar_months_between(at(2026, 1, 15), at(2026, 2, 14)), 0);
+    assert_eq!(calendar_months_between(at(2026, 1, 15), at(2026, 2, 15)), 1);
+    assert_eq!(
+        calendar_months_between(at(2025, 12, 31), at(2026, 1, 31)),
+        1
+    );
+    // 31 March has no 30 April match: a month once 1 May comes.
+    assert_eq!(calendar_months_between(at(2026, 3, 31), at(2026, 4, 30)), 0);
+    assert_eq!(calendar_months_between(at(2026, 3, 31), at(2026, 5, 1)), 1);
+    // The time of day counts on the same day of the month.
+    assert_eq!(
+        calendar_months_between(
+            utc_millis(2026, 1, 15, 12, 0),
+            utc_millis(2026, 2, 15, 11, 59)
+        ),
+        0
+    );
+    assert_eq!(calendar_months_between(at(2023, 1, 1), at(2026, 1, 1)), 36);
+    // Backwards.
+    assert_eq!(
+        calendar_months_between(at(2026, 2, 15), at(2026, 1, 15)),
+        -1
+    );
+    assert_eq!(calendar_months_between(at(2026, 2, 15), at(2026, 1, 16)), 0);
+}
+
+#[test]
 fn builds_27_commits_in_column_order_with_tags_bodies_and_co_authors() {
     let commits = commits();
     assert_eq!(commits.len(), 27);

@@ -44,6 +44,11 @@ pub struct Panels {
 }
 
 impl Panels {
+    /// The folder home (drawn on a folder tab).
+    pub fn folder_home(&self) -> Entity<FolderHomeView> {
+        self.folder.clone()
+    }
+
     fn new(store: Entity<StoreHandle>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         // App.tsx: `document.documentElement.dataset.theme = s.theme`.
         cx.observe(&store, |_, store, cx| {

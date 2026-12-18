@@ -254,6 +254,7 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
     let launched = launch.len();
     let memory = options.memory.clone();
     let session = options.session_enabled();
+    let motion = crate::motion::MotionSource::from_env(options.reduce_motion);
     let drawn = Arc::new(AtomicBool::new(false));
     let drawn_in_app = Arc::clone(&drawn);
     let dumped = Arc::new(AtomicBool::new(false));
@@ -311,6 +312,8 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
                 store.set_window_geometry(g.clone());
             }
             init(cx, store.state().theme);
+            // Reduced motion: GITAVERSE_REDUCE_MOTION, else the system (the window asks).
+            crate::motion::set_motion_source(cx, motion);
             serve_host_requests(requests, cx).detach();
             let life = Lifecycle::start(Arc::clone(&store), bridge, core_options(spawn), cx);
 

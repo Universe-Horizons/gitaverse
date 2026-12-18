@@ -1,0 +1,9 @@
+# Products the case uses (one per line) and must not find (with a leading !).
+aws-s3
+stripe
+postgresql
+redis
+sentry
+!mysql
+!mailgun
+!aws-sqs

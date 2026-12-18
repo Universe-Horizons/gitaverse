@@ -28,6 +28,14 @@
 //! - [`cache`]: the bounded results cache, pointers and marks; [`consent`]: consent records.
 //! - [`cost`]: estimates and prices; [`secrets`]: the credential rules.
 //! - [`AnalysisService`]: prepare, preview, run, cache lookups, key and marks.
+//! - [`ModelGateway`]: the backends, the key lookup and the CLI error mapping, which
+//!   [`AnalysisService`] and other features that send a request to a language model share
+//!   ([`AnalysisService::gateway`]).
+//!
+//! Items other crates need besides the service: [`ModelGateway`], the versioned consent
+//! functions ([`consent::need_with_version`], [`consent::SendFacts::record_with_version`],
+//! [`consent::consent_document`]) and [`sha256_hex`], for the flows of
+//! `gitaverse-app-architecture` (ADR-0009, "Flows with Claude"), which must not copy them.
 
 pub mod cache;
 pub mod collect;
@@ -35,6 +43,7 @@ pub mod consent;
 pub mod cost;
 pub mod errors;
 pub mod evidence;
+mod gateway;
 pub mod model;
 pub mod prompt;
 pub mod secrets;
@@ -44,9 +53,10 @@ pub mod validate;
 
 pub use errors::analysis_reason;
 pub use evidence::{BlockingPool, InlinePool};
+pub use gateway::{KEY_ACCOUNT, KEY_ENV, KEY_SERVICE, ModelGateway};
 pub use model::*;
 pub use service::{
     AnalysisDeps, AnalysisService, AnalysisSettings, AnalysisSettingsSource, BUDGET_HEADROOM,
-    KEY_ACCOUNT, KEY_ENV, KEY_SERVICE, PrepareRequest, RepoResolver, SCHEMA,
-    UNKNOWN_PRICE_BUDGET_USD, budget_usd, repo_key,
+    PrepareRequest, RepoResolver, SCHEMA, UNKNOWN_PRICE_BUDGET_USD, budget_usd, repo_key,
 };
+pub use sha256::sha256_hex;

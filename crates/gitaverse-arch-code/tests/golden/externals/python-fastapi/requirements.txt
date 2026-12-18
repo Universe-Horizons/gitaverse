@@ -1,0 +1,8 @@
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+celery[redis]==5.4.0
+boto3==1.35.10
+psycopg2-binary==2.9.9
+stripe==10.9.0
+sentry-sdk[fastapi]==2.14.0
+flask==3.0.3

@@ -30,8 +30,8 @@ use gitaverse_ports::{
     RepositoryDiscoveryPort, ResetOptions, ResetPort, RevertOptions, RevertPort, StashApplyOptions,
     StashApplyPathsOptions, StashPort, StashPushOptions, StatusOptions, StatusPort,
     SubmoduleAddOptions, SubmoduleDeinitOptions, SubmodulePort, SubmoduleUpdateOptions,
-    TagCreateOptions, TagPort, UpdatableRef, UpstreamOptions, WorkingTreePort, WorktreeAddOptions,
-    WorktreePort, WorktreeRemoveOptions, WriteTreeOptions,
+    TagCreateOptions, TagPort, TreeListing, UpdatableRef, UpstreamOptions, WorkingTreePort,
+    WorktreeAddOptions, WorktreePort, WorktreeRemoveOptions, WriteTreeOptions,
 };
 
 /// Every port slot of a `GitEngine` (everything except `capabilities` and `dispose`; TS
@@ -395,6 +395,7 @@ routed_port!(RoutedBlob: BlobPort {
     async fn read(&self, repo: &'a RepositoryInfo, rev: &'a Revspec, path: &'a RepoRelativePath, read: &'a BlobReadOptions) -> Blob;
     async fn info(&self, repo: &'a RepositoryInfo, rev: &'a Revspec, path: &'a RepoRelativePath) -> BlobInfo;
     async fn ls_tree(&self, repo: &'a RepositoryInfo, rev: &'a Revspec, path: Option<&'a RepoRelativePath>) -> Vec<TreeEntry>;
+    async fn ls_tree_recursive(&self, repo: &'a RepositoryInfo, rev: &'a Revspec, limit: Option<usize>) -> TreeListing;
 });
 
 routed_port!(RoutedHistory: FileHistoryPort {

@@ -1,0 +1,33 @@
+services:
+  api:
+    build: ./services/api
+    ports:
+      - "3000:3000"
+    depends_on:
+      - db
+      - redis
+    environment:
+      DATABASE_URL: placeholder-value-database-url
+      JWT_SECRET: placeholder-value-jwt-secret
+      REDIS_URL: placeholder-value-redis-url
+      STRIPE_SECRET_KEY: placeholder-value-stripe-key
+      STRIPE_WEBHOOK_SECRET: placeholder-value-stripe-webhook
+  worker:
+    build: ./services/worker
+    depends_on:
+      - db
+      - redis
+    environment:
+      DATABASE_URL: placeholder-value-database-url
+      REDIS_URL: placeholder-value-redis-url
+      SENDGRID_API_KEY: placeholder-value-sendgrid-key
+  redis:
+    image: redis:7
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: placeholder-value-db-password
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+volumes:
+  dbdata: {}

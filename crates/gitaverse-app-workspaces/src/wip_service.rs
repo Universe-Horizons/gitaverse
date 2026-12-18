@@ -75,7 +75,8 @@ pub enum WipOperation {
 }
 
 impl WipOperation {
-    fn of(status: &WorkingTreeStatus) -> Self {
+    /// The operation in progress of a status.
+    pub(crate) fn of(status: &WorkingTreeStatus) -> Self {
         match OperationKind::of(&status.operation) {
             None => Self::None,
             Some(OperationKind::Merge) => Self::Merge,

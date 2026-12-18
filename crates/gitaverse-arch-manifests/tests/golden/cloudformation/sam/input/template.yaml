@@ -1,0 +1,77 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: The shop's order service.
+
+Parameters:
+  EngineParam:
+    Type: String
+    Default: placeholder-value
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref OrdersTable
+        LOG_LEVEL: placeholder-value
+
+Resources:
+  OrdersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: orders/
+      Handler: app.handler
+      Environment:
+        Variables:
+          QUEUE_URL: !GetAtt JobsQueue.QueueUrl
+          API_KEY: placeholder-value
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            Path: /orders
+            Method: post
+
+  RemoteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: s3://shop-artifacts/remote.zip
+      Handler: index.handler
+
+  OrdersTable:
+    Type: AWS::Serverless::SimpleTable
+
+  AssetsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "shop-assets-${AWS::AccountId}"
+
+  JobsQueue:
+    Type: AWS::SQS::Queue
+
+  EventsTopic:
+    Type: AWS::SNS::Topic
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: postgres
+      MasterUserPassword: !Ref DbPassword
+
+  ParamDatabase:
+    Type: AWS::RDS::DBCluster
+    Properties:
+      Engine: !Ref EngineParam
+
+  Cache:
+    Type: AWS::ElastiCache::CacheCluster
+    Properties:
+      Engine: redis
+      CacheNodeType: cache.t3.micro
+
+Outputs:
+  Api:
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/"

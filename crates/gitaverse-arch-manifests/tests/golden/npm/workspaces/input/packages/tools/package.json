@@ -1,0 +1,10 @@
+{
+  "name": "@shop/tools",
+  "version": "1.0.0",
+  "bin": {
+    "shop-tools": "bin/run.js"
+  },
+  "dependencies": {
+    "@shop/shared": "file:../shared"
+  }
+}

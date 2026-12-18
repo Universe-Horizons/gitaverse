@@ -84,6 +84,8 @@ fn marker_method_names() -> Vec<&'static str> {
         TerminalReplay::NAME,
         NotificationsNotify::NAME,
         NotificationsReset::NAME,
+        FoldersScan::NAME,
+        FoldersRepos::NAME,
     ]
 }
 
@@ -101,6 +103,7 @@ fn marker_event_names() -> Vec<&'static str> {
         TerminalResized::NAME,
         TerminalExited::NAME,
         TerminalClosed::NAME,
+        FoldersScanProgress::NAME,
     ]
 }
 
@@ -186,6 +189,7 @@ fn every_method_name_is_a_distinct_dotted_name_in_a_feature_namespace() {
             "authors",
             "blame",
             "files",
+            "folders",
             "inbox",
             "keybindings",
             "notifications",

@@ -1,0 +1,23 @@
+[package]
+name = "gitaverse-arch-model"
+description = "Gitaverse architecture model: the typed, versioned model of a repository's architecture (systems, containers, components, data, relations, environments, pipelines, flows), its stable ids, evidence, detector facts, tones, canonical JSON, the saved document and the diff between two models. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+# `rc`: the records hold `Arc<str>` names, paths and ids.
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+gitaverse-test-support.workspace = true
+proptest.workspace = true

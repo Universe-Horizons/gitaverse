@@ -1,0 +1,5 @@
+# Products the case uses (one per line) and must not find (with a leading !).
+github-api
+os-keychain
+git
+!redis

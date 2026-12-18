@@ -1,8 +1,9 @@
 //! The modal layer (TS `components/modals/Modals.tsx`): one dialog at a time, the confirmation
 //! first; then interactive rebase, force push, push to a new upstream, reset, checkout with
 //! local changes, create branch, the keyboard shortcut sheet, clone, create pull request, the
-//! credential prompt, the analysis dialogs, the profile editor, "Initialize git repository" and
-//! "What's new in Gitaverse".
+//! credential prompt, the analysis dialogs (one consent dialog for "Analyse with Claude" and
+//! flows), the profile editor, "Initialize git repository",
+//! "What's new in Gitaverse" and "Export architecture diagrams".
 //!
 //! A dialog is announced as a dialog named by its title, takes focus when it opens (its first
 //! field, else the dialog), keeps Tab inside itself, closes on Escape (the window's keyboard
@@ -12,6 +13,7 @@
 //! profile editor's draft live in the view while the dialog is open.
 
 mod analysis;
+mod architecture;
 mod clone;
 mod credential;
 mod dialogs;
@@ -25,6 +27,7 @@ mod whats_new;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use gitaverse_ui_model::consent::ConsentPurpose;
 use gitaverse_ui_model::demo::short_sha;
 use gitaverse_ui_model::{AppState, CredentialKind, Modal};
 use gitaverse_ui_theme::metrics::overlay;
@@ -37,7 +40,14 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 
-pub use self::analysis::{CONSENT_TITLE, SETTINGS_TITLE, bytes_text, consent_facts};
+pub use self::analysis::{
+    CONSENT_TITLE, FLOWS_CONSENT_TITLE, SETTINGS_TITLE, bytes_text, consent_facts,
+};
+pub use self::architecture::{
+    CHANGES_ID, EXPORT_SECTIONS, EXPORT_WRITING_TEXT, FILES_HEADING, OTHER_FILE_DEFAULT,
+    OTHER_FILE_LABEL, VIEW_CHOICE_ID, chosen_target, section_on, target_name, tone_key,
+    with_section, writes_nothing,
+};
 pub use self::clone::{CLONE_OPTIONS, CLONE_PROVIDERS, CLONE_URL_HINT, clone_progress};
 pub use self::credential::{CredentialFields, credential_answer, credential_fields};
 pub use self::dialogs::KEY_GROUPS;
@@ -103,6 +113,8 @@ impl Dialog {
                 Modal::Profile => "profile",
                 Modal::Init => "init",
                 Modal::WhatsNew => "whats-new",
+                Modal::ArchExport => "arch-export",
+                Modal::FlowsConsent => "flows-consent",
             },
         }
     }
@@ -136,6 +148,8 @@ pub fn dialog_title(s: &AppState) -> Option<String> {
             Modal::Profile => PROFILE_TITLE.to_owned(),
             Modal::Init => gitaverse_ui_model::init::INIT_DIALOG_TITLE.to_owned(),
             Modal::WhatsNew => gitaverse_ui_model::WHATS_NEW_TITLE.to_owned(),
+            Modal::ArchExport => gitaverse_ui_model::architecture::EXPORT_TITLE.to_owned(),
+            Modal::FlowsConsent => FLOWS_CONSENT_TITLE.to_owned(),
             Modal::Credential => {
                 let p = s.credential.as_ref()?;
                 if p.kind == CredentialKind::HostKey {
@@ -197,6 +211,7 @@ struct Forms {
     analysis: analysis::AnalysisForm,
     profile: Option<profile::ProfileForm>,
     init: Option<init::InitInputs>,
+    arch_export: architecture::ArchExportForm,
     subscriptions: Vec<Subscription>,
 }
 
@@ -223,6 +238,7 @@ impl Forms {
         if let Some(i) = &self.init {
             inputs.push(&i.branch);
         }
+        inputs.extend(self.arch_export.path.iter());
         let mut handles: Vec<FocusHandle> = inputs
             .into_iter()
             .map(|i| i.read(cx).focus_handle(cx))
@@ -278,7 +294,7 @@ impl Modals {
     /// `branch`, `push-branch`, `clone-url`, `clone-dest`, `pr-title`, `reword:<commit id>`, or
     /// the profile editor's `profile-name`, `profile-git-name`, `profile-git-email`,
     /// `profile-signing-key` (the GPG key id), `profile-ssh-private` and `profile-ssh-public`,
-    /// or the init dialog's `init-branch`.
+    /// or the init dialog's `init-branch`, or the Export dialog's `arch-path`.
     pub fn text_field(&self, name: &str) -> Option<Entity<InputState>> {
         let f = &self.forms;
         match name {
@@ -296,6 +312,7 @@ impl Modals {
             "profile-ssh-private" => f.profile.as_ref().map(|p| p.ssh_private.clone()),
             "profile-ssh-public" => f.profile.as_ref().map(|p| p.ssh_public.clone()),
             "init-branch" => f.init.as_ref().map(|i| i.branch.clone()),
+            "arch-path" => f.arch_export.path.clone(),
             other => other
                 .strip_prefix("reword:")
                 .and_then(|id| f.reword.get(id).cloned()),
@@ -347,6 +364,7 @@ impl Modals {
             }
             Some(Dialog::Modal(Modal::Profile)) => self.profile_form(s, window, cx),
             Some(Dialog::Modal(Modal::Init)) => self.init_form(s, window, cx),
+            Some(Dialog::Modal(Modal::ArchExport)) => self.arch_export_form(s, window, cx),
             Some(Dialog::Modal(Modal::PullRequest)) => {
                 self.forms.pr_title = Some(
                     self.bound_input(window, cx, None, |s, v| replace(&mut s.pr_form.title, v)),
@@ -483,11 +501,17 @@ impl Render for Modals {
                 Modal::Clone => self.clone_dialog(&s, &store, window, cx),
                 Modal::PullRequest => self.pull_request_dialog(&s, &store, window, cx),
                 Modal::Credential => self.credential_dialog(&s, &store, cx),
-                Modal::AnalysisConsent => self.consent_dialog(&s, &store, cx),
+                Modal::AnalysisConsent => {
+                    self.consent_dialog(&s, &store, ConsentPurpose::Change, window, cx)
+                }
+                Modal::FlowsConsent => {
+                    self.consent_dialog(&s, &store, ConsentPurpose::Flows, window, cx)
+                }
                 Modal::AnalysisSettings => self.analysis_settings_dialog(&s, &store, cx),
                 Modal::Profile => self.profile_dialog(&s, &store, window, cx),
                 Modal::Init => self.init_dialog(&s, &store, window, cx),
                 Modal::WhatsNew => self.whats_new_dialog(&s, &store, window, cx),
+                Modal::ArchExport => self.arch_export_dialog(&s, &store, cx),
             },
         };
         let t = *theme(cx);

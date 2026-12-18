@@ -88,6 +88,8 @@ impl AppStore {
     fn show_folder_tab(&self, path: &str, summary: Option<FolderSummary>) {
         let id = folder_tab_id(path);
         let existing = self.state().tabs.iter().position(|t| t.id == id);
+        // The home folder and a disk root are not scanned until the user asks.
+        let ask = summary.as_ref().is_some_and(|s| s.home) || is_filesystem_root(path);
         let error = summary
             .is_none()
             .then(|| "Could not read this folder.".to_owned());
@@ -96,6 +98,7 @@ impl AppStore {
             s.folder_homes
                 .insert(path.to_owned(), FolderHome { summary, error });
         });
+        self.ensure_folder_repos(path, ask);
         if let Some(i) = existing {
             self.activate_tab(i);
             return;
@@ -110,6 +113,7 @@ impl AppStore {
             },
             empty_slice(),
         );
+        self.scan_folder_repos_if_idle(path);
         if let Some(bridge) = self.deps.bridge.clone() {
             let remember = bridge.remember_folder(path.to_owned(), self.call_options());
             let me = self.me.clone();
@@ -124,7 +128,10 @@ impl AppStore {
 
     /// Reads the active folder tab's home again (drawings and files; on tab activation, and
     /// for the view to call when the window gets focus back). A folder that has a `.git` now
-    /// (`git init` in a terminal) turns into its repository's tab in place.
+    /// (`git init` in a terminal) turns into its repository's tab in place. Its repositories
+    /// are then refreshed: scanned when never scanned, scanned again when the scan is older than
+    /// a minute or the folder's top-level folder count changed, their summaries reloaded when
+    /// older than five seconds.
     pub fn refresh_folder_home(&self) -> BoxFuture<'static, ()> {
         let Some(path) = self.state().active_folder().map(str::to_owned) else {
             return ready(());
@@ -138,7 +145,15 @@ impl AppStore {
             let result = pending.await;
             let Some(store) = me.upgrade() else { return };
             let became_repo = result.as_ref().is_ok_and(|s| s.has_git);
+            let mut folders_changed = false;
             store.update(|s| {
+                let before = s
+                    .folder_homes
+                    .get(&path)
+                    .and_then(|h| h.summary.as_ref())
+                    .map(|x| x.folders);
+                let after = result.as_ref().ok().map(|x| x.folders);
+                folders_changed = matches!((before, after), (Some(b), Some(a)) if a != b);
                 let home = match result {
                     Ok(summary) => FolderHome {
                         summary: Some(summary),
@@ -158,6 +173,8 @@ impl AppStore {
             if became_repo {
                 let id = folder_tab_id(&path);
                 store.adopt_repository(path, id, None).await;
+            } else {
+                store.refresh_folder_repos(&path, folders_changed);
             }
         })
     }
@@ -190,6 +207,9 @@ impl AppStore {
                     s.folder_homes.remove(p);
                 }
             });
+            for p in std::iter::once(&path).chain(folder.as_ref()) {
+                store.forget_folder_repos(p);
+            }
             let snap = match result {
                 Ok(snap) => snap,
                 Err(e) => {

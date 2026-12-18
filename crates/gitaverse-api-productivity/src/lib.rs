@@ -3,7 +3,8 @@
 //! command palette's search and the author filter (F-134, F-013), settings, keybindings and
 //! themes, profiles (F-141), workspaces with bulk actions, the inbox and the WIP view
 //! (F-029, F-030, F-126, F-127), working files for the built-in editor (F-144), the integrated
-//! terminal (F-145) and notifications (F-146).
+//! terminal (F-145) and notifications (F-146); and, as a Rust addition, the repositories in a
+//! folder (F-195: `folders.scan`, `folders.repos` and the `folders.scanProgress` event).
 //!
 //! Rules: rust-coding-standards.md §14. The group depends only on `gitaverse-api` and the
 //! application layer, never on another group.
@@ -16,7 +17,7 @@
 //! | `productivityMethodNames`, `productivityEventNames` | [`PRODUCTIVITY_METHOD_NAMES`], [`PRODUCTIVITY_EVENT_NAMES`] |
 //! | `bridgeEvents` | [`bridge_events`] |
 //! | `BlameApiPort` | [`BlameApiPort`] (the engine's `BlamePort`, which moved to `gitaverse-ports`) |
-//! | `Pick<…>` service members | the services themselves, or the traits [`ProductivityFiles`], [`ProductivityInbox`], [`ProductivityWip`], [`ProductivitySessions`] |
+//! | `Pick<…>` service members | the services themselves, or the traits [`ProductivityFiles`], [`ProductivityInbox`], [`ProductivityWip`], [`ProductivitySessions`]; [`ProductivityFolders`] for the Rust addition `folders.*` |
 //! | `productivityDto`, `redactedText`, `toBytes`, `fromBytes` | the [`dto`] module |
 //! | `productivitySchemas`, `ProductivityMethods`, `ProductivityEvents` | the serde types at the root, the markers of [`methods`] and [`events`] |
 //! | `hasControl`, `repoIdParam`, `defaultBlameLines`, `maxBlameLines`, `maxFileTextChars`, `maxTerminalWriteBytes` | [`has_control`], [`repo_id_param`], [`DEFAULT_BLAME_LINES`], [`MAX_BLAME_LINES`], [`MAX_FILE_TEXT_CHARS`], [`MAX_TERMINAL_WRITE_BYTES`] |
@@ -43,6 +44,10 @@
 //!    delivery itself is the `notification.delivered` event.
 //! 9. `files.write` is the undoable `file.write` command; the request's correlation id is the
 //!    operation id, so `commands.cancel` reaches it.
+//! 10. Rust addition (F-195): `folders.scan` scans a folder for repositories and, when the
+//!     request carries a `scanId`, reports its progress as `folders.scanProgress` events (one
+//!     per progress report of the scan, to every connection); `folders.repos` reads the branch,
+//!     changes and last commit of up to 64 of them, with one failure per path.
 //!
 //! Deviations from TypeScript are listed in this crate's `PARITY.md`.
 
@@ -56,7 +61,7 @@ mod utf8;
 
 pub use group::{
     BlameApiPort, PRODUCTIVITY_EVENT_NAMES, PRODUCTIVITY_METHOD_NAMES, ProductivityDeps,
-    ProductivityFiles, ProductivityInbox, ProductivityServices, ProductivitySessions,
-    ProductivityWip, bridge_events, productivity_methods,
+    ProductivityFiles, ProductivityFolders, ProductivityInbox, ProductivityServices,
+    ProductivitySessions, ProductivityWip, bridge_events, productivity_methods,
 };
 pub use schemas::*;

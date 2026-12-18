@@ -1,0 +1,13 @@
+image: rust:1.80
+
+test:
+  script:
+    - cargo test
+
+package:
+  stage: deploy
+  script:
+    - cargo build --release
+
+.hidden:
+  script: [cargo publish]

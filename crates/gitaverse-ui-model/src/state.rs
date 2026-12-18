@@ -19,6 +19,7 @@ use crate::analysis::{
     Analysis, AnalysisError, AnalysisPlan, AnalysisSettings, CliStatus, KeyStatus, Mark, Phase,
     Side, TourPos,
 };
+use crate::architecture::{ArchView, ArchitectureState};
 use crate::bridge::{
     CredentialPrompt, FileDiff, JournalEntry, LocalBranch, RecentRepository, RemoteBranches,
     RepoOperation,
@@ -150,6 +151,13 @@ pub enum Modal {
     Init,
     /// "What's new in Gitaverse": [`AppState::whats_new`] (Rust addition, F-148).
     WhatsNew,
+    /// "Export architecture diagrams": the active tab's Architecture export (Rust addition,
+    /// F-198; [`ArchView::export`](crate::architecture::ArchView::export)).
+    ArchExport,
+    /// "Send these lines to Claude?": the consent of the active tab's flows (Rust addition,
+    /// F-200; [`FlowsState`](crate::architecture::FlowsState)). The analysis keeps
+    /// [`AnalysisConsent`](Self::AnalysisConsent).
+    FlowsConsent,
 }
 
 /// What the command palette lists (Rust addition).
@@ -218,6 +226,10 @@ impl Selection {
     }
 }
 
+/// The id prefix of a placeholder tab whose repository or folder is being opened: the session
+/// restore's (of a repository or folder tab) and the bulk open's (Rust addition).
+pub(crate) const RESTORE_REPO: &str = "restore:repo:";
+
 /// A tab (TS `Tab`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Tab {
@@ -231,6 +243,16 @@ pub struct Tab {
     pub path: Option<String>,
     /// A real repository: the core's session id.
     pub repo_id: Option<String>,
+}
+
+impl Tab {
+    /// The tab shows a repository ([`TabKind::Repo`]) or is opening one: a placeholder of the
+    /// session restore or of the bulk open ([`TabKind::Loading`] with a [`RESTORE_REPO`] id).
+    /// An Imagination tab's restore placeholder does not count.
+    pub(crate) fn shows_repo(&self) -> bool {
+        self.kind == TabKind::Repo
+            || (self.kind == TabKind::Loading && self.id.starts_with(RESTORE_REPO))
+    }
 }
 
 /// Facts about a real repository that the view model does not carry (TS `RepoMeta`).
@@ -1028,12 +1050,21 @@ pub struct AppState {
     pub init: InitForm,
     /// What the folder tabs' homes show, by folder path (Rust addition).
     pub folder_homes: BTreeMap<String, FolderHome>,
+    /// The repositories found below each folder tab's folder, by folder path like
+    /// [`folder_homes`](Self::folder_homes) (Rust addition, F-195).
+    pub folder_repos: BTreeMap<String, crate::folder_repos::FolderRepos>,
     /// The folders opened in a folder tab that are not git repositories (yet), by path (Rust
     /// addition): their Imagination tabs have no history ([`AppState::imagination_git`]). A
     /// folder leaves it when it is initialised or found to have become a repository.
     pub no_git: std::collections::BTreeSet<String>,
     /// "What's new in Gitaverse": the release notes the dialog lists (Rust addition, F-148).
     pub whats_new: WhatsNewState,
+    /// Architecture, a second view of a repository or folder tab, by the tab's folder path
+    /// (Rust addition, F-197; [`crate::architecture`]).
+    pub architecture: ArchitectureState,
+    /// The system asks for reduced motion (Rust addition): the window sets it, and nothing in
+    /// Architecture moves while it is set.
+    pub reduce_motion: bool,
 }
 
 /// What the "What's new in Gitaverse" dialog lists (Rust addition, F-148).
@@ -1190,8 +1221,11 @@ impl AppState {
             profile: ProfileState::default(),
             init: InitForm::default(),
             folder_homes: BTreeMap::new(),
+            folder_repos: BTreeMap::new(),
             no_git: std::collections::BTreeSet::new(),
             whats_new: WhatsNewState::default(),
+            architecture: ArchitectureState::default(),
+            reduce_motion: false,
         }
     }
 
@@ -1216,6 +1250,70 @@ impl AppState {
         self.active_tab()
             .filter(|t| t.kind == TabKind::Folder)
             .and_then(|t| t.path.as_deref())
+    }
+
+    /// A menu or an overlay of the window is open: a dialog, a confirmation, the palette, a
+    /// credential prompt, a context menu, the drop menu or the pull options. Hover tooltips do
+    /// not show then, so none draws over it.
+    pub fn menu_or_overlay_open(&self) -> bool {
+        self.modal.is_some()
+            || self.confirm.is_some()
+            || self.palette
+            || self.credential.is_some()
+            || self.ctx.is_some()
+            || self.drop.is_some()
+            || self.pull_menu
+    }
+
+    /// The key of the active tab's Architecture in [`ArchitectureState::views`]: the folder
+    /// path of a repository or folder tab, [`DEMO_KEY`](crate::architecture::DEMO_KEY) for the
+    /// demo repository's tab; `None` on the start, loading and Imagination tabs.
+    pub fn architecture_key(&self) -> Option<String> {
+        let tab = self.active_tab()?;
+        match tab.kind {
+            TabKind::Repo => Some(
+                tab.path
+                    .clone()
+                    .unwrap_or_else(|| crate::architecture::DEMO_KEY.to_owned()),
+            ),
+            TabKind::Folder => tab.path.clone(),
+            TabKind::Loading | TabKind::Start | TabKind::Imagination => None,
+        }
+    }
+
+    /// The active tab's Architecture, when it has one.
+    pub fn active_architecture(&self) -> Option<&ArchView> {
+        self.architecture.views.get(&self.architecture_key()?)
+    }
+
+    /// Whether the active tab shows its Architecture instead of its usual content.
+    pub fn architecture_shown(&self) -> bool {
+        self.active_architecture().is_some_and(|v| v.shown)
+    }
+
+    /// The repositories of the active folder tab's home, when the active tab is a folder tab.
+    pub fn active_folder_repos(&self) -> Option<&crate::folder_repos::FolderRepos> {
+        self.folder_repos.get(self.active_folder()?)
+    }
+
+    /// Whether a tab shows the repository at `path` or is opening it, by the rule of
+    /// [`open_repo_paths`](Self::open_repo_paths) (a folder home's row is then marked `open`).
+    pub fn repo_open(&self, path: &str) -> bool {
+        self.tabs
+            .iter()
+            .any(|t| t.shows_repo() && t.path.as_deref() == Some(path))
+    }
+
+    /// The paths of the repositories a tab shows ([`TabKind::Repo`]) or is opening (the
+    /// placeholders of the session restore and of the bulk open). A folder tab and an
+    /// Imagination tab's restore placeholder do not count. A folder home marks these rows
+    /// `open`.
+    pub fn open_repo_paths(&self) -> std::collections::BTreeSet<String> {
+        self.tabs
+            .iter()
+            .filter(|t| t.shows_repo())
+            .filter_map(|t| t.path.clone())
+            .collect()
     }
 
     /// Whether the Imagination tab `tab` (or any tab of a folder) has a git history: a folder

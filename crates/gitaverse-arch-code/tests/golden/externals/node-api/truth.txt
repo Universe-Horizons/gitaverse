@@ -1,0 +1,12 @@
+# Products the case uses (one per line) and must not find (with a leading !).
+postgresql
+redis
+stripe
+sendgrid
+host:api.parcel-partner.io
+!mysql
+!mongodb
+!paypal
+!host:docs.parcel-partner.io
+!host:example.com
+!host:www.parcel-partner.io

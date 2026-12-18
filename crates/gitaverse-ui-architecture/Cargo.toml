@@ -1,0 +1,26 @@
+[package]
+name = "gitaverse-ui-architecture"
+description = "Gitaverse UI: the Architecture view of a repository or folder tab (ADR-0009): the outline, the diagrams in colour with their legend, and the details of a part with its evidence."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ui-model.workspace = true
+gitaverse-ui-theme.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gitaverse-ui-model = { workspace = true, features = ["test-support"] }
+gitaverse-testing.workspace = true

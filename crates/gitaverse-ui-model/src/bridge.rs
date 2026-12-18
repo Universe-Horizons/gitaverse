@@ -20,7 +20,13 @@ use crate::analysis::{
     Analysis, AnalysisError, AnalysisPlan, AnalysisSettingChange, AnalysisSettings, AnalysisTarget,
     CliStatus, KeyStatus, Mark, Phase,
 };
+use crate::architecture::{
+    ArchAges, ArchBaseline, ArchBaselines, ArchCachedFlows, ArchDiscovery, ArchDocument,
+    ArchExportPlan, ArchExportRequest, ArchFlows, ArchFlowsPlan, ArchModel, ArchPhase,
+    ArchRemovals, ArchRootSummary, ElementId, Excerpt,
+};
 use crate::fold::Fold;
+use crate::folder_repos::{FolderRepo, FolderRepoSummaries, FolderScan};
 use crate::init::{FolderSummary, InitDone, InitError, InitRequest, InitTemplates};
 use crate::profile::{
     ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride, SshKeyChoice, SshKeyFiles,
@@ -710,6 +716,34 @@ pub enum BridgeEvent {
     /// A profile changed, here or in another process: the store reloads the active profile
     /// (Rust addition, F-141).
     ProfileChanged,
+    /// A running scan of a folder for repositories read more folders (Rust addition, F-195):
+    /// the core's `folders.scanProgress`.
+    FolderScanProgress {
+        /// The scan, as [`GitBridge::scan_folder_repos`] was given it.
+        scan_id: String,
+        /// Folders read so far.
+        directories: u32,
+        /// The repositories found since the previous event of this scan (may be empty).
+        found: Vec<FolderRepo>,
+    },
+    /// A running discovery of a folder's architecture got further (Rust addition, F-197): the
+    /// core's `architecture.progress`.
+    ArchitectureProgress {
+        /// The folder, as [`GitBridge::architecture_discover`] was given it.
+        root: String,
+        /// The phase.
+        phase: ArchPhase,
+        /// Files listed or read so far.
+        files: u32,
+    },
+    /// A running flows run reached a phase (Rust addition, F-200): the core's
+    /// `architecture.flows.progress`. The phase is the analysis run's, not discovery's.
+    ArchitectureFlowsProgress {
+        /// The plan being run, as [`GitBridge::architecture_flows_run`] was given it.
+        plan_id: String,
+        /// The phase.
+        phase: Phase,
+    },
 }
 
 /// A commit that changed a file, from the file's history (Rust addition: Imagination's history
@@ -797,6 +831,22 @@ fn init_unsupported() -> BridgeError {
     BridgeError {
         code: "Unsupported".to_owned(),
         message: "Initializing repositories needs the desktop app.".to_owned(),
+    }
+}
+
+/// The error of the folder-scan methods a backend does not implement (Rust addition, F-195).
+fn folder_repos_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Looking for repositories in a folder needs the desktop app.".to_owned(),
+    }
+}
+
+/// The error of the Architecture methods a backend does not implement (Rust addition, F-197).
+fn architecture_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Architecture needs the desktop app.".to_owned(),
     }
 }
 
@@ -1234,6 +1284,33 @@ pub trait GitBridge: Send + Sync {
         let _ = (path, opts);
         Box::pin(std::future::ready(()))
     }
+    /// Looks for the git repositories below the folder at `path` (`folders.scan`; Rust
+    /// addition, F-195). `scan_id` names the scan in its [`BridgeEvent::FolderScanProgress`]
+    /// events. `deeper` is how many times "Scan deeper" was pressed: the backend searches
+    /// [`scan_depth`](crate::folder_repos::scan_depth) levels and reads at most
+    /// [`scan_directories`](crate::folder_repos::scan_directories) folders. Cancelling `opts`
+    /// stops the scan (it fails with `Cancelled`). The default answers `Unsupported`.
+    fn scan_folder_repos(
+        &self,
+        path: String,
+        scan_id: String,
+        deeper: u8,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderScan>> {
+        let _ = (path, scan_id, deeper, opts);
+        Box::pin(std::future::ready(Err(folder_repos_unsupported())))
+    }
+    /// The branch, uncommitted changes and last commit of each repository of `paths`
+    /// (`folders.repos`; Rust addition, F-195); a repository that cannot be read is one of the
+    /// answer's failures. The default answers `Unsupported`.
+    fn folder_repo_summaries(
+        &self,
+        paths: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderRepoSummaries>> {
+        let _ = (paths, opts);
+        Box::pin(std::future::ready(Err(folder_repos_unsupported())))
+    }
     /// Opens the platform terminal in a folder.
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;
     /// The commits that changed `path` (repository-relative) in the repository at `repo_path`,
@@ -1324,6 +1401,197 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<()>> {
         let _ = (seen, opts);
         Box::pin(std::future::ready(Err(whats_new_unsupported())))
+    }
+    /// Discovers the architecture of the folder at `root` (`architecture.discover`; Rust
+    /// addition, F-197): the model as discovered, beside what is saved in
+    /// `.gitaverse/architecture.json`. `repo_id` is the repository open at `root`, whose ignore
+    /// rules the walk follows. Progress arrives as [`BridgeEvent::ArchitectureProgress`];
+    /// cancelling `opts` stops the discovery. The default answers `Unsupported`.
+    fn architecture_discover(
+        &self,
+        root: String,
+        repo_id: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchDiscovery>> {
+        let _ = (root, repo_id, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// Writes `document` to `.gitaverse/architecture.json` in the folder at `root`
+    /// (`architecture.saved.write`; Rust addition, F-197). The default answers `Unsupported`.
+    fn architecture_save(
+        &self,
+        root: String,
+        document: ArchDocument,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = (root, document, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// The files an export of `model` into the folder at `root` would write, with the text
+    /// (`architecture.export.preview`; Rust addition, F-198). The default answers `Unsupported`.
+    fn architecture_export_preview(
+        &self,
+        root: String,
+        model: Arc<ArchModel>,
+        request: ArchExportRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchExportPlan>> {
+        let _ = (root, model, request, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// Writes the export of `model` into the folder at `root` and answers the
+    /// repository-relative paths written (`architecture.export.write`; Rust addition, F-198).
+    /// The default answers `Unsupported`.
+    fn architecture_export_write(
+        &self,
+        root: String,
+        model: Arc<ArchModel>,
+        request: ArchExportRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
+        let _ = (root, model, request, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// The `lines` cited lines from line `start` (1-based) of the repository-relative `path` in
+    /// the folder at `root`, with some context; the values of an `.env` file masked
+    /// (`architecture.excerpt`; Rust addition, F-197). The default answers `Unsupported`.
+    fn architecture_excerpt(
+        &self,
+        root: String,
+        path: String,
+        start: u32,
+        lines: u32,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
+        let _ = (root, path, start, lines, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// The architecture of the repository at `repo_path` at the commit `rev` (`HEAD`, `HEAD~10`,
+    /// a commit id, a tag or what the user typed) with the commit it resolved to
+    /// (`architecture.discoverAt`; Rust addition, F-199). The core caches each commit's model.
+    /// The default answers `Unsupported`.
+    fn architecture_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaseline>> {
+        let _ = (repo_path, rev, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// The commits the Since menu of the repository at `repo_path` offers: HEAD, 10 and 50
+    /// commits back, 7, 30 and 90 days back, the newest tags (`architecture.baselines`; Rust
+    /// addition, F-199). The default answers `Unsupported`.
+    fn architecture_baselines(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaselines>> {
+        let _ = (repo_path, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// When the young parts of the model of HEAD of the repository at `repo_path` first appear
+    /// on its first-parent history of the last 90 days (`architecture.ages`; Rust addition,
+    /// F-199). The default answers `Unsupported`.
+    fn architecture_ages(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchAges>> {
+        let _ = (repo_path, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// For each of `ids` that the model of the commit `base` of the repository at `repo_path`
+    /// holds and the model of HEAD lacks, the commit that removed it, searched on HEAD's
+    /// first-parent history (`architecture.removals`; Rust addition, the owner's decision D8 of
+    /// 2026-12-17). A baseline off that history answers no parts. The default answers
+    /// `Unsupported`.
+    fn architecture_removals(
+        &self,
+        repo_path: String,
+        base: String,
+        ids: Vec<ElementId>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchRemovals>> {
+        let _ = (repo_path, base, ids, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// A one-line summary of the services of each repository of `roots`, from its saved model
+    /// or a quick read of its manifests (`architecture.summaries`; Rust addition, F-199). The
+    /// default answers `Unsupported`.
+    fn architecture_summaries(
+        &self,
+        roots: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<ArchRootSummary>>> {
+        let _ = (roots, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// The `lines` cited lines from line `start` (1-based) of the repository-relative `path` at
+    /// the commit `rev` of the repository at `repo_path`, with some context: the evidence of a
+    /// removed part (`architecture.excerptAt`; Rust addition, F-199). The default answers
+    /// `Unsupported`.
+    fn architecture_excerpt_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        path: String,
+        start: u32,
+        lines: u32,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
+        let _ = (repo_path, rev, path, start, lines, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// Flows with Claude (Rust addition, F-200; ADR-0009), step one: the evidence windows of
+    /// the repository at `repo_path` a flows prompt about `model` would send, with the user's
+    /// `excluded` flips, what is never sent and what it may cost
+    /// (`architecture.flows.prepare`). Local only: nothing leaves the machine. The default
+    /// answers the analysis's "unsupported" error.
+    fn architecture_flows_prepare(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        excluded: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlowsPlan, AnalysisError>> {
+        let _ = (repo_path, model, excluded, opts);
+        Box::pin(std::future::ready(Err(analysis_unsupported())))
+    }
+    /// The exact prompt of a prepared flows plan (`architecture.flows.preview`; local). The
+    /// default answers unsupported.
+    fn architecture_flows_preview(
+        &self,
+        plan_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<str>>> {
+        let _ = (plan_id, opts);
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
+    }
+    /// Sends a prepared flows plan (`accept_consent` records the user's confirmation) and
+    /// returns the flows, verified against the model (`architecture.flows.run`). Progress
+    /// arrives as [`BridgeEvent::ArchitectureFlowsProgress`]. The default answers the
+    /// analysis's "unsupported" error.
+    fn architecture_flows_run(
+        &self,
+        plan_id: String,
+        accept_consent: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlows, AnalysisError>> {
+        let _ = (plan_id, accept_consent, opts);
+        Box::pin(std::future::ready(Err(analysis_unsupported())))
+    }
+    /// The newest flows result stored for the repository at `repo_path`, checked again against
+    /// `model` (`architecture.flows.cached`): nothing is sent and no file is read. The default
+    /// answers unsupported.
+    fn architecture_flows_cached(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<ArchCachedFlows>>> {
+        let _ = (repo_path, model, opts);
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
     }
     /// Subscribes to backend events; dropping the guard unsubscribes (TS returned an
     /// unsubscribe function per event kind).

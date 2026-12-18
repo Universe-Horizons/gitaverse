@@ -1,0 +1,480 @@
+{
+  "detectors": 2,
+  "system": {
+    "id": "sys:system",
+    "name": "dotnet-mini",
+    "evidence": []
+  },
+  "actors": [
+    {
+      "id": "act:user",
+      "name": "User",
+      "kind": "person",
+      "evidence": [],
+      "confidence": "guess",
+      "note": "A guess: a web app or an HTTP API suggests that people use it."
+    }
+  ],
+  "externals": [
+    {
+      "id": "ext:sendgrid",
+      "name": "SendGrid",
+      "category": "email",
+      "product": "sendgrid",
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "SENDGRID_API_KEY",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "src/Shop.Web/Program.cs",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "using SendGrid",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "src/Shop.Web/Program.cs",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "using SendGrid.Helpers.Mail",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "src/Shop.Web/Program.cs",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          },
+          "matched": "Environment.GetEnvironmentVariable(\"SENDGRID_API_KEY\")",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "src/Shop.Web/Shop.Web.csproj",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "package reference SendGrid",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "containers": [
+    {
+      "id": "ctr:src/Shop.Web#Shop.Web",
+      "name": "Shop.Web",
+      "kind": "api",
+      "root": "src/Shop.Web",
+      "technology": [
+        ".NET",
+        "ASP.NET Core",
+        "C#"
+      ],
+      "ports": [],
+      "config": [
+        "SENDGRID_API_KEY"
+      ],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/health",
+          "evidence": {
+            "path": "src/Shop.Web/Program.cs",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "GET /health",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/orders",
+          "evidence": {
+            "path": "src/Shop.Web/Program.cs",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "POST /orders",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/Shop.Web/Shop.Web.csproj",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "Sdk Microsoft.NET.Sdk.Web",
+          "detector": "dotnet.kind",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
+    },
+    {
+      "id": "ctr:src/Shop.Worker#Shop.Worker",
+      "name": "Shop.Worker",
+      "kind": "worker",
+      "root": "src/Shop.Worker",
+      "technology": [
+        ".NET",
+        ".NET Worker",
+        "C#"
+      ],
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "src/Shop.Worker/Shop.Worker.csproj",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "Sdk Microsoft.NET.Sdk.Worker",
+          "detector": "dotnet.kind",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp:src/Shop.Core",
+      "name": "Shop.Core",
+      "kind": "package",
+      "root": "src/Shop.Core",
+      "containers": [
+        "ctr:src/Shop.Web#Shop.Web",
+        "ctr:src/Shop.Worker#Shop.Worker"
+      ],
+      "layer": "src/",
+      "technology": [
+        ".NET",
+        "C#"
+      ],
+      "evidence": [
+        {
+          "path": "src/Shop.Core/Shop.Core.csproj",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "project \"Shop.Core\"",
+          "detector": "dotnet.project",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:src/Shop.Web",
+      "name": "Shop.Web",
+      "kind": "package",
+      "root": "src/Shop.Web",
+      "containers": [
+        "ctr:src/Shop.Web#Shop.Web"
+      ],
+      "layer": "src/",
+      "technology": [
+        ".NET",
+        "ASP.NET Core",
+        "C#"
+      ],
+      "evidence": [
+        {
+          "path": "src/Shop.Web/Shop.Web.csproj",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "project \"Shop.Web\"",
+          "detector": "dotnet.project",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:src/Shop.Worker",
+      "name": "Shop.Worker",
+      "kind": "package",
+      "root": "src/Shop.Worker",
+      "containers": [
+        "ctr:src/Shop.Worker#Shop.Worker"
+      ],
+      "layer": "src/",
+      "technology": [
+        ".NET",
+        ".NET Worker",
+        "C#"
+      ],
+      "evidence": [
+        {
+          "path": "src/Shop.Worker/Shop.Worker.csproj",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "project \"Shop.Worker\"",
+          "detector": "dotnet.project",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "layers": [
+    "src/"
+  ],
+  "entities": [],
+  "relations": [
+    {
+      "id": "rel:act:user->ctr:src/Shop.Web#Shop.Web#uses",
+      "from": "act:user",
+      "to": "ctr:src/Shop.Web#Shop.Web",
+      "kind": "uses",
+      "label": "HTTP",
+      "evidence": [
+        {
+          "path": "src/Shop.Web/Program.cs",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          },
+          "matched": "GET /health",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "src/Shop.Web/Program.cs",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "POST /orders",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "rel:cmp:src/Shop.Web->cmp:src/Shop.Core#dependsOn",
+      "from": "cmp:src/Shop.Web",
+      "to": "cmp:src/Shop.Core",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "src/Shop.Web/Shop.Web.csproj",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "project reference Shop.Core",
+          "detector": "dotnet.reference",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:src/Shop.Worker->cmp:src/Shop.Core#dependsOn",
+      "from": "cmp:src/Shop.Worker",
+      "to": "cmp:src/Shop.Core",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "src/Shop.Worker/Shop.Worker.csproj",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "project reference Shop.Core",
+          "detector": "dotnet.reference",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:src/Shop.Web#Shop.Web->ext:sendgrid#sends",
+      "from": "ctr:src/Shop.Web#Shop.Web",
+      "to": "ext:sendgrid",
+      "kind": "sends",
+      "label": "HTTPS/JSON",
+      "evidence": [
+        {
+          "path": "src/Shop.Web/Program.cs",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "using SendGrid",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "src/Shop.Web/Program.cs",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "using SendGrid.Helpers.Mail",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "src/Shop.Web/Program.cs",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          },
+          "matched": "Environment.GetEnvironmentVariable(\"SENDGRID_API_KEY\")",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "src/Shop.Web/Shop.Web.csproj",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "package reference SendGrid",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "environments": [],
+  "pipelines": [],
+  "flows": [],
+  "config": [
+    {
+      "name": "SENDGRID_API_KEY",
+      "secret": true,
+      "usedBy": [
+        "ctr:src/Shop.Web#Shop.Web"
+      ],
+      "hints": [
+        "ext:sendgrid"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "SENDGRID_API_KEY",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "src/Shop.Web/Program.cs",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          },
+          "matched": "Environment.GetEnvironmentVariable(\"SENDGRID_API_KEY\")",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    }
+  ],
+  "notes": [],
+  "coverage": {
+    "detectors": [
+      "cargo",
+      "cloudformation",
+      "compose",
+      "diesel",
+      "django",
+      "dockerfile",
+      "dotnet",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
+      "hosting",
+      "jvm",
+      "kubernetes",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
+    ],
+    "filesListed": 10,
+    "filesRead": 9,
+    "bytesRead": 2991,
+    "cuts": [],
+    "notFound": [
+      "cargo",
+      "cloudformation",
+      "compose",
+      "diesel",
+      "django",
+      "dockerfile",
+      "github-actions",
+      "gitlab-ci",
+      "go",
+      "helm",
+      "hosting",
+      "jvm",
+      "kubernetes",
+      "npm",
+      "prisma",
+      "procfile",
+      "pulumi",
+      "python",
+      "sea-orm",
+      "sql",
+      "sqlalchemy",
+      "terraform",
+      "typeorm"
+    ]
+  }
+}

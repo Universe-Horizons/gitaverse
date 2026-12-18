@@ -38,6 +38,7 @@ const DEFAULT_RULES: &[(&str, &[&str])] = &[
             "crates/*-app-*/**",
             "crates/*-application/**",
             "crates/*-{kernel,domain,graph,patch,change-map,code-evidence}/**",
+            "crates/*-arch-*/**",
         ],
     ),
     (
@@ -52,6 +53,7 @@ const DEFAULT_RULES: &[(&str, &[&str])] = &[
         "Tooling",
         &[
             "crates/*-{xtask,testing,test-support,application-testing,git-fixtures,desktop,host,cli}/**",
+            "crates/*-imagination-mcp/**",
             ".github/**",
             "xtask/**",
             "Cargo.toml",
@@ -192,6 +194,7 @@ mod tests {
         ("gitaverse-api-local", "API + ports"),
         ("gitaverse-api-productivity", "API + ports"),
         ("gitaverse-api-analysis", "API + ports"),
+        ("gitaverse-api-architecture", "API + ports"),
         ("gitaverse-api-remote", "API + ports"),
         ("gitaverse-api-rewrite", "API + ports"),
         ("gitaverse-app-appstate", "Core"),
@@ -209,7 +212,13 @@ mod tests {
         ("gitaverse-app-signing", "Core"),
         ("gitaverse-app-terminal", "Core"),
         ("gitaverse-app-workspaces", "Core"),
+        ("gitaverse-arch-code", "Core"),
+        ("gitaverse-arch-detect", "Core"),
+        ("gitaverse-arch-export", "Core"),
+        ("gitaverse-arch-manifests", "Core"),
+        ("gitaverse-arch-model", "Core"),
         ("gitaverse-app-analysis", "Core"),
+        ("gitaverse-app-architecture", "Core"),
         ("gitaverse-application", "Core"),
         ("gitaverse-application-testing", "Tooling"),
         ("gitaverse-change-map", "Core"),
@@ -229,6 +238,7 @@ mod tests {
         ("gitaverse-graph", "Core"),
         ("gitaverse-host", "Tooling"),
         ("gitaverse-hosting-common", "Adapters"),
+        ("gitaverse-imagination-mcp", "Tooling"),
         ("gitaverse-kernel", "Core"),
         ("gitaverse-patch", "Core"),
         ("gitaverse-ports", "API + ports"),
@@ -237,6 +247,7 @@ mod tests {
         ("gitaverse-ui-diff", "UI"),
         ("gitaverse-ui-graph", "UI"),
         ("gitaverse-ui-imagination", "UI"),
+        ("gitaverse-ui-architecture", "UI"),
         ("gitaverse-ui-macos-pen", "UI"),
         ("gitaverse-ui-model", "UI"),
         ("gitaverse-ui-overlays", "UI"),
@@ -273,6 +284,25 @@ mod tests {
             listed, table,
             "update WORKSPACE_CRATES and workspace-crates.txt"
         );
+    }
+
+    /// The pattern of the pure architecture crates (`crates/*-arch-*/**`) is in the Core rule,
+    /// so the application, API and view crates of the feature keep the layers of their names.
+    #[test]
+    fn the_architecture_crates_of_every_layer_keep_their_layers() {
+        let map = LayerMap::default_rules();
+        for (name, layer) in [
+            ("gitaverse-arch-model", "Core"),
+            ("gitaverse-app-architecture", "Core"),
+            ("gitaverse-api-architecture", "API + ports"),
+            ("gitaverse-ui-architecture", "UI"),
+        ] {
+            assert_eq!(
+                map.layer_of(&format!("crates/{name}/src/lib.rs")),
+                layer,
+                "{name}"
+            );
+        }
     }
 
     #[test]

@@ -26,6 +26,7 @@ bind_read_contract!(
         ls_tree_lists_one_level_with_repository_paths_sizes_for_blobs,
         submodule_entries_are_commits_in_trees,
         sha256_and_bare_repositories,
-        an_aborted_signal_is_cancelled;
+        an_aborted_signal_is_cancelled,
+        ls_tree_recursive_equals_walking_with_ls_tree;
     sweeps: the_root_tree_of_head_lists_and_its_files_read_back
 );

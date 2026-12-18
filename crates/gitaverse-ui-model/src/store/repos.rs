@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
 
-use super::session::RESTORE_REPO;
 use super::slice::{Slice, demo_slice, demo_tab, empty_slice, start_tab};
 use super::{
     AppStore, CHURN_BUDGET, CHURN_CHUNK, ChurnLoad, Inner, LOAD_STEP, Load, PendingChange,
@@ -19,8 +18,8 @@ use crate::bridge::{
 use crate::graph::{fmt_thousands, next_col};
 use crate::shared::{Extras, Shared};
 use crate::state::{
-    AppState, DiffState, FileArea, FileSource, IMAGINATION_TITLE_SUFFIX, Operation, SelectedFile,
-    Selection, Tab, TabKind, ToastOptions, folder_name, imagination_tab_id,
+    AppState, DiffState, FileArea, FileSource, IMAGINATION_TITLE_SUFFIX, Operation, RESTORE_REPO,
+    SelectedFile, Selection, Tab, TabKind, ToastOptions, folder_name, imagination_tab_id,
 };
 use crate::types::{Commit, StageState};
 
@@ -1205,6 +1204,18 @@ impl AppStore {
         let Some(tab) = s.tabs.get(i).cloned() else {
             return;
         };
+        // A folder tab's repositories go with it (their scan and loads are cancelled).
+        let folder = tab.path.clone().filter(|_| tab.kind == TabKind::Folder);
+        // So does its Architecture (its discovery, export and excerpts are cancelled).
+        let arch = match tab.kind {
+            TabKind::Repo => Some(
+                tab.path
+                    .clone()
+                    .unwrap_or_else(|| crate::architecture::DEMO_KEY.to_owned()),
+            ),
+            TabKind::Folder => tab.path.clone(),
+            TabKind::Loading | TabKind::Start | TabKind::Imagination => None,
+        };
         if s.tabs.len() == 1 {
             let Some(bridge) = self.deps.bridge.clone() else {
                 return;
@@ -1220,6 +1231,12 @@ impl AppStore {
                 empty_slice().put(s);
                 true
             });
+            if let Some(folder) = &folder {
+                self.forget_folder_repos(folder);
+            }
+            if let Some(key) = &arch {
+                self.forget_architecture(key);
+            }
             self.prune_authors();
             return;
         }
@@ -1250,6 +1267,12 @@ impl AppStore {
             }
             true
         });
+        if let Some(folder) = &folder {
+            self.forget_folder_repos(folder);
+        }
+        if let Some(key) = &arch {
+            self.forget_architecture(key);
+        }
         // A restored repository tab that becomes active loads its diff and line counts.
         if let Some(shown) = shown {
             self.first_show(&shown);
@@ -1296,7 +1319,11 @@ impl AppStore {
     }
 
     /// Opens a terminal in `path` and says so.
-    fn open_terminal_at(&self, path: String, bridge: &Arc<dyn crate::bridge::GitBridge>) {
+    pub(super) fn open_terminal_at(
+        &self,
+        path: String,
+        bridge: &Arc<dyn crate::bridge::GitBridge>,
+    ) {
         let pending = bridge.open_terminal(path.clone());
         let me = self.me.clone();
         self.spawn(async move {

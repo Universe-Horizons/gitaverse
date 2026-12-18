@@ -1,0 +1,47 @@
+x-env: &default-env
+  LOG_LEVEL: placeholder-value
+  REGION: placeholder-value
+
+x-service: &service-defaults
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *service-defaults
+    build: ./services/api
+    ports:
+      - "3000:3000"
+      - "127.0.0.1:9229:9229"
+    depends_on:
+      - db
+      - cache
+    environment:
+      <<: *default-env
+      DATABASE_URL: placeholder-value
+    command: ["node", "dist/server.js"]
+
+  worker:
+    <<: *service-defaults
+    build:
+      context: ./services/worker
+      dockerfile: Dockerfile.worker
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - QUEUE_NAME=placeholder-value
+      - DEBUG
+    command: node dist/worker.js --queue emails
+    deploy:
+      replicas: 2
+
+  db:
+    image: postgres:16
+    ports:
+      - target: 5432
+        published: 15432
+    environment:
+      POSTGRES_PASSWORD: placeholder-value
+
+  cache:
+    image: redis:7-alpine

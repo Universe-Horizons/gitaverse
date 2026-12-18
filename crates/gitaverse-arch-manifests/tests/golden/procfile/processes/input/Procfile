@@ -1,0 +1,4 @@
+web: NODE_ENV=placeholder-value node server.js
+worker: node worker.js --concurrency 4
+# clock: node clock.js
+release: npm run migrate

@@ -6,6 +6,7 @@
 //! block, as in CSS. Views read the active theme with [`theme`]; colours are GPUI [`Rgba`].
 
 use gitaverse_ui_model::ThemeKind;
+use gitaverse_ui_model::architecture::Tone;
 use gpui::{App, Global, Rgba};
 
 /// A CSS colour `rgba(r, g, b, a)`.
@@ -107,6 +108,18 @@ pub struct Theme {
     /// "Other" uses `muted` (`faint` is under 3:1 in the light theme). Segments are also
     /// separated by gaps and named in the legend, so colour is never the only signal.
     pub chart: [Rgba; 6],
+    /// `--archActor` to `--archPipeline` (Rust addition, ADR-0009): one colour per kind of part
+    /// of an architecture, in the order of [`Tone::KINDS`] (actor, frontend, service, worker,
+    /// queue, cache, database, object storage, external system, pipeline); read them with
+    /// [`arch_color`](Self::arch_color). Each has at least 3:1 against `bg`, `panel`, `surface`
+    /// and `raised` (WCAG 1.4.11) and under `ink`, the icon on its chip; neighbours in the
+    /// legend stay apart under simulated protanopia and deuteranopia, and so does every pair
+    /// of the ten (the tests of this module hold the numbers). A kind is never shown by colour
+    /// alone: its icon and its word go with it. The Components diagram colours its layers with
+    /// these too (`Tone::LAYERS`), not with `chart`: `chart1` is the accent (the selection),
+    /// `chart3` equals `add` (NEW) and `chart4` is next to `warn` (CHANGED), so a layer would
+    /// read as selected, new or changed.
+    pub arch: [Rgba; 10],
 }
 
 impl Theme {
@@ -159,6 +172,18 @@ impl Theme {
             rgba8(230, 121, 180, 1.0),
             rgba8(240, 220, 90, 1.0),
         ],
+        arch: [
+            rgba8(0xFF, 0xAE, 0x93, 1.0),
+            rgba8(0xE6, 0x79, 0xB4, 1.0),
+            rgba8(0x56, 0xB4, 0xE9, 1.0),
+            rgba8(0xCB, 0x5A, 0x01, 1.0),
+            rgba8(0xA9, 0x59, 0xD4, 1.0),
+            rgba8(0xC6, 0xA0, 0x02, 1.0),
+            rgba8(0x01, 0x9A, 0x78, 1.0),
+            rgba8(0x48, 0xED, 0xFF, 1.0),
+            rgba8(0xE6, 0xE8, 0x4F, 1.0),
+            rgba8(0x00, 0x72, 0x9E, 1.0),
+        ],
     };
 
     /// `[data-theme='light']`.
@@ -210,6 +235,18 @@ impl Theme {
             rgba8(180, 50, 120, 1.0),
             rgba8(120, 105, 0, 1.0),
         ],
+        arch: [
+            rgba8(0xC2, 0x73, 0x6E, 1.0),
+            rgba8(0xB4, 0x32, 0x78, 1.0),
+            rgba8(0x00, 0x72, 0xB2, 1.0),
+            rgba8(0x8B, 0x31, 0x11, 1.0),
+            rgba8(0x72, 0x1D, 0x99, 1.0),
+            rgba8(0x75, 0x73, 0x13, 1.0),
+            rgba8(0x01, 0x5F, 0x4D, 1.0),
+            rgba8(0x04, 0x9A, 0x99, 1.0),
+            rgba8(0x4C, 0x9D, 0x00, 1.0),
+            rgba8(0x00, 0x30, 0xDE, 1.0),
+        ],
     };
 
     /// `[data-theme='hc']`.
@@ -260,6 +297,18 @@ impl Theme {
             rgba8(255, 140, 200, 1.0),
             rgba8(190, 150, 255, 1.0),
             rgba8(255, 255, 255, 1.0),
+        ],
+        arch: [
+            rgba8(0xFF, 0xC3, 0x92, 1.0),
+            rgba8(0xFF, 0x8C, 0xC8, 1.0),
+            rgba8(0x00, 0xC8, 0xFF, 1.0),
+            rgba8(0xE6, 0x80, 0x3A, 1.0),
+            rgba8(0xBC, 0x70, 0xEE, 1.0),
+            rgba8(0xC9, 0xC5, 0x04, 1.0),
+            rgba8(0x00, 0xB3, 0x84, 1.0),
+            rgba8(0x69, 0xFA, 0xFF, 1.0),
+            rgba8(0xFC, 0xFF, 0x68, 1.0),
+            rgba8(0x00, 0x88, 0xAC, 1.0),
         ],
     };
 
@@ -315,6 +364,16 @@ impl Theme {
             "chart4" => self.chart[3],
             "chart5" => self.chart[4],
             "chart6" => self.chart[5],
+            "archActor" => self.arch_color(Tone::Actor),
+            "archFrontend" => self.arch_color(Tone::Frontend),
+            "archService" => self.arch_color(Tone::Service),
+            "archWorker" => self.arch_color(Tone::Worker),
+            "archQueue" => self.arch_color(Tone::Queue),
+            "archCache" => self.arch_color(Tone::Cache),
+            "archDatabase" => self.arch_color(Tone::Database),
+            "archStorage" => self.arch_color(Tone::Storage),
+            "archExternal" => self.arch_color(Tone::External),
+            "archPipeline" => self.arch_color(Tone::Pipeline),
             _ => return None,
         };
         Some(color)
@@ -323,6 +382,28 @@ impl Theme {
     /// The colour of segment `i` of a categorical chart (`chart1` to `chart6`, repeating).
     pub fn chart_color(&self, i: usize) -> Rgba {
         self.chart[i % self.chart.len()]
+    }
+
+    /// The colour of the kind `tone` of an architecture's part ([`arch`](Self::arch)); `muted`
+    /// for [`Tone::Neutral`], a part of none of the ten kinds.
+    pub fn arch_color(&self, tone: Tone) -> Rgba {
+        Tone::KINDS
+            .iter()
+            .position(|k| *k == tone)
+            .and_then(|i| self.arch.get(i))
+            .copied()
+            .unwrap_or(self.muted)
+    }
+
+    /// The stripes of the hatch on the card of a removed part: `del` at 20 % (40 % in the high
+    /// contrast theme), weak enough for the card's `muted` text to keep 4.5:1 where a letter
+    /// crosses a stripe.
+    pub fn arch_removed_hatch(&self) -> Rgba {
+        let a = match self.kind {
+            ThemeKind::HighContrast => 0.4,
+            ThemeKind::Dark | ThemeKind::Light => 0.2,
+        };
+        Rgba { a, ..self.del }
     }
 
     /// Whether the starfield (stars and nebulae) is painted: the dark theme only; light keeps

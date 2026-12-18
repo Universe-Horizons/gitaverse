@@ -22,6 +22,11 @@ use crate::analysis::{
     ExcludedFile, KeyBackend, KeySource, KeyStatus, Mark, Phase, PlannedFile,
 };
 
+use crate::architecture::{
+    ArchAges, ArchBaseline, ArchBaselines, ArchCachedFlows, ArchDiscovery, ArchDocument,
+    ArchExportPlan, ArchExportRequest, ArchFlows, ArchFlowsPlan, ArchModel, ArchPhase,
+    ArchRemovals, ArchRootSummary, ElementId, Excerpt, FlowWindow,
+};
 use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CommitDetail,
     CredentialAnswer, CredentialPrompt, DiffTarget, FileDiff, FilePickRequest, GitBridge,
@@ -29,6 +34,7 @@ use crate::bridge::{
     RepoGenerations, RepoOp, RepoOperation, RepoSnapshot, StatusSnapshot,
 };
 use crate::demo::utc_millis;
+use crate::folder_repos::{FolderRepo, FolderRepoSummaries, FolderRepoSummary, FolderScan};
 use crate::init::{FolderSummary, InitDone, InitError, InitRequest, InitTemplates};
 use crate::profile::{
     GitIdentity, ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride, SshKeyChoice,
@@ -300,6 +306,8 @@ pub struct FakeState {
     pub profile: FakeProfile,
     /// Folders without git and `init.create`: answers and calls.
     pub init: FakeInit,
+    /// The repositories below a folder (F-195): answers and calls.
+    pub folder_repos: FakeFolderRepos,
     /// What `load_session` answers (Rust addition, F-020).
     pub session: Option<crate::session::SessionState>,
     /// When set, `load_session` fails with it.
@@ -315,6 +323,292 @@ pub struct FakeState {
     pub whats_new_seen: BridgeResult<Option<crate::whats_new::SeenNotes>>,
     /// The records written by `record_whats_new` (each also becomes `whats_new_seen`).
     pub whats_new_records: Vec<crate::whats_new::SeenNotes>,
+    /// Architecture (F-197, F-198): its answers and calls.
+    pub architecture: FakeArchitecture,
+}
+
+/// The Architecture half of a [`FakeBridge`]: what its methods answer and the calls they
+/// received.
+#[derive(Debug, Clone)]
+pub struct FakeArchitecture {
+    /// What `architecture_discover` answers, by root (default: [`fake_discovery`]).
+    pub discoveries: BTreeMap<String, BridgeResult<ArchDiscovery>>,
+    /// `architecture_discover` calls: root and repository id.
+    pub discover_calls: Vec<(String, Option<String>)>,
+    /// While true, `architecture_discover` answers only once its gate in `discover_held` is
+    /// opened ([`FakeBridge::release_discovery`]).
+    pub hold_discoveries: bool,
+    /// The gates of the held discoveries, in call order.
+    pub discover_held: Vec<Gate>,
+    /// What `architecture_save` answers (default: success).
+    pub save_result: BridgeResult<()>,
+    /// `architecture_save` calls: root and document.
+    pub saves: Vec<(String, ArchDocument)>,
+    /// What `architecture_export_preview` answers (default: [`fake_export_plan`]).
+    pub preview_result: BridgeResult<ArchExportPlan>,
+    /// `architecture_export_preview` calls: root and request.
+    pub previews: Vec<(String, ArchExportRequest)>,
+    /// The models `architecture_export_preview` was asked to export, in call order.
+    pub preview_models: Vec<Arc<ArchModel>>,
+    /// While true, `architecture_export_preview` answers only once its gate in
+    /// `preview_held` is opened ([`FakeBridge::release_preview`]).
+    pub hold_previews: bool,
+    /// The gates of the held previews, in call order.
+    pub preview_held: Vec<Gate>,
+    /// What `architecture_export_write` answers (default: the paths of the plan).
+    pub write_result: BridgeResult<Vec<String>>,
+    /// `architecture_export_write` calls: root and request.
+    pub writes: Vec<(String, ArchExportRequest)>,
+    /// What `architecture_excerpt` answers (default: two lines of the cited file).
+    pub excerpt_result: BridgeResult<Excerpt>,
+    /// `architecture_excerpt` calls: root, path, first line and lines.
+    pub excerpts: Vec<(String, String, u32, u32)>,
+    /// What `architecture_at` answers, by repository and revision (default: `Unsupported`).
+    pub at: BTreeMap<(String, String), BridgeResult<ArchBaseline>>,
+    /// `architecture_at` calls: repository and revision.
+    pub at_calls: Vec<(String, String)>,
+    /// While true, `architecture_at` answers only once its gate in `at_held` is opened
+    /// ([`FakeBridge::release_architecture_at`]).
+    pub hold_at: bool,
+    /// The gates of the held `architecture_at` calls, in call order.
+    pub at_held: Vec<Gate>,
+    /// What `architecture_baselines` answers, by repository (default: `Unsupported`).
+    pub baselines: BTreeMap<String, BridgeResult<ArchBaselines>>,
+    /// `architecture_baselines` calls: repository.
+    pub baselines_calls: Vec<String>,
+    /// What `architecture_ages` answers, by repository (default: `Unsupported`).
+    pub ages: BTreeMap<String, BridgeResult<ArchAges>>,
+    /// `architecture_ages` calls: repository.
+    pub ages_calls: Vec<String>,
+    /// What `architecture_removals` answers, by repository and baseline (default:
+    /// `Unsupported`).
+    pub removals: BTreeMap<(String, String), BridgeResult<ArchRemovals>>,
+    /// `architecture_removals` calls: repository, baseline and the ids asked about.
+    pub removals_calls: Vec<(String, String, Vec<ElementId>)>,
+    /// What `architecture_summaries` answers per root (a root without an entry is left out of
+    /// the answer).
+    pub summaries: BTreeMap<String, ArchRootSummary>,
+    /// When set, every `architecture_summaries` call fails with it.
+    pub summaries_error: Option<BridgeError>,
+    /// `architecture_summaries` calls: the roots of each call.
+    pub summaries_calls: Vec<Vec<String>>,
+    /// What `architecture_excerpt_at` answers (default: two lines of the cited file).
+    pub excerpt_at_result: BridgeResult<Excerpt>,
+    /// `architecture_excerpt_at` calls: repository, revision, path, first line and lines.
+    pub excerpts_at: Vec<(String, String, String, u32, u32)>,
+    /// Flows with Claude (F-200): answers and calls.
+    pub flows: FakeFlows,
+}
+
+/// The flows half of a [`FakeBridge`]'s Architecture: what its four methods answer and the
+/// calls they received. Nothing is ever sent anywhere.
+#[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of a test fake"
+)]
+pub struct FakeFlows {
+    /// Every flows call, by method name (`prepare`, `preview`, `run`, `cached`), in order.
+    pub calls: Vec<&'static str>,
+    /// `architecture_flows_prepare` calls: repository path and the user's exclusions.
+    pub prepares: Vec<(String, Vec<String>)>,
+    /// `architecture_flows_preview` calls: plan id.
+    pub previews: Vec<String>,
+    /// `architecture_flows_run` calls: plan id and whether consent was accepted.
+    pub runs: Vec<(String, bool)>,
+    /// `architecture_flows_cached` calls: repository path.
+    pub cached_calls: Vec<String>,
+    /// The next `prepare` answer (default: [`fake_flows_plan`], consent asked unless
+    /// `cached_answer`).
+    pub next_prepare: Option<Result<ArchFlowsPlan, AnalysisError>>,
+    /// The next `run` answer (default: [`fake_flows`]).
+    pub next_run: Option<Result<ArchFlows, AnalysisError>>,
+    /// What `architecture_flows_cached` answers (default: nothing found).
+    pub cached: Option<ArchCachedFlows>,
+    /// While true, `run` answers only once its gate in `held` is opened
+    /// ([`FakeBridge::release_flows_run`]).
+    pub hold_run: bool,
+    /// The gates of held runs.
+    pub held: Vec<Gate>,
+    /// While true, `prepare` answers only once its gate in `prepare_held` is opened
+    /// ([`FakeBridge::release_flows_prepare`]).
+    pub hold_prepare: bool,
+    /// The gates of held prepares.
+    pub prepare_held: Vec<Gate>,
+    /// Consent was given once: as the core, later plans still ask, with
+    /// [`ConsentReason::EveryRequest`] (flows ask before every request, ADR-0009).
+    pub consented: bool,
+    /// Plans always ask for consent.
+    pub always_ask: bool,
+    /// Plans are answered from the cache (the core's `cached`): they send nothing and need no
+    /// consent.
+    pub cached_answer: bool,
+}
+
+/// The flows plan a [`FakeBridge`] prepares: the windows of two source files of the demo
+/// model, the `.env.example` file never sent, with the API key backend.
+pub fn fake_flows_plan(consent: ConsentAsk) -> ArchFlowsPlan {
+    let window = |id: &str, path: &str, start: u32, lines: u32| FlowWindow {
+        id: id.into(),
+        path: path.into(),
+        start,
+        lines,
+        whole_file: false,
+    };
+    ArchFlowsPlan {
+        plan_id: "f1a2b3".into(),
+        included: vec![
+            PlannedFile {
+                path: "services/api/src/routes/orders.ts".into(),
+                bytes: 900,
+                est_tokens: 260,
+                layer: "Other".into(),
+            },
+            PlannedFile {
+                path: "services/worker/src/index.ts".into(),
+                bytes: 300,
+                est_tokens: 90,
+                layer: "Other".into(),
+            },
+        ],
+        excluded: vec![ExcludedFile {
+            path: ".env.example".into(),
+            reason: ExcludeReason::SecretPath,
+            rule: Some("secret-path".into()),
+            line: None,
+            overridable: false,
+        }],
+        windows: vec![
+            window("W1", "services/api/src/routes/orders.ts", 5, 4),
+            window("W2", "services/api/src/routes/orders.ts", 10, 8),
+            window("W3", "services/worker/src/index.ts", 5, 1),
+        ],
+        bytes: 6_400,
+        est_input_tokens: 1_900,
+        est_output_tokens: (2_000, 12_000),
+        est_cost_usd: Some((0.052, 0.27)),
+        model: "claude-opus-5-5".into(),
+        effort: Effort::Medium,
+        max_tokens: 12_000,
+        backend: Backend::ApiKey,
+        budget_usd: None,
+        consent,
+        enabled: Enabled::On,
+    }
+}
+
+/// The flows a [`FakeBridge`] answers: the demo's two flows over the demo model
+/// ([`demo_flows`](crate::architecture::demo_flows)), with the API key backend.
+pub fn fake_flows() -> ArchFlows {
+    ArchFlows {
+        backend: Backend::ApiKey,
+        cost_reported: false,
+        result_key: "fake-flows".into(),
+        ..crate::architecture::demo_flows()
+    }
+}
+
+/// What a [`FakeBridge`] discovers in a folder without a scripted answer: the demo model,
+/// with nothing saved.
+pub fn fake_discovery() -> ArchDiscovery {
+    ArchDiscovery {
+        model: Arc::new(crate::architecture::demo_model()),
+        saved: crate::architecture::SavedFile::Missing,
+        saved_document: None,
+    }
+}
+
+/// The plan a [`FakeBridge`] previews: `docs/architecture.md` as a new file of 214 lines and
+/// one link line added to `README.md`.
+pub fn fake_export_plan() -> ArchExportPlan {
+    use crate::architecture::{ExportChange, ExportChoice, ExportFile};
+    ArchExportPlan {
+        files: vec![
+            ExportFile {
+                path: "docs/architecture.md".to_owned(),
+                exists: false,
+                change: ExportChange::NewFile,
+                lines: 214,
+                region_lines: 214,
+            },
+            ExportFile {
+                path: "README.md".to_owned(),
+                exists: true,
+                change: ExportChange::LinkAdded,
+                lines: 341,
+                region_lines: 1,
+            },
+        ],
+        preview: Arc::from("## Architecture\n"),
+        recommended: ExportChoice::Docs,
+        readme_lines: Some(340),
+    }
+}
+
+impl Default for FakeArchitecture {
+    fn default() -> Self {
+        Self {
+            discoveries: BTreeMap::new(),
+            discover_calls: Vec::new(),
+            hold_discoveries: false,
+            discover_held: Vec::new(),
+            save_result: Ok(()),
+            saves: Vec::new(),
+            preview_result: Ok(fake_export_plan()),
+            previews: Vec::new(),
+            preview_models: Vec::new(),
+            hold_previews: false,
+            preview_held: Vec::new(),
+            write_result: Ok(vec![
+                "docs/architecture.md".to_owned(),
+                "README.md".to_owned(),
+            ]),
+            writes: Vec::new(),
+            excerpt_result: Ok(Excerpt {
+                path: "docker-compose.yml".to_owned(),
+                first_line: 13,
+                lines: vec![
+                    "  worker:".to_owned(),
+                    "    build: ./services/worker".to_owned(),
+                ],
+                cited_start: 13,
+                cited_lines: 2,
+                masked: false,
+            }),
+            excerpts: Vec::new(),
+            at: BTreeMap::new(),
+            at_calls: Vec::new(),
+            hold_at: false,
+            at_held: Vec::new(),
+            baselines: BTreeMap::new(),
+            baselines_calls: Vec::new(),
+            ages: BTreeMap::new(),
+            ages_calls: Vec::new(),
+            removals: BTreeMap::new(),
+            removals_calls: Vec::new(),
+            summaries: BTreeMap::new(),
+            summaries_error: None,
+            summaries_calls: Vec::new(),
+            excerpt_at_result: Ok(Excerpt {
+                path: "services/mailer/index.ts".to_owned(),
+                first_line: 1,
+                lines: vec!["import mailgun from 'mailgun.js';".to_owned()],
+                cited_start: 1,
+                cited_lines: 1,
+                masked: false,
+            }),
+            excerpts_at: Vec::new(),
+            flows: FakeFlows::default(),
+        }
+    }
+}
+
+/// The error a [`FakeBridge`] answers for an Architecture method without a scripted answer.
+fn fake_arch_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Architecture needs the desktop app.".to_owned(),
+    }
 }
 
 /// The folder and init half of a [`FakeBridge`] (F-028): what it answers and the calls it
@@ -352,6 +646,44 @@ impl Default for FakeInit {
             summary_calls: Vec::new(),
             remembered: Vec::new(),
         }
+    }
+}
+
+/// The folder-scan half of a [`FakeBridge`] (F-195): what `scan_folder_repos` and
+/// `folder_repo_summaries` answer and the calls they received.
+#[derive(Debug, Clone, Default)]
+pub struct FakeFolderRepos {
+    /// What `scan_folder_repos` answers, by folder (default: an empty scan of that folder, so a
+    /// folder home lists nothing).
+    pub scans: BTreeMap<String, BridgeResult<FolderScan>>,
+    /// `scan_folder_repos` calls: folder, scan id and `deeper`.
+    pub scan_calls: Vec<(String, String, u8)>,
+    /// While true, `scan_folder_repos` answers (with what it would answer when called) only
+    /// once its gate in `scan_held` is opened ([`FakeBridge::release_scan`]).
+    pub hold_scans: bool,
+    /// The gates of the held scans, in call order.
+    pub scan_held: Vec<Gate>,
+    /// What `folder_repo_summaries` answers per repository: its summary, or why it could not
+    /// be read (default: on branch `main`, clean, no commit).
+    pub summaries: BTreeMap<String, Result<FolderRepoSummary, String>>,
+    /// When set, every `folder_repo_summaries` call fails with it.
+    pub summaries_error: Option<BridgeError>,
+    /// `folder_repo_summaries` calls: the paths of each batch.
+    pub summary_calls: Vec<Vec<String>>,
+    /// While true, `folder_repo_summaries` answers only once its gate in `summary_held` is
+    /// opened ([`FakeBridge::release_summaries`]).
+    pub hold_summaries: bool,
+    /// The gates of the held summary calls, in call order.
+    pub summary_held: Vec<Gate>,
+}
+
+/// The summary a [`FakeBridge`] answers for a repository without a scripted one: on branch
+/// `main`, clean, without commits.
+pub fn fake_folder_repo_summary(path: &str) -> FolderRepoSummary {
+    FolderRepoSummary {
+        path: path.to_owned(),
+        branch: Some("main".to_owned()),
+        ..FolderRepoSummary::default()
     }
 }
 
@@ -800,12 +1132,14 @@ impl FakeBridge {
                 versions_calls: Vec::new(),
                 profile: FakeProfile::default(),
                 init: FakeInit::default(),
+                folder_repos: FakeFolderRepos::default(),
                 session: None,
                 session_load_error: None,
                 session_saves: Vec::new(),
                 open_by_path: BTreeMap::new(),
                 whats_new_seen: Ok(None),
                 whats_new_records: Vec::new(),
+                architecture: FakeArchitecture::default(),
             }),
             events: EventBus::new(),
         })
@@ -865,6 +1199,30 @@ impl FakeBridge {
         self.events.emit(&BridgeEvent::Credential(prompt));
     }
 
+    /// A running flows run reached `phase` (the core's `architecture.flows.progress`).
+    pub fn emit_flows_progress(&self, plan_id: &str, phase: Phase) {
+        self.events.emit(&BridgeEvent::ArchitectureFlowsProgress {
+            plan_id: plan_id.to_owned(),
+            phase,
+        });
+    }
+
+    /// Lets the `i`-th held flows run answer.
+    pub fn release_flows_run(&self, i: usize) {
+        let gate = self.lock().architecture.flows.held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// Lets the `i`-th held flows prepare answer.
+    pub fn release_flows_prepare(&self, i: usize) {
+        let gate = self.lock().architecture.flows.prepare_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
     /// A running analysis reached `phase`.
     pub fn emit_analysis_progress(&self, repo_id: &str, plan_id: &str, phase: Phase) {
         self.events.emit(&BridgeEvent::AnalysisProgress {
@@ -896,6 +1254,81 @@ impl FakeBridge {
     /// Lets the `i`-th held analysis run answer.
     pub fn release_run(&self, i: usize) {
         let gate = self.lock().analysis.held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// A running scan `scan_id` read `directories` folders and found `found` since its last
+    /// event (the core's `folders.scanProgress`).
+    pub fn emit_folder_scan_progress(
+        &self,
+        scan_id: &str,
+        directories: u32,
+        found: Vec<FolderRepo>,
+    ) {
+        self.events.emit(&BridgeEvent::FolderScanProgress {
+            scan_id: scan_id.to_owned(),
+            directories,
+            found,
+        });
+    }
+
+    /// Lets the `i`-th held scan answer.
+    pub fn release_scan(&self, i: usize) {
+        let gate = self.lock().folder_repos.scan_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// Lets the `i`-th held summary call answer.
+    pub fn release_summaries(&self, i: usize) {
+        let gate = self.lock().folder_repos.summary_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// The scan id of the latest `scan_folder_repos` call of `path`.
+    pub fn scan_id_of(&self, path: &str) -> Option<String> {
+        self.lock()
+            .folder_repos
+            .scan_calls
+            .iter()
+            .rev()
+            .find(|(p, _, _)| p == path)
+            .map(|(_, id, _)| id.clone())
+    }
+
+    /// A running discovery of `root` got further (the core's `architecture.progress`).
+    pub fn emit_architecture_progress(&self, root: &str, phase: ArchPhase, files: u32) {
+        self.events.emit(&BridgeEvent::ArchitectureProgress {
+            root: root.to_owned(),
+            phase,
+            files,
+        });
+    }
+
+    /// Lets the `i`-th held discovery answer.
+    pub fn release_discovery(&self, i: usize) {
+        let gate = self.lock().architecture.discover_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// Lets the `i`-th held `architecture_at` call answer.
+    pub fn release_architecture_at(&self, i: usize) {
+        let gate = self.lock().architecture.at_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// Lets the `i`-th held export preview answer.
+    pub fn release_preview(&self, i: usize) {
+        let gate = self.lock().architecture.preview_held.get(i).cloned();
         if let Some(gate) = gate {
             gate.open();
         }
@@ -1023,6 +1456,51 @@ impl GitBridge for FakeBridge {
                 .cloned()
                 .unwrap_or_else(|| Ok(FolderSummary::default())),
         )
+    }
+
+    fn scan_folder_repos(
+        &self,
+        path: String,
+        scan_id: String,
+        deeper: u8,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderScan>> {
+        let mut s = self.lock();
+        s.token("scan_folder_repos", &opts);
+        let f = &mut s.folder_repos;
+        f.scan_calls.push((path.clone(), scan_id, deeper));
+        let result = f.scans.get(&path).cloned().unwrap_or_else(|| {
+            Ok(FolderScan {
+                root: path,
+                ..FolderScan::default()
+            })
+        });
+        answer(f.hold_scans, &mut f.scan_held, result)
+    }
+
+    fn folder_repo_summaries(
+        &self,
+        paths: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderRepoSummaries>> {
+        let mut s = self.lock();
+        s.token("folder_repo_summaries", &opts);
+        let f = &mut s.folder_repos;
+        f.summary_calls.push(paths.clone());
+        let result = if let Some(e) = f.summaries_error.clone() {
+            Err(e)
+        } else {
+            let mut reply = FolderRepoSummaries::default();
+            for p in paths {
+                match f.summaries.get(&p).cloned() {
+                    Some(Ok(summary)) => reply.repos.push(summary),
+                    Some(Err(why)) => reply.failures.push((p, why)),
+                    None => reply.repos.push(fake_folder_repo_summary(&p)),
+                }
+            }
+            Ok(reply)
+        };
+        answer(f.hold_summaries, &mut f.summary_held, result)
     }
 
     fn remember_folder(&self, path: String, opts: CallOptions) -> BoxFuture<'static, ()> {
@@ -1679,6 +2157,277 @@ impl GitBridge for FakeBridge {
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {
         self.lock().terminals.push(path);
         ready(Ok(()))
+    }
+
+    fn architecture_discover(
+        &self,
+        root: String,
+        repo_id: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchDiscovery>> {
+        let mut s = self.lock();
+        s.token("architecture_discover", &opts);
+        let a = &mut s.architecture;
+        a.discover_calls.push((root.clone(), repo_id));
+        let result = a
+            .discoveries
+            .get(&root)
+            .cloned()
+            .unwrap_or_else(|| Ok(fake_discovery()));
+        answer(a.hold_discoveries, &mut a.discover_held, result)
+    }
+
+    fn architecture_save(
+        &self,
+        root: String,
+        document: ArchDocument,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let mut s = self.lock();
+        s.token("architecture_save", &opts);
+        s.architecture.saves.push((root, document));
+        ready(s.architecture.save_result.clone())
+    }
+
+    fn architecture_export_preview(
+        &self,
+        root: String,
+        model: Arc<ArchModel>,
+        request: ArchExportRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchExportPlan>> {
+        let mut s = self.lock();
+        s.token("architecture_export_preview", &opts);
+        let a = &mut s.architecture;
+        a.previews.push((root, request));
+        a.preview_models.push(model);
+        let result = a.preview_result.clone();
+        answer(a.hold_previews, &mut a.preview_held, result)
+    }
+
+    fn architecture_export_write(
+        &self,
+        root: String,
+        model: Arc<ArchModel>,
+        request: ArchExportRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
+        let _ = model;
+        let mut s = self.lock();
+        s.token("architecture_export_write", &opts);
+        s.architecture.writes.push((root, request));
+        ready(s.architecture.write_result.clone())
+    }
+
+    fn architecture_excerpt(
+        &self,
+        root: String,
+        path: String,
+        start: u32,
+        lines: u32,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
+        let mut s = self.lock();
+        s.token("architecture_excerpt", &opts);
+        s.architecture.excerpts.push((root, path, start, lines));
+        ready(s.architecture.excerpt_result.clone())
+    }
+
+    fn architecture_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaseline>> {
+        let mut s = self.lock();
+        s.token("architecture_at", &opts);
+        let a = &mut s.architecture;
+        a.at_calls.push((repo_path.clone(), rev.clone()));
+        let result =
+            a.at.get(&(repo_path, rev))
+                .cloned()
+                .unwrap_or_else(|| Err(fake_arch_unsupported()));
+        answer(a.hold_at, &mut a.at_held, result)
+    }
+
+    fn architecture_baselines(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaselines>> {
+        let mut s = self.lock();
+        s.token("architecture_baselines", &opts);
+        let a = &mut s.architecture;
+        a.baselines_calls.push(repo_path.clone());
+        ready(
+            a.baselines
+                .get(&repo_path)
+                .cloned()
+                .unwrap_or_else(|| Err(fake_arch_unsupported())),
+        )
+    }
+
+    fn architecture_ages(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchAges>> {
+        let mut s = self.lock();
+        s.token("architecture_ages", &opts);
+        let a = &mut s.architecture;
+        a.ages_calls.push(repo_path.clone());
+        ready(
+            a.ages
+                .get(&repo_path)
+                .cloned()
+                .unwrap_or_else(|| Err(fake_arch_unsupported())),
+        )
+    }
+
+    fn architecture_removals(
+        &self,
+        repo_path: String,
+        base: String,
+        ids: Vec<ElementId>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchRemovals>> {
+        let mut s = self.lock();
+        s.token("architecture_removals", &opts);
+        let a = &mut s.architecture;
+        a.removals_calls
+            .push((repo_path.clone(), base.clone(), ids.clone()));
+        ready(
+            a.removals
+                .get(&(repo_path, base))
+                .cloned()
+                .unwrap_or_else(|| Err(fake_arch_unsupported())),
+        )
+    }
+
+    fn architecture_summaries(
+        &self,
+        roots: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<ArchRootSummary>>> {
+        let mut s = self.lock();
+        s.token("architecture_summaries", &opts);
+        let a = &mut s.architecture;
+        a.summaries_calls.push(roots.clone());
+        let result = match &a.summaries_error {
+            Some(e) => Err(e.clone()),
+            None => Ok(roots
+                .iter()
+                .filter_map(|r| a.summaries.get(r).cloned())
+                .collect()),
+        };
+        ready(result)
+    }
+
+    fn architecture_excerpt_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        path: String,
+        start: u32,
+        lines: u32,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
+        let mut s = self.lock();
+        s.token("architecture_excerpt_at", &opts);
+        s.architecture
+            .excerpts_at
+            .push((repo_path, rev, path, start, lines));
+        ready(s.architecture.excerpt_at_result.clone())
+    }
+
+    fn architecture_flows_prepare(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        excluded: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlowsPlan, AnalysisError>> {
+        let _ = model;
+        let mut s = self.lock();
+        s.token("architecture_flows_prepare", &opts);
+        let f = &mut s.architecture.flows;
+        f.calls.push("prepare");
+        f.prepares.push((repo_path, excluded.clone()));
+        let result = f.next_prepare.take().unwrap_or_else(|| {
+            let consent = if f.cached_answer {
+                ConsentAsk::default()
+            } else if f.always_ask {
+                ConsentAsk {
+                    reasons: vec![ConsentReason::AlwaysConfirm],
+                    new_paths: 0,
+                }
+            } else if f.consented {
+                ConsentAsk {
+                    reasons: vec![ConsentReason::EveryRequest],
+                    new_paths: 0,
+                }
+            } else {
+                ConsentAsk {
+                    reasons: vec![ConsentReason::First],
+                    new_paths: 0,
+                }
+            };
+            let mut plan = fake_flows_plan(consent);
+            plan.included
+                .retain(|x| !excluded.iter().any(|e| **e == *x.path));
+            plan.windows
+                .retain(|w| !excluded.iter().any(|e| **e == *w.path));
+            Ok(plan)
+        });
+        answer(f.hold_prepare, &mut f.prepare_held, result)
+    }
+
+    fn architecture_flows_preview(
+        &self,
+        plan_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<str>>> {
+        let mut s = self.lock();
+        s.token("architecture_flows_preview", &opts);
+        let f = &mut s.architecture.flows;
+        f.calls.push("preview");
+        f.previews.push(plan_id.clone());
+        ready(Ok(Arc::from(
+            format!("<gitaverse-data id=\"gv-{plan_id}\">\n# windows\n").as_str(),
+        )))
+    }
+
+    fn architecture_flows_run(
+        &self,
+        plan_id: String,
+        accept_consent: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ArchFlows, AnalysisError>> {
+        let mut s = self.lock();
+        s.token("architecture_flows_run", &opts);
+        let f = &mut s.architecture.flows;
+        f.calls.push("run");
+        f.runs.push((plan_id, accept_consent));
+        if accept_consent {
+            f.consented = true;
+        }
+        let result = f.next_run.take().unwrap_or_else(|| Ok(fake_flows()));
+        answer(f.hold_run, &mut f.held, result)
+    }
+
+    fn architecture_flows_cached(
+        &self,
+        repo_path: String,
+        model: Arc<ArchModel>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<ArchCachedFlows>>> {
+        let _ = model;
+        let mut s = self.lock();
+        s.token("architecture_flows_cached", &opts);
+        let f = &mut s.architecture.flows;
+        f.calls.push("cached");
+        f.cached_calls.push(repo_path);
+        ready(Ok(f.cached.clone()))
     }
 
     fn subscribe(&self, listener: BridgeListener) -> Release {

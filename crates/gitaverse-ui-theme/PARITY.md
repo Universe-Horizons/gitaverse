@@ -37,6 +37,7 @@ TS drew icons with the Material Symbols Rounded font (`material-symbols` 0.48.1,
 - **Separators**: `menu_separator` uses AccessKit's `Splitter` role, its separator role.
 - **Layout rounding**: GPUI snaps edges to device pixels, so a `19vw` column of 243.2 px measures 243 px.
 - **Chart colours** (Rust addition): `Theme::chart` (`chart1` to `chart6` in `token`, `chart_color`) in the dark, light and high-contrast themes, the categorical colours of the changed-files composition bar; each is at least 3:1 against the surface (unit test `chart_colours_have_three_to_one_contrast_against_the_surface`; "Other" uses `muted`, since `faint` is 2.7:1 in the light theme).
+- **Architecture kind colours** (Rust addition, ADR-0009): `Theme::arch` (`archActor` to `archPipeline` in `token`, `arch_color`, `muted` for a part of no kind) in the three themes, the ten colours of the kinds of an architecture's parts as approved on 2026-12-10, and `arch_removed_hatch` (`del` at 20 %, 40 % in high contrast) for the card of a removed part. Unit tests pin the thirty values and hold 3:1 against `bg`, `panel`, `surface` and `raised`, 3:1 for `ink` on each colour, 3:1 for `add`, `warn` and `del` on the four surfaces, the contrast of a removed card, and the distances under simulated protanopia and deuteranopia (neighbours 8.0, any pair 7.0, the nine kinds of a Containers diagram 7.5, queue and pipeline 8.0).
 
 ## Test files
 

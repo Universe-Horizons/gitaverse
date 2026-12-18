@@ -596,3 +596,118 @@ fn routes_every_read_port_over_two_providers() {
         assert_ne!(items.len(), 0);
     });
 }
+
+// --- Rust addition (Architecture, ADR-0009): the recursive tree listing ------------------------
+
+/// A blob port that answers only `ls_tree_recursive`: `Unsupported`, or a fixed listing.
+struct AccBlob {
+    listing: Option<TreeListing>,
+    calls: AtomicUsize,
+}
+
+impl AccBlob {
+    fn new(listing: Option<TreeListing>) -> Arc<Self> {
+        Arc::new(Self {
+            listing,
+            calls: AtomicUsize::new(0),
+        })
+    }
+}
+
+impl BlobPort for AccBlob {
+    fn read<'a>(
+        &'a self,
+        _: &'a RepositoryInfo,
+        _: &'a Revspec,
+        _: &'a RepoRelativePath,
+        _: &'a BlobReadOptions,
+        _: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Blob>> {
+        no()
+    }
+
+    fn info<'a>(
+        &'a self,
+        _: &'a RepositoryInfo,
+        _: &'a Revspec,
+        _: &'a RepoRelativePath,
+        _: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<BlobInfo>> {
+        no()
+    }
+
+    fn ls_tree<'a>(
+        &'a self,
+        _: &'a RepositoryInfo,
+        _: &'a Revspec,
+        _: Option<&'a RepoRelativePath>,
+        _: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<TreeEntry>>> {
+        no()
+    }
+
+    fn ls_tree_recursive<'a>(
+        &'a self,
+        _: &'a RepositoryInfo,
+        _: &'a Revspec,
+        _: Option<usize>,
+        _: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<TreeListing>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let listing = self.listing.clone();
+        Box::pin(async move { listing.ok_or_else(unsupported) })
+    }
+}
+
+fn with_blob(blob: Arc<dyn BlobPort>) -> PartialEngine {
+    PartialEngine {
+        blob: Some(blob),
+        ..PartialEngine::default()
+    }
+}
+
+#[test]
+fn routes_the_recursive_tree_listing_to_the_delegate_that_supports_it() {
+    let m = model();
+    let rev = Revspec::parse(m.oid("a").as_str()).unwrap();
+    let unsupported = AccBlob::new(None);
+    let engine = create_composite_engine(
+        &[
+            with_blob(Arc::clone(&unsupported) as Arc<dyn BlobPort>),
+            base(&m),
+        ],
+        default_capabilities(),
+    )
+    .unwrap();
+    let listing = block_on(engine.blob.ls_tree_recursive(&m.repo, &rev, None, &opts())).unwrap();
+    let paths: Vec<&str> = listing.entries.iter().map(|e| e.path.as_str()).collect();
+    assert_eq!(paths, ["a.txt"]);
+    assert!(!listing.truncated);
+    assert_eq!(unsupported.calls.load(Ordering::SeqCst), 1);
+    // A supported answer is final, even when the next delegate would answer differently.
+    let fixed = TreeListing {
+        entries: Vec::new(),
+        truncated: true,
+    };
+    let supported = AccBlob::new(Some(fixed.clone()));
+    let engine = create_composite_engine(
+        &[
+            with_blob(Arc::clone(&unsupported) as Arc<dyn BlobPort>),
+            with_blob(Arc::clone(&supported) as Arc<dyn BlobPort>),
+            base(&m),
+        ],
+        default_capabilities(),
+    )
+    .unwrap();
+    assert_eq!(
+        block_on(
+            engine
+                .blob
+                .ls_tree_recursive(&m.repo, &rev, Some(1), &opts())
+        )
+        .unwrap(),
+        fixed
+    );
+    assert_eq!(supported.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(unsupported.calls.load(Ordering::SeqCst), 2);
+}

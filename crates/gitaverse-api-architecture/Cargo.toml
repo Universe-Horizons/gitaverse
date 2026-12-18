@@ -1,0 +1,30 @@
+[package]
+name = "gitaverse-api-architecture"
+description = "Gitaverse L5: the `architecture` method group (the architecture of a repository or a folder: discovery, the saved model, the export and excerpts; ADR-0009)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+# The service and every record, the model included, through the facade
+# (`gitaverse_application::architecture`): no edge to a pure architecture crate.
+gitaverse-application.workspace = true
+gitaverse-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+gitaverse-application-testing = { workspace = true, features = ["commands"] }
+gitaverse-testing.workspace = true
+gitaverse-git-fixtures.workspace = true
+smol.workspace = true

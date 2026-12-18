@@ -385,3 +385,137 @@ pub(crate) fn harness_with(extra: impl FnOnce(&mut WorkspaceServiceDeps)) -> Har
 pub(crate) fn harness() -> Harness {
     harness_with(|_| {})
 }
+
+/// The in-memory file system with faults a test switches on: `read_dir` of `failing` fails with
+/// `Io` (the in-memory file system can only fail the next call of an operation, whatever its
+/// path), and every listing comes back in an order picked by `shuffle` (a seed).
+pub(crate) struct TestFs {
+    pub(crate) inner: InMemoryFileSystem,
+    pub(crate) failing: Option<String>,
+    pub(crate) shuffle: Option<u64>,
+}
+
+impl TestFs {
+    /// `inner` whose `read_dir` of `path` fails.
+    pub(crate) fn failing(inner: InMemoryFileSystem, path: &str) -> Self {
+        Self {
+            inner,
+            failing: Some(path.to_owned()),
+            shuffle: None,
+        }
+    }
+
+    /// `inner` whose listings come back in an order picked by `seed`.
+    pub(crate) fn shuffled(inner: InMemoryFileSystem, seed: u64) -> Self {
+        Self {
+            inner,
+            failing: None,
+            shuffle: Some(seed),
+        }
+    }
+}
+
+/// A deterministic permutation of `entries` (Fisher-Yates over a xorshift sequence).
+fn permute<T>(entries: &mut [T], seed: u64) {
+    let mut x = seed | 1;
+    for i in (1..entries.len()).rev() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        let j = usize::try_from(x % (i as u64 + 1)).unwrap();
+        entries.swap(i, j);
+    }
+}
+
+impl FileSystemPort for TestFs {
+    fn read_file<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<u8>>> {
+        self.inner.read_file(path, opts)
+    }
+
+    fn read_text<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<String>> {
+        self.inner.read_text(path, opts)
+    }
+
+    fn write_file_atomic<'a>(
+        &'a self,
+        path: &'a Path,
+        data: &'a [u8],
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.write_file_atomic(path, data, opts)
+    }
+
+    fn stat<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Option<gitaverse_ports::FileStat>>> {
+        self.inner.stat(path, opts)
+    }
+
+    fn read_dir<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<gitaverse_ports::DirEntry>>> {
+        if self
+            .failing
+            .as_deref()
+            .is_some_and(|f| path == Path::new(f))
+        {
+            let e = AppError::new(ErrorCode::Io, gitaverse_kernel::Message::new("k", "denied"));
+            return Box::pin(std::future::ready(Err(e)));
+        }
+        let seed = self.shuffle;
+        let listing = self.inner.read_dir(path, opts);
+        Box::pin(async move {
+            let mut entries = listing.await?;
+            if let Some(seed) = seed {
+                permute(&mut entries, seed);
+            }
+            Ok(entries)
+        })
+    }
+
+    fn mkdirp<'a>(&'a self, path: &'a Path, opts: &'a CallOptions) -> BoxFuture<'a, Result<()>> {
+        self.inner.mkdirp(path, opts)
+    }
+
+    fn remove<'a>(
+        &'a self,
+        path: &'a Path,
+        remove: &'a RemoveOptions,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.remove(path, remove, opts)
+    }
+
+    fn realpath<'a>(
+        &'a self,
+        path: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<std::path::PathBuf>> {
+        self.inner.realpath(path, opts)
+    }
+
+    fn rename<'a>(
+        &'a self,
+        from: &'a Path,
+        to: &'a Path,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.rename(from, to, opts)
+    }
+
+    fn exists<'a>(&'a self, path: &'a Path, opts: &'a CallOptions) -> BoxFuture<'a, bool> {
+        self.inner.exists(path, opts)
+    }
+}

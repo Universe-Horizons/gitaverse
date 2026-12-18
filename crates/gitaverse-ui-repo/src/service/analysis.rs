@@ -20,6 +20,7 @@ use gitaverse_api_analysis::{
     AnalysisMarksGetParams, AnalysisMarksSetParams, AnalysisPlanParams, AnalysisPrepareParams,
     AnalysisRunParams, ApiKeyParam,
 };
+use gitaverse_api_architecture::methods::ArchitectureCacheClear;
 use gitaverse_api_productivity::methods::{SettingsGet, SettingsSet};
 use gitaverse_api_productivity::{SettingsGetParams, SettingsSetParams};
 use gitaverse_application::analysis as core;
@@ -182,7 +183,7 @@ fn cuts_of(c: &core::Cuts) -> Cuts {
     }
 }
 
-fn reason_of(r: core::ExcludeReason) -> ExcludeReason {
+pub(super) fn reason_of(r: core::ExcludeReason) -> ExcludeReason {
     match r {
         core::ExcludeReason::Binary => ExcludeReason::Binary,
         core::ExcludeReason::Ignored => ExcludeReason::Ignored,
@@ -196,7 +197,7 @@ fn reason_of(r: core::ExcludeReason) -> ExcludeReason {
     }
 }
 
-fn consent_of(c: &core::ConsentNeed) -> ConsentAsk {
+pub(super) fn consent_of(c: &core::ConsentNeed) -> ConsentAsk {
     match c {
         core::ConsentNeed::NotNeeded => ConsentAsk::default(),
         core::ConsentNeed::Required { reasons, new_paths } => ConsentAsk {
@@ -212,10 +213,49 @@ fn consent_of(c: &core::ConsentNeed) -> ConsentAsk {
                     core::ConsentReason::UnknownCost => ConsentReason::UnknownCost,
                     core::ConsentReason::AlwaysConfirm => ConsentReason::AlwaysConfirm,
                     core::ConsentReason::BackendChanged => ConsentReason::BackendChanged,
+                    core::ConsentReason::EveryRequest => ConsentReason::EveryRequest,
                 })
                 .collect(),
             new_paths: *new_paths,
         },
+    }
+}
+
+/// The view's planned file of the core's.
+pub(super) fn planned_of(f: &core::PlannedFile) -> PlannedFile {
+    PlannedFile {
+        path: Arc::clone(&f.path),
+        bytes: f.bytes,
+        est_tokens: f.est_tokens,
+        layer: Arc::clone(&f.layer),
+    }
+}
+
+/// The view's excluded file of the core's: the secret rule and line stay, never the text.
+pub(super) fn excluded_of(x: &core::Excluded) -> ExcludedFile {
+    ExcludedFile {
+        path: Arc::clone(&x.path),
+        reason: reason_of(x.reason),
+        rule: x.detail.as_ref().map(|d| a(&d.rule)),
+        line: x.detail.as_ref().and_then(|d| d.line),
+        overridable: x.overridable,
+    }
+}
+
+/// The view's estimated cost range of the core's.
+pub(super) fn cost_range_of(c: &core::CostEstimate) -> Option<(f64, f64)> {
+    match (c.low_usd, c.high_usd) {
+        (Some(lo), Some(hi)) => Some((lo, hi)),
+        _ => None,
+    }
+}
+
+/// The view's availability of the core's.
+pub(super) fn enabled_of(e: core::Enabled) -> Enabled {
+    match e {
+        core::Enabled::On => Enabled::On,
+        core::Enabled::OffGlobal => Enabled::OffGlobal,
+        core::Enabled::OffRepo => Enabled::OffRepo,
     }
 }
 
@@ -224,45 +264,19 @@ pub fn plan_of(p: &core::AnalysisPlan, target: AnalysisTarget) -> AnalysisPlan {
     AnalysisPlan {
         plan_id: a(&p.plan_id),
         target,
-        included: p
-            .included
-            .iter()
-            .map(|f| PlannedFile {
-                path: Arc::clone(&f.path),
-                bytes: f.bytes,
-                est_tokens: f.est_tokens,
-                layer: Arc::clone(&f.layer),
-            })
-            .collect(),
-        excluded: p
-            .excluded
-            .iter()
-            .map(|x| ExcludedFile {
-                path: Arc::clone(&x.path),
-                reason: reason_of(x.reason),
-                rule: x.detail.as_ref().map(|d| a(&d.rule)),
-                line: x.detail.as_ref().and_then(|d| d.line),
-                overridable: x.overridable,
-            })
-            .collect(),
+        included: p.included.iter().map(planned_of).collect(),
+        excluded: p.excluded.iter().map(excluded_of).collect(),
         bytes: p.bytes,
         est_input_tokens: p.est_input_tokens,
         est_output_tokens: p.est_output_tokens,
-        est_cost_usd: match (p.est_cost.low_usd, p.est_cost.high_usd) {
-            (Some(lo), Some(hi)) => Some((lo, hi)),
-            _ => None,
-        },
+        est_cost_usd: cost_range_of(&p.est_cost),
         model: a(&p.model),
         effort: effort_of(p.effort),
         max_tokens: p.max_tokens,
         backend: backend_of(p.backend),
         budget_usd: p.budget_usd,
         consent: consent_of(&p.consent),
-        enabled: match p.enabled {
-            core::Enabled::On => Enabled::On,
-            core::Enabled::OffGlobal => Enabled::OffGlobal,
-            core::Enabled::OffRepo => Enabled::OffRepo,
-        },
+        enabled: enabled_of(p.enabled),
         key: p.key.as_ref().map(key_status_of),
         cached: p.cached,
         cuts: cuts_of(&p.cuts),
@@ -880,11 +894,25 @@ impl RepoService {
     /// The core's error.
     pub async fn analysis_clear_cache(&self, o: &CallOptions) -> BridgeResult<()> {
         let s = self.scoped(None, o);
-        self.client
+        let cleared = self
+            .client
             .call::<AnalysisCacheClear>(NoParams {}, &s.opts)
             .await
             .map(|_| ())
-            .map_err(|e| bridge_error(&e))
+            .map_err(|e| bridge_error(&e));
+        // The architecture caches (the model at a commit) go with it; a failure here is logged and
+        // does not fail the clearing of the analysis cache.
+        if let Err(e) = self
+            .client
+            .call::<ArchitectureCacheClear>(NoParams {}, &s.opts)
+            .await
+        {
+            tracing::warn!(
+                code = e.code.as_str(),
+                "ui.repo.architectureCacheNotCleared"
+            );
+        }
+        cleared
     }
 
     async fn setting(

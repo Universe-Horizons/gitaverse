@@ -68,7 +68,7 @@ pub fn menu_separator(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
 
 /// A menu entry (`.menu-item`): a 28 px row with the label and an optional hint on the right
 /// (a shortcut or detail in faint mono text), the accent tint on hover and focus, red when
-/// destructive (`.menu-item.danger`).
+/// destructive (`.menu-item.danger`), faint and inert when disabled.
 #[derive(IntoElement)]
 pub struct MenuItem {
     id: ElementId,
@@ -77,6 +77,7 @@ pub struct MenuItem {
     icon: Option<IconName>,
     checked: Option<bool>,
     danger: bool,
+    disabled: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -90,6 +91,7 @@ impl MenuItem {
             icon: None,
             checked: None,
             danger: false,
+            disabled: false,
             on_click: None,
         }
     }
@@ -122,6 +124,15 @@ impl MenuItem {
         self
     }
 
+    /// Disabled: the label in `faint`, no hover or focus tint, the default cursor, no click, and
+    /// not a tab stop, as [`RichMenuItem::disabled`] (GPUI 0.3.9 has no accessible disabled
+    /// state, so assistive technology cannot reach it by Tab and cannot press it).
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
     /// The click handler (also Enter and Space).
     #[must_use]
     pub fn on_click(
@@ -136,8 +147,15 @@ impl MenuItem {
 impl RenderOnce for MenuItem {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = *theme(cx);
-        let color = if self.danger { t.del } else { t.text };
+        let color = if self.disabled {
+            t.faint
+        } else if self.danger {
+            t.del
+        } else {
+            t.text
+        };
         let debug = format!("menu-item-{}", self.id);
+        let disabled = self.disabled;
         div()
             .id(self.id)
             .debug_selector(move || debug)
@@ -152,10 +170,12 @@ impl RenderOnce for MenuItem {
             .rounded(radius::ROW)
             .text_size(font::UI)
             .text_color(color)
-            .cursor_pointer()
-            .hover(|s| s.bg(t.accent_soft))
-            .focus(|s| s.bg(t.accent_soft))
-            .tab_index(0)
+            .when(!disabled, |d| {
+                d.cursor_pointer()
+                    .hover(|s| s.bg(t.accent_soft))
+                    .focus(|s| s.bg(t.accent_soft))
+                    .tab_index(0)
+            })
             .when_some(self.checked, |d, checked| {
                 d.child(
                     div()
@@ -179,7 +199,7 @@ impl RenderOnce for MenuItem {
                         .child(hint),
                 )
             })
-            .when_some(self.on_click, |d, handler| {
+            .when_some(self.on_click.filter(|_| !disabled), |d, handler| {
                 d.on_click(move |event, window, cx| handler(event, window, cx))
             })
     }

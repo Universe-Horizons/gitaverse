@@ -156,8 +156,9 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
         })
 }
 
-/// The lower-case hex of `sha256(bytes)`.
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+/// The lower-case hex of SHA-256 over `bytes` (64 digits). Used for cache keys and hashed
+/// paths; `gitaverse-app-architecture` uses it for its own cache keys instead of a copy.
+pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&sha256(bytes))
 }
 

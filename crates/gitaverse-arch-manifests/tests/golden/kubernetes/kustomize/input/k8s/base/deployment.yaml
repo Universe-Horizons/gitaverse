@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels:
+    app: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+        tier: backend
+    spec:
+      containers:
+        - name: api
+          image: ghcr.io/shop/api:1.0
+          ports:
+            - containerPort: 8080
+          env:
+            - name: DATABASE_URL
+              value: placeholder-value
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: api-config
+                  key: level
+          envFrom:
+            - secretRef:
+                name: api-secrets
+        - name: metrics
+          image: prom/statsd-exporter:v0.26
+          ports:
+            - containerPort: 9102

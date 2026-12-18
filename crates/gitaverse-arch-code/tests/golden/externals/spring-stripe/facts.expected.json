@@ -1,0 +1,308 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "source": "code",
+      "evidence": {
+        "path": "src/main/java/com/acme/shop/OrderController.java",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "System.getenv(\"STRIPE_SECRET_KEY\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "STRIPE_WEBHOOK_SECRET",
+      "source": "code",
+      "evidence": {
+        "path": "src/main/kotlin/com/acme/shop/WebhookController.kt",
+        "lines": {
+          "start": 14,
+          "lines": 1
+        },
+        "matched": "System.getenv(\"STRIPE_WEBHOOK_SECRET\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "uses": [
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "pom.xml",
+        "lines": {
+          "start": 28,
+          "lines": 1
+        },
+        "matched": "dependency org.postgresql:postgresql",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "rabbitmq",
+      "name": "RabbitMQ",
+      "category": "queue",
+      "via": "dependency",
+      "relation": "publishes",
+      "label": "AMQP",
+      "evidence": {
+        "path": "pom.xml",
+        "lines": {
+          "start": 19,
+          "lines": 1
+        },
+        "matched": "dependency org.springframework.boot:spring-boot-starter-amqp",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "rabbitmq",
+      "name": "RabbitMQ",
+      "category": "queue",
+      "via": "import",
+      "relation": "publishes",
+      "label": "AMQP",
+      "evidence": {
+        "path": "src/main/kotlin/com/acme/shop/WebhookController.kt",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "import org.springframework.amqp.rabbit.core.RabbitTemplate",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "dependency",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "pom.xml",
+        "lines": {
+          "start": 23,
+          "lines": 1
+        },
+        "matched": "dependency com.stripe:stripe-java",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "import",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/main/java/com/acme/shop/OrderController.java",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "import com.stripe.Stripe",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "import",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/main/java/com/acme/shop/OrderController.java",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "import com.stripe.model.PaymentIntent",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "import",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/main/java/com/acme/shop/OrderController.java",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "import com.stripe.param.PaymentIntentCreateParams",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "import",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/main/kotlin/com/acme/shop/WebhookController.kt",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "import com.stripe.net.Webhook",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/main/java/com/acme/shop/OrderController.java",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "System.getenv(\"STRIPE_SECRET_KEY\")",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/main/kotlin/com/acme/shop/WebhookController.kt",
+        "lines": {
+          "start": 14,
+          "lines": 1
+        },
+        "matched": "System.getenv(\"STRIPE_WEBHOOK_SECRET\")",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    }
+  ],
+  "entrypoints": [
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/orders/{id}",
+      "evidence": {
+        "path": "src/main/java/com/acme/shop/OrderController.java",
+        "lines": {
+          "start": 15,
+          "lines": 1
+        },
+        "matched": "GET /{id}, mounted at /api/orders (src/main/java/com/acme/shop/OrderController.java:9)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/orders",
+      "evidence": {
+        "path": "src/main/java/com/acme/shop/OrderController.java",
+        "lines": {
+          "start": 20,
+          "lines": 1
+        },
+        "matched": "POST /, mounted at /api/orders (src/main/java/com/acme/shop/OrderController.java:9)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "PUT",
+      "path": "/api/orders/{id}/cancel",
+      "evidence": {
+        "path": "src/main/java/com/acme/shop/OrderController.java",
+        "lines": {
+          "start": 29,
+          "lines": 1
+        },
+        "matched": "PUT /{id}/cancel, mounted at /api/orders (src/main/java/com/acme/shop/OrderController.java:9)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "webhook",
+      "method": "POST",
+      "path": "/webhooks/stripe",
+      "vendor": "stripe",
+      "evidence": {
+        "path": "src/main/kotlin/com/acme/shop/WebhookController.kt",
+        "lines": {
+          "start": 16,
+          "lines": 1
+        },
+        "matched": "POST /stripe, mounted at /webhooks (src/main/kotlin/com/acme/shop/WebhookController.kt:12)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ],
+  "notFound": [
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ]
+}

@@ -689,3 +689,67 @@ fn terminal_replay_answers_bytes() {
     assert!(decode(uint8(&[])));
     assert!(!decode(json!("")));
 }
+
+// --- repositories in a folder (F-195, Rust addition) --------------------------------------------
+
+#[test]
+fn folders_scan_checks_the_path_the_scan_id_and_the_limits() {
+    let base = json!({ "path": "/w" });
+    assert!(valid("folders.scan", base.clone()));
+    assert!(valid(
+        "folders.scan",
+        json!({
+            "path": "/w", "scanId": "s-1", "maxDepth": 32, "maxRepos": 10_000,
+            "maxDirectories": 200_000, "includeHidden": true
+        })
+    ));
+    assert!(valid("folders.scan", with(&base, json!({ "maxDepth": 0 }))));
+    for bad in [
+        json!({}),
+        json!({ "path": "" }),
+        json!({ "path": "/w\n" }),
+        json!({ "path": 5 }),
+        with(&base, json!({ "maxDepth": 33 })),
+        with(&base, json!({ "maxDepth": -1 })),
+        with(&base, json!({ "maxRepos": 0 })),
+        with(&base, json!({ "maxRepos": 10_001 })),
+        with(&base, json!({ "maxDirectories": 0 })),
+        with(&base, json!({ "maxDirectories": 200_001 })),
+        with(&base, json!({ "scanId": "" })),
+        with(&base, json!({ "scanId": "x".repeat(65) })),
+        with(&base, json!({ "scanId": "a\u{7}b" })),
+        with(&base, json!({ "includeHidden": "yes" })),
+        with(&base, json!({ "maxDepth": null })),
+        with(&base, json!({ "deeper": 1 })),
+        json!(["/w"]),
+        json!("/w"),
+    ] {
+        assert!(!valid("folders.scan", bad.clone()), "accepted {bad}");
+    }
+}
+
+#[test]
+fn folders_repos_takes_1_to_64_paths_and_a_bounded_concurrency() {
+    let paths = |n: usize| (0..n).map(|i| format!("/w/r{i}")).collect::<Vec<_>>();
+    assert!(valid("folders.repos", json!({ "paths": paths(1) })));
+    assert!(valid("folders.repos", json!({ "paths": paths(64) })));
+    // A relative path passes the schema: it is that path's failure.
+    assert!(valid("folders.repos", json!({ "paths": ["relative"] })));
+    assert!(valid(
+        "folders.repos",
+        json!({ "paths": paths(2), "concurrency": 16 })
+    ));
+    for bad in [
+        json!({ "paths": [] }),
+        json!({ "paths": paths(65) }),
+        json!({ "paths": [""] }),
+        json!({ "paths": ["/w\u{0}x"] }),
+        json!({ "paths": "/w" }),
+        json!({ "paths": paths(1), "concurrency": 0 }),
+        json!({ "paths": paths(1), "concurrency": 17 }),
+        json!({ "paths": paths(1), "surprise": true }),
+        json!({}),
+    ] {
+        assert!(!valid("folders.repos", bad.clone()), "accepted {bad}");
+    }
+}

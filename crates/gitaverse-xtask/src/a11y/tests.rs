@@ -353,8 +353,49 @@ fn folder_home() -> Value {
                 ),
             ),
             ("link", button("Initialize…")),
+            ("repos-header", button("Open all 2 repositories")),
+            (
+                "repos",
+                node(
+                    &json!({
+                        "role": "List",
+                        "label": "Repositories in sketches",
+                        "size_of_set": 3
+                    }),
+                    &["repo-0", "repo-1", "repo-2"],
+                ),
+            ),
+            (
+                "repo-0",
+                item(
+                    "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago, \
+                     2 services, data stores PostgreSQL and Redis, external systems Stripe and \
+                     SendGrid, from the saved model, 1 new and 1 gone since it was saved",
+                    0,
+                    false,
+                ),
+            ),
+            (
+                "repo-1",
+                item(
+                    "shop/api-hotfix, branch hotfix/1.2, clean, worktree of shop/api",
+                    1,
+                    false,
+                ),
+            ),
+            ("repo-2", item("shop/site.git, bare repository", 2, false)),
         ],
-        &["init", "header", "open", "card", "reveal", "status", "link"],
+        &[
+            "init",
+            "header",
+            "open",
+            "card",
+            "reveal",
+            "status",
+            "link",
+            "repos-header",
+            "repos",
+        ],
         None,
     )
 }
@@ -877,6 +918,283 @@ fn diff_drawing() -> Value {
     tree(&nodes, &top, None)
 }
 
+/// A labelled control of a fixture tree.
+fn control(role: &str, label: &str) -> Value {
+    node(
+        &json!({ "role": role, "label": label, "on_action": ["Click", "Focus"] }),
+        &[],
+    )
+}
+
+/// The demo's Architecture: the toolbar's button, the diagram tabs and the outline; with
+/// `containers`, the Containers canvas with its parts, the legend and the Motion chip.
+fn architecture(containers: bool) -> Value {
+    let tabs = [
+        "Overview",
+        "Context",
+        "Containers",
+        "Components",
+        "Data",
+        "Flows",
+        "CI/CD",
+    ];
+    let tab_ids: Vec<String> = (0..tabs.len()).map(|i| format!("tab{i}")).collect();
+    let tab_refs: Vec<&str> = tab_ids.iter().map(String::as_str).collect();
+    let mut nodes: Vec<(String, Value)> = vec![
+        ("toggle".to_owned(), control("Button", "Architecture")),
+        (
+            "tabs".to_owned(),
+            node(
+                &json!({ "role": "TabList", "label": "Architecture diagrams" }),
+                &tab_refs,
+            ),
+        ),
+        (
+            "outline".to_owned(),
+            node(
+                &json!({ "role": "Tree", "label": "Outline", "size_of_set": 2 }),
+                &["sec", "row"],
+            ),
+        ),
+        ("sec".to_owned(), tree_item("Services, 2", 1, 0, 2)),
+        ("row".to_owned(), tree_item("api, service", 2, 1, 2)),
+    ];
+    for (id, label) in tab_ids.iter().zip(tabs) {
+        nodes.push((id.clone(), control("Tab", label)));
+    }
+    let mut top = vec!["toggle", "tabs", "outline"];
+    if containers {
+        nodes.extend([
+            (
+                "canvas".to_owned(),
+                node(
+                    &json!({
+                        "role": "Group",
+                        "label": "Containers diagram: 9 parts, 11 links",
+                        "on_action": ["Focus"]
+                    }),
+                    &["api", "worker"],
+                ),
+            ),
+            ("api".to_owned(), control("Button", "api, service")),
+            (
+                "worker".to_owned(),
+                control("Button", "worker, worker, approximate"),
+            ),
+            ("legend".to_owned(), control("Button", "Legend")),
+            (
+                "kind".to_owned(),
+                control("Button", "Service or API, 1 part, highlight"),
+            ),
+            ("motion".to_owned(), control("Button", "Motion")),
+            ("back".to_owned(), control("Button", "Back to the changes")),
+        ]);
+        top.extend(["canvas", "legend", "kind", "motion", "back"]);
+    }
+    let refs: Vec<(&str, Value)> = nodes
+        .iter()
+        .map(|(id, n)| (id.as_str(), n.clone()))
+        .collect();
+    tree(&refs, &top, None)
+}
+
+/// The demo's Containers diagram against its baseline of 30 days ago: a new part (with its age),
+/// a changed one and a removed one on the canvas, the Since button, the legend's New entry and
+/// its Fairly new group.
+fn architecture_changes() -> Value {
+    let mut t = architecture(false);
+    let nodes = t["nodes"].as_object_mut().unwrap();
+    nodes.insert(
+        "canvas".to_owned(),
+        node(
+            &json!({
+                "role": "Group",
+                "label": "Containers diagram: 10 parts, 11 links",
+                "on_action": ["Focus"]
+            }),
+            &["new", "changed", "removed"],
+        ),
+    );
+    let parts = [
+        (
+            "new",
+            "worker, worker, new since 30 days ago, added 3 days ago, approximate",
+        ),
+        ("changed", "Redis, cache, changed since 30 days ago"),
+        (
+            "removed",
+            "Mailgun, external system, removed since 30 days ago",
+        ),
+    ];
+    for (id, label) in parts {
+        nodes.insert(id.to_owned(), control("Button", label));
+    }
+    nodes.insert(
+        "since".to_owned(),
+        control("Button", "Since: 30 days ago \u{b7} 4 changes"),
+    );
+    nodes.insert(
+        "status-new".to_owned(),
+        control("Button", "New, 2 parts, show only these"),
+    );
+    nodes.insert(
+        "ages".to_owned(),
+        node(
+            &json!({ "role": "Group", "label": "Fairly new" }),
+            &["age-week", "age-quarter"],
+        ),
+    );
+    for (id, label) in [
+        ("age-week", "\u{2264} 7 d"),
+        ("age-quarter", "\u{2264} 90 d"),
+    ] {
+        nodes.insert(
+            id.to_owned(),
+            node(
+                &json!({ "role": "Label", "label": label, "value": label }),
+                &[],
+            ),
+        );
+    }
+    let top = nodes["root"]["children"].as_array_mut().unwrap();
+    for id in ["canvas", "since", "status-new", "ages"] {
+        top.push(json!(id));
+    }
+    t
+}
+
+/// The demo's Flows tab with its flows found: the flow picker, the sequence of the first flow
+/// with two participants, and its steps as a numbered list.
+fn architecture_flows() -> Value {
+    let mut t = architecture(false);
+    let nodes = t["nodes"].as_object_mut().unwrap();
+    nodes.insert(
+        "picker".to_owned(),
+        node(
+            &json!({ "role": "Group", "label": "Flow" }),
+            &["pick-checkout", "pick-emails"],
+        ),
+    );
+    nodes.insert("pick-checkout".to_owned(), control("Button", "Checkout"));
+    nodes.insert("pick-emails".to_owned(), control("Button", "Order emails"));
+    nodes.insert(
+        "sequence".to_owned(),
+        node(
+            &json!({
+                "role": "Group",
+                "label": "Checkout, sequence diagram",
+                "on_action": ["Focus"]
+            }),
+            &["web", "api", "steps"],
+        ),
+    );
+    nodes.insert("web".to_owned(), control("Button", "web, frontend"));
+    nodes.insert("api".to_owned(), control("Button", "api, service"));
+    nodes.insert(
+        "steps".to_owned(),
+        node(
+            &json!({ "role": "List", "label": "Checkout, Steps" }),
+            &["step1", "step2"],
+        ),
+    );
+    for (id, label) in [
+        ("step1", "1. user to web: place the order"),
+        ("step2", "2. web to api: POST /checkout"),
+    ] {
+        nodes.insert(
+            id.to_owned(),
+            node(&json!({ "role": "ListItem", "label": label }), &[]),
+        );
+    }
+    let top = nodes["root"]["children"].as_array_mut().unwrap();
+    for id in ["picker", "sequence"] {
+        top.push(json!(id));
+    }
+    t
+}
+
+/// "Send these lines to Claude?" over the Flows tab, in its review state: the files that go as
+/// check boxes with their line ranges (the second whole), the exact prompt shown with Hide
+/// prompt, Cancel and Send, the focus in the dialog.
+fn architecture_flows_consent() -> Value {
+    let mut t = architecture(false);
+    let nodes = t["nodes"].as_object_mut().unwrap();
+    nodes.insert(
+        "dialog".to_owned(),
+        node(
+            &json!({ "role": "Dialog", "label": "Send these lines to Claude?" }),
+            &["file1", "file2", "prompt", "preview", "cancel", "send"],
+        ),
+    );
+    nodes.insert(
+        "prompt".to_owned(),
+        node(
+            &json!({ "role": "Document", "label": "Exact prompt, read-only, 6 lines" }),
+            &[],
+        ),
+    );
+    for (id, label) in [
+        (
+            "file1",
+            "services/api/src/routes/orders.ts \u{b7} lines 5-18 \u{b7} about 260 tokens",
+        ),
+        (
+            "file2",
+            "services/worker/src/index.ts \u{b7} lines 1-6, the whole file \u{b7} about 90 tokens",
+        ),
+    ] {
+        nodes.insert(id.to_owned(), control("CheckBox", label));
+    }
+    for (id, label) in [
+        ("preview", "Hide prompt"),
+        ("cancel", "Cancel"),
+        ("send", "Send"),
+    ] {
+        nodes.insert(id.to_owned(), control("Button", label));
+    }
+    let top = nodes["root"]["children"].as_array_mut().unwrap();
+    top.push(json!("dialog"));
+    t["gpui_focus"] = json!("send");
+    t
+}
+
+/// "Export architecture diagrams" in its Ready state: the three targets, the seven sections,
+/// Cancel and Export, the focus on the dialog.
+fn arch_export_dialog() -> Value {
+    let controls = [
+        (
+            "docs",
+            "RadioButton",
+            "docs/architecture.md, linked from README.md",
+        ),
+        ("readme", "RadioButton", "README.md, as a section"),
+        ("other", "RadioButton", "Another file…"),
+        ("context", "CheckBox", "System context"),
+        ("containers", "CheckBox", "Containers"),
+        ("components", "CheckBox", "Components"),
+        ("data", "CheckBox", "Data model"),
+        ("flows", "CheckBox", "Key flows"),
+        ("pipelines", "CheckBox", "CI/CD"),
+        ("evidence", "CheckBox", "Evidence tables"),
+        ("cancel", "Button", "Cancel"),
+        ("export", "Button", "Export"),
+    ];
+    let ids: Vec<&str> = controls.iter().map(|(id, _, _)| *id).collect();
+    let mut nodes = vec![(
+        "d",
+        node(
+            &json!({ "role": "Dialog", "label": "Export architecture diagrams" }),
+            &ids,
+        ),
+    )];
+    nodes.extend(
+        controls
+            .iter()
+            .map(|(id, role, label)| (*id, control(role, label))),
+    );
+    tree(&nodes, &["d"], Some("d"))
+}
+
 /// A dump that passes every rule.
 fn passing() -> Value {
     json!({
@@ -912,6 +1230,12 @@ fn passing() -> Value {
             { "name": "analysis-settings", "tree": analysis_settings_cli() },
             { "name": "analysis-settings-key", "tree": analysis_settings(None) },
             { "name": "analysis-running", "tree": analysis_running() },
+            { "name": "architecture", "tree": architecture(false) },
+            { "name": "architecture-containers", "tree": architecture(true) },
+            { "name": "dialog-arch-export", "tree": arch_export_dialog() },
+            { "name": "architecture-changes", "tree": architecture_changes() },
+            { "name": "architecture-flows", "tree": architecture_flows() },
+            { "name": "architecture-flows-consent", "tree": architecture_flows_consent() },
             { "name": "diff-drawing", "tree": diff_drawing() },
             { "name": "imagination-gallery", "tree": imagination(false) },
             { "name": "imagination-editor", "tree": imagination(true) },
@@ -957,7 +1281,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 39);
+    assert_eq!(dump.screens.len(), 45);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -1215,10 +1539,13 @@ fn a_dump_that_stopped_early_fails() {
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, the seventeen of the profile editor, confirm, toast, the three
     // of merged-work, the two of merged-lanes, the four of Go to branch, the five of the
-    // changed-files screens, the seventeen of the analysis screens, the thirty-four of
-    // Imagination's, the two of the diff pane's drawing, the seven of the folder home, the ten
-    // of the init dialog and the nine of "What's new".
-    assert_eq!(f.len(), 114, "{f:?}");
+    // changed-files screens, the seventeen of the analysis screens, the thirty-one of
+    // Architecture's (eleven of its two screens, seven of its Containers diagram and thirteen
+    // of its Export dialog), the six of its changes screen, the five of its Flows tab and the nine
+    // of the dialog that asks before lines are sent, the thirty-four of Imagination's,
+    // the two of the diff pane's drawing, the ten of the folder home, the ten of the init dialog
+    // and the nine of "What's new".
+    assert_eq!(f.len(), 168, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1297,7 +1624,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 39 screens, 254 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 45 screens, 370 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1535,6 +1862,54 @@ fn the_folder_home_needs_its_cards_header_and_status() {
 }
 
 #[test]
+fn the_folder_home_needs_its_repositories_list_row_name_and_open_button() {
+    let bare = with_tree(passing(), "folder-home", start());
+    let f = messages(&findings(&bare));
+    for name in [
+        "no List named \"Repositories in sketches\"",
+        "last commit fix login, 2 days ago",
+        "Open all ",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("folder-home:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+}
+
+#[test]
+fn the_repositories_list_needs_its_size_names_and_positions() {
+    // A list that reports no size, a row without a name and two rows at one position.
+    let mut tree = folder_home();
+    let nodes = tree["nodes"].as_object_mut().unwrap();
+    nodes["repos"]["aria"]
+        .as_object_mut()
+        .unwrap()
+        .remove("size_of_set");
+    nodes["repo-2"]["aria"]["label"] = json!("");
+    nodes["repo-1"]["aria"]["position_in_set"] = json!(0);
+    let f = messages(&findings(&with_tree(passing(), "folder-home", tree)));
+    let f: Vec<_> = f.iter().filter(|m| m.starts_with("folder-home:")).collect();
+    assert!(
+        f.iter().any(|m| m.contains("reports no size of set")),
+        "{f:?}"
+    );
+
+    let mut tree = folder_home();
+    let nodes = tree["nodes"].as_object_mut().unwrap();
+    nodes["repo-2"]["aria"]["label"] = json!("");
+    nodes["repo-1"]["aria"]["position_in_set"] = json!(0);
+    nodes["repo-0"]["aria"]["selected"] = json!(true);
+    nodes["repo-1"]["aria"]["selected"] = json!(true);
+    let f = messages(&findings(&with_tree(passing(), "folder-home", tree)));
+    let f: Vec<_> = f.iter().filter(|m| m.starts_with("folder-home:")).collect();
+    assert!(f.iter().any(|m| m.contains("unnamed")), "{f:?}");
+    assert!(f.iter().any(|m| m.contains("repeats position 0")), "{f:?}");
+    assert!(f.iter().any(|m| m.contains("selected")), "{f:?}");
+}
+
+#[test]
 fn the_init_dialog_needs_its_fields_check_boxes_and_buttons() {
     let bare = with_tree(
         passing(),
@@ -1568,6 +1943,356 @@ fn the_init_dialog_needs_its_fields_check_boxes_and_buttons() {
     let f = messages(&findings(&other));
     assert_eq!(f.len(), 1, "{f:?}");
     assert!(f[0].contains("Initialize git repository"), "{f:?}");
+}
+
+#[test]
+fn the_architecture_screens_need_the_toolbar_button_the_diagram_tabs_and_the_outline() {
+    for screen in [
+        "architecture",
+        "architecture-containers",
+        "architecture-changes",
+    ] {
+        let bare = with_tree(passing(), screen, start());
+        let f = messages(&findings(&bare));
+        for name in [
+            "no Button named Is(\"Architecture\")",
+            "no TabList named Is(\"Architecture diagrams\")",
+            "no Tab named Is(\"Overview\")",
+            "no Tab named Is(\"Context\")",
+            "no Tab named Is(\"Containers\")",
+            "no Tab named Is(\"Components\")",
+            "no Tab named Is(\"Data\")",
+            "no Tab named Is(\"Flows\")",
+            "no Tab named Is(\"CI/CD\")",
+            "no Tree named Is(\"Outline\")",
+            "no TreeItem named Is(\"api, service\")",
+        ] {
+            assert!(
+                f.iter()
+                    .any(|m| m.starts_with(&format!("{screen}:")) && m.contains(name)),
+                "{screen}: {name}: {f:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_changes_screen_needs_statuses_ages_the_since_button_and_the_legend() {
+    let bare = with_tree(passing(), "architecture-changes", architecture(false));
+    let f = messages(&findings(&bare));
+    for name in [
+        "no Button named Contains(\"new since 30 days ago, added \")",
+        "no Button named Contains(\"removed since 30 days ago\")",
+        "no Button named Contains(\"changed since 30 days ago\")",
+        "no Button named Is(\"Since: 30 days ago \u{b7} 4 changes\")",
+        "no Button named Is(\"New, 2 parts, show only these\")",
+        "no Label named Is(\"\u{2264} 90 d\")",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("architecture-changes:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    assert_eq!(f.len(), 6, "{f:?}");
+}
+
+#[test]
+fn a_new_part_that_leaves_out_its_status_or_its_age_fails() {
+    for (part, label, missing) in [
+        (
+            "new",
+            "worker, worker, approximate",
+            "new since 30 days ago, added ",
+        ),
+        (
+            "new",
+            "worker, worker, new since 30 days ago",
+            "new since 30 days ago, added ",
+        ),
+        (
+            "removed",
+            "Mailgun, external system",
+            "removed since 30 days ago",
+        ),
+        ("changed", "Redis, cache", "changed since 30 days ago"),
+    ] {
+        let mut t = architecture_changes();
+        t["nodes"][part]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(passing(), "architecture-changes", t)));
+        assert_eq!(f.len(), 1, "{label}: {f:?}");
+        assert!(f[0].contains(missing), "{label}: {f:?}");
+    }
+}
+
+#[test]
+fn a_since_button_or_a_legend_entry_that_loses_its_words_fails() {
+    for (id, label, missing) in [
+        ("since", "Since", "Since: 30 days ago"),
+        ("since", "30 days ago, 4 changes", "Since: 30 days ago"),
+        ("status-new", "New", "New, 2 parts, show only these"),
+        (
+            "status-new",
+            "New, 2 parts, highlight",
+            "New, 2 parts, show only these",
+        ),
+        ("age-quarter", "", "\u{2264} 90 d"),
+    ] {
+        let mut t = architecture_changes();
+        t["nodes"][id]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(passing(), "architecture-changes", t)));
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("architecture-changes:") && m.contains(missing)),
+            "{label}: {f:?}"
+        );
+    }
+}
+
+#[test]
+fn the_containers_screen_needs_its_canvas_named_parts_legend_and_motion_chip() {
+    let bare = with_tree(passing(), "architecture-containers", architecture(false));
+    let f = messages(&findings(&bare));
+    for name in [
+        "no Group named StartsWith(\"Containers diagram: \")",
+        "no Button named Is(\"api, service\")",
+        "no Button named EndsWith(\", approximate\")",
+        "no Button named Is(\"Legend\")",
+        "no Button named Is(\"Service or API, 1 part, highlight\")",
+        "no Button or ToggleButton named Is(\"Motion\")",
+        "no Button named Is(\"Back to the changes\")",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("architecture-containers:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    assert_eq!(f.len(), 7, "{f:?}");
+    // A part whose name leaves out its kind, and an inferred part that does not say so.
+    let mut t = architecture(true);
+    t["nodes"]["api"]["aria"]["label"] = json!("api");
+    t["nodes"]["worker"]["aria"]["label"] = json!("worker, worker");
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "architecture-containers",
+        t,
+    )));
+    assert_eq!(f.len(), 2, "{f:?}");
+    assert!(f.iter().any(|m| m.contains("api, service")), "{f:?}");
+    assert!(f.iter().any(|m| m.contains("approximate")), "{f:?}");
+}
+
+#[test]
+fn the_details_of_a_selected_part_end_with_a_named_button_back_to_the_changes() {
+    // The screen as the dump writes it passes.
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "architecture-containers",
+        architecture(true),
+    )));
+    assert!(f.is_empty(), "{f:?}");
+    // With a button that says something else, it fails.
+    for label in ["Back", "Clear the selection"] {
+        let mut t = architecture(true);
+        t["nodes"]["back"]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(
+            passing(),
+            "architecture-containers",
+            t,
+        )));
+        assert_eq!(f.len(), 1, "{label}: {f:?}");
+        assert!(
+            f[0].starts_with("architecture-containers:")
+                && f[0].contains("no Button named Is(\"Back to the changes\")"),
+            "{label}: {f:?}"
+        );
+    }
+}
+
+#[test]
+fn the_flows_screen_needs_its_sequence_numbered_steps_participants_and_picker() {
+    // The screen as the dump writes it passes; without its flow, each name is asked for.
+    let f = messages(&findings(&passing()));
+    assert!(f.is_empty(), "{f:?}");
+    let bare = with_tree(passing(), "architecture-flows", architecture(false));
+    let f = messages(&findings(&bare));
+    for name in [
+        "no Group named Is(\"Checkout, sequence diagram\")",
+        "no List named Is(\"Checkout, Steps\")",
+        "no ListItem named Is(\"2. web to api: POST /checkout\")",
+        "no Button named Is(\"api, service\")",
+        "no Group named Is(\"Flow\")",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("architecture-flows:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    assert_eq!(f.len(), 5, "{f:?}");
+}
+
+#[test]
+fn a_step_or_a_participant_that_loses_its_words_fails() {
+    for (id, label, missing) in [
+        ("steps", "Steps", "Checkout, Steps"),
+        ("step2", "web to api: POST /checkout", "2. web to api"),
+        ("step2", "2. POST /checkout", "2. web to api"),
+        ("api", "api", "api, service"),
+        ("picker", "Pick a flow", "Is(\"Flow\")"),
+        ("sequence", "Checkout", "Checkout, sequence diagram"),
+    ] {
+        let mut t = architecture_flows();
+        t["nodes"][id]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(passing(), "architecture-flows", t)));
+        assert_eq!(f.len(), 1, "{label}: {f:?}");
+        assert!(
+            f[0].starts_with("architecture-flows:") && f[0].contains(missing),
+            "{label}: {f:?}"
+        );
+    }
+    // An item of the list without a name is an interactive node without one.
+    let mut t = architecture_flows();
+    t["nodes"]["step1"]["aria"]["label"] = json!("");
+    let f = messages(&findings(&with_tree(passing(), "architecture-flows", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("unnamed ListItem"), "{f:?}");
+}
+
+#[test]
+fn the_flows_consent_dialog_needs_its_title_files_and_buttons() {
+    let f = messages(&findings(&passing()));
+    assert!(f.is_empty(), "{f:?}");
+    // Without the dialog.
+    let bare = with_tree(passing(), "architecture-flows-consent", architecture(false));
+    let f = messages(&findings(&bare));
+    for name in [
+        "no Dialog",
+        "no Dialog named Is(\"Send these lines to Claude?\")",
+        "no CheckBox named StartsWith(\"services/api/src/routes/orders.ts \u{b7} lines \")",
+        "no CheckBox named Contains(\", the whole file \u{b7} \")",
+        "no Document named StartsWith(\"Exact prompt, read-only, \")",
+        "no Button named Is(\"Hide prompt\")",
+        "no Button named Is(\"Cancel\")",
+        "no Button named Is(\"Send\")",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("architecture-flows-consent:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    // The old dialog's title, a file that is not a check box, a button with another name.
+    for (id, label, missing) in [
+        (
+            "dialog",
+            "Send this change to Claude?",
+            "Send these lines to Claude?",
+        ),
+        ("send", "Analyse", "Is(\"Send\")"),
+        ("preview", "Preview exact prompt", "Is(\"Hide prompt\")"),
+        ("prompt", "Prompt", "Exact prompt, read-only, "),
+        (
+            "file2",
+            "services/worker/src/index.ts \u{b7} lines 1-6 \u{b7} about 90 tokens",
+            "the whole file",
+        ),
+        ("cancel", "Close", "Is(\"Cancel\")"),
+    ] {
+        let mut t = architecture_flows_consent();
+        t["nodes"][id]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(
+            passing(),
+            "architecture-flows-consent",
+            t,
+        )));
+        assert_eq!(f.len(), 1, "{label}: {f:?}");
+        assert!(
+            f[0].starts_with("architecture-flows-consent:") && f[0].contains(missing),
+            "{label}: {f:?}"
+        );
+    }
+    let mut t = architecture_flows_consent();
+    t["nodes"]["file1"]["aria"]["role"] = json!("Button");
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "architecture-flows-consent",
+        t,
+    )));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("no CheckBox named"), "{f:?}");
+    // The analysis' wording about whole files is never in the flows dialog.
+    let mut t = architecture_flows_consent();
+    t["nodes"]["dialog"]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("fact"));
+    t["nodes"]["fact"] = node(
+        &json!({ "role": "Group", "label": "Files sent: 2 (6.2 KiB of numbered lines, never whole files)" }),
+        &[],
+    );
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "architecture-flows-consent",
+        t,
+    )));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("never whole files"), "{f:?}");
+    // The focus must be in the dialog.
+    let mut t = architecture_flows_consent();
+    t["gpui_focus"] = json!("toggle");
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "architecture-flows-consent",
+        t,
+    )));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("the focus is not in the dialog"), "{f:?}");
+}
+
+#[test]
+fn the_export_dialog_needs_its_targets_sections_and_buttons() {
+    let bare = with_tree(
+        passing(),
+        "dialog-arch-export",
+        dialog("Export architecture diagrams"),
+    );
+    let f = messages(&findings(&bare));
+    for name in [
+        "docs/architecture.md, linked from README.md",
+        "README.md, as a section",
+        "Another file…",
+        "System context",
+        "Containers",
+        "Components",
+        "Data model",
+        "Key flows",
+        "CI/CD",
+        "Evidence tables",
+        "Cancel",
+        "Export\")",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("dialog-arch-export:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    // Named otherwise, and without the focus.
+    let mut t = arch_export_dialog();
+    t["nodes"]["d"]["aria"]["label"] = json!("Export");
+    t["gpui_focus"] = json!(null);
+    let f = messages(&findings(&with_tree(passing(), "dialog-arch-export", t)));
+    assert!(
+        f.iter().any(|m| m.contains("Export architecture diagrams")),
+        "{f:?}"
+    );
+    assert!(
+        f.iter()
+            .any(|m| m.contains("the focus is not in the dialog")),
+        "{f:?}"
+    );
 }
 
 #[test]

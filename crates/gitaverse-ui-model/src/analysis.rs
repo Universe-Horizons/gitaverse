@@ -1121,6 +1121,8 @@ pub enum ConsentReason {
     AlwaysConfirm,
     /// Another backend.
     BackendChanged,
+    /// Flows ask before every request that sends (ADR-0009).
+    EveryRequest,
 }
 
 impl ConsentReason {
@@ -1136,6 +1138,7 @@ impl ConsentReason {
             Self::UnknownCost => "The price of this model is unknown",
             Self::AlwaysConfirm => "Always confirm is on",
             Self::BackendChanged => "Backend changed",
+            Self::EveryRequest => "Flows ask before every request",
         }
     }
 }
@@ -1304,34 +1307,12 @@ impl AnalysisPlan {
     /// "$0.04 to $0.36 (estimate)", or "unknown". The Claude Code backend has no exact count,
     /// so its estimate says it stays local.
     pub fn cost_text(&self) -> String {
-        match (self.est_cost_usd, self.backend) {
-            (Some((lo, hi)), Backend::ApiKey) => {
-                format!("{} to {} (estimate)", usd(lo), usd(hi))
-            }
-            (Some((lo, hi)), Backend::ClaudeCode) => {
-                format!("{} to {} (local estimate)", usd(lo), usd(hi))
-            }
-            (None, _) => "unknown".to_owned(),
-        }
+        cost_text(self.est_cost_usd, self.backend)
     }
 
     /// The consent dialog's line on how the prompt is sent.
     pub fn backend_text(&self) -> String {
-        match self.backend {
-            Backend::ClaudeCode => {
-                let cap = self
-                    .budget_usd
-                    .map(|b| format!(", stopped at {}", usd(b)))
-                    .unwrap_or_default();
-                format!(
-                    "Sent with Claude Code on this computer, using your Claude Code login (no API key){cap}. Usage may be covered by your subscription; the token count is a local estimate."
-                )
-            }
-            Backend::ApiKey => {
-                "Sent to the Anthropic API with your API key, billed to your API account."
-                    .to_owned()
-            }
-        }
+        backend_text(self.backend, self.budget_usd)
     }
 
     /// The Analyse button's tooltip: the local estimate.
@@ -1348,6 +1329,110 @@ impl AnalysisPlan {
             self.cost_text()
         )
     }
+}
+
+/// "$0.04 to $0.36 (estimate)" for the estimated cost range `est` of a send with `backend`, or
+/// "unknown". The Claude Code backend has no exact count, so its estimate says it stays local.
+pub fn cost_text(est: Option<(f64, f64)>, backend: Backend) -> String {
+    match (est, backend) {
+        (Some((lo, hi)), Backend::ApiKey) => {
+            format!("{} to {} (estimate)", usd(lo), usd(hi))
+        }
+        (Some((lo, hi)), Backend::ClaudeCode) => {
+            format!("{} to {} (local estimate)", usd(lo), usd(hi))
+        }
+        (None, _) => "unknown".to_owned(),
+    }
+}
+
+/// The consent dialog's line on how a prompt is sent with `backend`, and the Claude Code CLI's
+/// spending cap `budget_usd`.
+pub fn backend_text(backend: Backend, budget_usd: Option<f64>) -> String {
+    match backend {
+        Backend::ClaudeCode => {
+            let cap = budget_usd
+                .map(|b| format!(", stopped at {}", usd(b)))
+                .unwrap_or_default();
+            format!(
+                "Sent with Claude Code on this computer, using your Claude Code login (no API key){cap}. Usage may be covered by your subscription; the token count is a local estimate."
+            )
+        }
+        Backend::ApiKey => {
+            "Sent to the Anthropic API with your API key, billed to your API account.".to_owned()
+        }
+    }
+}
+
+/// "1,234 bytes" as bytes, KiB or MiB.
+pub fn bytes_text(n: u64) -> String {
+    #[expect(clippy::cast_precision_loss, reason = "a display size")]
+    let f = n as f64;
+    if n < 1024 {
+        format!("{n} bytes")
+    } else if n < 1024 * 1024 {
+        format!("{:.1} KiB", f / 1024.0)
+    } else {
+        format!("{:.1} MiB", f / (1024.0 * 1024.0))
+    }
+}
+
+/// The facts a consent dialog lists before anything is sent: how it is sent, the model, the
+/// effort, the files and their bytes (`what` says what of them goes: "of hunks, never whole
+/// files", "of numbered lines around what was found"), the token estimates and the cost.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the facts of either plan, which share no type"
+)]
+pub(crate) fn send_facts(
+    backend: Backend,
+    budget_usd: Option<f64>,
+    model: &str,
+    effort: Effort,
+    files: usize,
+    bytes: u64,
+    what: &str,
+    est_input_tokens: u64,
+    est_output_tokens: (u64, u64),
+    est_cost_usd: Option<(f64, f64)>,
+) -> Vec<(&'static str, String)> {
+    vec![
+        ("Sent with", backend_text(backend, budget_usd)),
+        ("Model", model.to_owned()),
+        ("Effort", effort.label().to_owned()),
+        (
+            "Files sent",
+            format!("{files} ({} {what})", bytes_text(bytes)),
+        ),
+        (
+            "Input tokens",
+            format!("about {} (estimate)", thousands(est_input_tokens)),
+        ),
+        (
+            "Output tokens",
+            format!(
+                "{} to {}, thinking included (estimate)",
+                thousands(est_output_tokens.0),
+                thousands(est_output_tokens.1)
+            ),
+        ),
+        ("Cost", cost_text(est_cost_usd, backend)),
+    ]
+}
+
+/// The facts the consent dialog of "Analyse with Claude" lists for `p` before anything is sent.
+pub fn plan_facts(p: &AnalysisPlan) -> Vec<(&'static str, String)> {
+    send_facts(
+        p.backend,
+        p.budget_usd,
+        &p.model,
+        p.effort,
+        p.included.len(),
+        p.bytes,
+        "of hunks, never whole files",
+        p.est_input_tokens,
+        p.est_output_tokens,
+        p.est_cost_usd,
+    )
 }
 
 /// The settings of "Analyse with Claude" the dialog edits.

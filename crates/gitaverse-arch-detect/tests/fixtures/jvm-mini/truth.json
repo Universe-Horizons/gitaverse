@@ -1,0 +1,66 @@
+{
+  "fixture": "jvm-mini",
+  "system": "jvm-mini",
+  "containers": [
+    {
+      "name": "api",
+      "kind": "service",
+      "root": "api",
+      "technology": [
+        "spring boot"
+      ]
+    },
+    {
+      "name": "worker",
+      "kind": "service",
+      "root": "worker",
+      "technology": [
+        "spring amqp"
+      ]
+    }
+  ],
+  "libraries": [
+    {
+      "name": "shared",
+      "root": "shared"
+    }
+  ],
+  "dataStores": [],
+  "externals": [
+    {
+      "id": "stripe",
+      "viaContainer": "api"
+    },
+    {
+      "id": "rabbitmq",
+      "viaContainer": "worker"
+    }
+  ],
+  "entities": [],
+  "environments": [],
+  "pipelines": [],
+  "configNames": [
+    "STRIPE_SECRET_KEY"
+  ],
+  "dependencyEdges": [
+    {
+      "from": "api",
+      "to": "shared"
+    },
+    {
+      "from": "worker",
+      "to": "shared"
+    }
+  ],
+  "mustNot": {
+    "containers": [
+      "shared",
+      "root workspace package jvm-mini"
+    ],
+    "externals": [
+      "junit (a test dependency)",
+      "springframework (a framework)"
+    ]
+  },
+  "notes": "Hand written. A Maven parent with three modules: the API (Spring Web, Stripe), the worker (Spring AMQP) and a shared library. The parent's dependencyManagement pins a version and is not a dependency."
+}

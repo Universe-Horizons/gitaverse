@@ -1,0 +1,17 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.10.34928.147
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shop.Api", "src\Shop.Api\Shop.Api.csproj", "{6F1C2B0E-1111-4A5B-9C0D-000000000001}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shop.Worker", "src\Shop.Worker\Shop.Worker.csproj", "{6F1C2B0E-1111-4A5B-9C0D-000000000002}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shop.Core", "src\Shop.Core\Shop.Core.csproj", "{6F1C2B0E-1111-4A5B-9C0D-000000000003}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{6F1C2B0E-1111-4A5B-9C0D-000000000004}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shop.Api.Tests", "tests\Shop.Api.Tests\Shop.Api.Tests.csproj", "{6F1C2B0E-1111-4A5B-9C0D-000000000005}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shop.Legacy", "src\Shop.Legacy\Shop.Legacy.csproj", "{6F1C2B0E-1111-4A5B-9C0D-000000000006}"
+EndProject
+Global
+EndGlobal

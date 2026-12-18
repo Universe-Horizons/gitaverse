@@ -335,3 +335,134 @@ fn ls_tree_propagates_git_and_parse_failures() {
     pool.fail_next(io_error());
     assert_eq!(err_code(ls(&u, "HEAD", None)), ErrorCode::Io);
 }
+
+// --- Rust addition (Architecture, ADR-0009): the recursive listing ----------------------------
+
+fn ls_r(
+    u: &UnitEngine,
+    r: &str,
+    limit: Option<usize>,
+) -> gitaverse_kernel::Result<gitaverse_ports::TreeListing> {
+    smol::block_on(
+        u.engine
+            .blob
+            .ls_tree_recursive(&repo(), &rev(r), limit, &o()),
+    )
+}
+
+/// `ls-tree -r -z --long` output in git's order, with a tree entry (as `-t` would add) that
+/// the listing must drop, a submodule, and paths with a space, accents and a line break.
+fn recursive_output() -> String {
+    format!(
+        "100644 blob {O}      12\tz.txt\x00\
+         040000 tree {TREE}       -\ta\x00\
+         100755 blob {O}       3\ta/run me.sh\x00\
+         100644 blob {O}       5\ta/caf\u{e9}\nlf.md\x00\
+         160000 commit {SUB}       -\tvendor/lib\x00\
+         100644 blob {O}       1\ta.b\x00"
+    )
+}
+
+#[test]
+fn ls_tree_recursive_lists_the_whole_root_tree_with_one_git_process_sorted_without_trees() {
+    let pool = Arc::new(ScriptedPool::new());
+    pool.add(ScriptedObject::new(TREE, "tree"), &["HEAD^{tree}"]);
+    let u = scripted(&pool);
+    u.spawner.on(["ls-tree"]).stdout(recursive_output());
+    let listing = unwrap(ls_r(&u, "HEAD", None));
+    let rows: Vec<serde_json::Value> = listing
+        .entries
+        .iter()
+        .map(|e| json!([json(&e.entry_type), e.path.as_str(), e.mode, e.size]))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            json!(["blob", "a.b", "100644", 1]),
+            json!(["blob", "a/caf\u{e9}\nlf.md", "100644", 5]),
+            json!(["blob", "a/run me.sh", "100755", 3]),
+            json!(["commit", "vendor/lib", "160000", null]),
+            json!(["blob", "z.txt", "100644", 12]),
+        ]
+    );
+    assert!(!listing.truncated);
+    assert_eq!(
+        u.args(0),
+        ["ls-tree", "-r", "-z", "--long", "--end-of-options", TREE]
+    );
+    assert_eq!(u.calls().len(), 1);
+    assert_eq!(
+        u.calls()[0]
+            .spec
+            .env
+            .get("GIT_OPTIONAL_LOCKS")
+            .map(String::as_str),
+        Some("0")
+    );
+    assert_eq!(pool.requests(), ["info HEAD^{tree}"]);
+}
+
+#[test]
+fn ls_tree_recursive_of_an_unknown_revision_is_unknown_revision_without_git() {
+    let pool = Arc::new(ScriptedPool::new());
+    let u = scripted(&pool);
+    assert_eq!(err_code(ls_r(&u, "gone", None)), ErrorCode::UnknownRevision);
+    pool.add_ambiguous("abc");
+    assert_eq!(err_code(ls_r(&u, "abc", None)), ErrorCode::UnknownRevision);
+    assert_eq!(u.calls().len(), 0);
+}
+
+#[test]
+fn ls_tree_recursive_keeps_at_most_limit_entries_and_says_when_more_were_left_out() {
+    let pool = Arc::new(ScriptedPool::new());
+    pool.add(ScriptedObject::new(TREE, "tree"), &["HEAD^{tree}"]);
+    let u = scripted(&pool);
+    u.spawner
+        .on(["ls-tree"])
+        .stdout(recursive_output())
+        .times(4);
+    let cut = unwrap(ls_r(&u, "HEAD", Some(2)));
+    assert_eq!(cut.entries.len(), 2);
+    assert!(cut.truncated);
+    assert!(cut.entries.windows(2).all(|w| w[0].path < w[1].path));
+    let all = unwrap(ls_r(&u, "HEAD", None));
+    assert!(cut.entries.iter().all(|e| all.entries.contains(e)));
+    let exact = unwrap(ls_r(&u, "HEAD", Some(5)));
+    assert_eq!(exact, all);
+    let none = unwrap(ls_r(&u, "HEAD", Some(0)));
+    assert_eq!(none.entries, Vec::<TreeEntry>::new());
+    assert!(none.truncated);
+}
+
+#[test]
+fn ls_tree_recursive_maps_failures_as_ls_tree_does() {
+    let pool = Arc::new(ScriptedPool::new());
+    pool.add(ScriptedObject::new(TREE, "tree"), &["HEAD^{tree}"]);
+    let u = scripted(&pool);
+    u.spawner
+        .on(["ls-tree"])
+        .stderr("fatal: not a tree object\n")
+        .exit(128);
+    assert_eq!(err_code(ls_r(&u, "HEAD", None)), ErrorCode::GitFailed);
+    u.spawner
+        .on(["ls-tree"])
+        .stderr("fatal: not a tree object\n")
+        .exit(128);
+    assert_eq!(err_code(ls(&u, "HEAD", None)), ErrorCode::GitFailed);
+    u.spawner.on(["ls-tree"]).stdout("garbage");
+    assert_eq!(err_code(ls_r(&u, "HEAD", None)), ErrorCode::ParseError);
+    pool.fail_next(io_error());
+    assert_eq!(err_code(ls_r(&u, "HEAD", None)), ErrorCode::Io);
+    let token = CancellationToken::new();
+    token.cancel();
+    let c = CallOptions::with_cancel(token);
+    assert_eq!(
+        err_code(smol::block_on(u.engine.blob.ls_tree_recursive(
+            &repo(),
+            &rev("HEAD"),
+            None,
+            &c
+        ))),
+        ErrorCode::Cancelled
+    );
+}

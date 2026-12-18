@@ -32,6 +32,9 @@ gitaverse-api-productivity.workspace = true
 # "Analyse with Claude" (ADR-0007): the `analysis` group's method and event markers and
 # parameters; its results are the application's own records (`gitaverse_application::analysis`).
 gitaverse-api-analysis.workspace = true
+# Architecture (ADR-0009): the `architecture` group's method and event markers and parameters; its
+# results are the application's own records (`gitaverse_application::architecture`).
+gitaverse-api-architecture.workspace = true
 # The application enums those parameters use (`LocalPathList`, `CheckoutPolicy`, `PullMode`,
 # `PushForce`, `CredentialRemember`, `LocalResetMode`).
 gitaverse-application.workspace = true

@@ -11,7 +11,10 @@
 //! pen, marker, airbrush, eraser and paint bucket (`brush_*.svg`, `paint_bucket.svg`) and the
 //! hand, zoom and rotate navigation tools (`nav_*.svg`) are drawn
 //! for Gitaverse in the same em box and style, one filled path each with strokes about as heavy
-//! as the font's weight 400 (`assets/icons/draw_tools.py` draws them).
+//! as the font's weight 400 (`assets/icons/draw_tools.py` draws them). So are four kinds of the
+//! Architecture view (`kind_*.svg`, the owner's decision D4 of 2026-12-17): a browser window
+//! for a frontend, a sun for a worker, a cylinder for a database and a bucket for object
+//! storage, drawn from the shapes of the approved mock.
 //!
 //! [`Icon`] paints the embedded SVG directly (`svg().data(..)`), so it needs no asset source.
 //! [`Assets`] serves the same files under [`IconName::path`] for GPUI Kit widgets that take
@@ -138,6 +141,10 @@ icon_names! {
     Info => "info",
     Inventory2 => "inventory_2",
     Key => "key",
+    KindDatabase => "kind_database",
+    KindFrontend => "kind_frontend",
+    KindStorage => "kind_storage",
+    KindWorker => "kind_worker",
     MoreHoriz => "more_horiz",
     MyLocation => "my_location",
     NavPan => "nav_pan",

@@ -3,7 +3,7 @@
 use gitaverse_testing::{FileSystemOp, InMemoryFileSystem};
 
 use super::*;
-use crate::test_support::{cancelled, code, o, run, seed_repos};
+use crate::test_support::{TestFs, cancelled, code, o, run, seed_repos};
 
 fn detect(fs: &InMemoryFileSystem, p: &str) -> Result<Option<RepoKind>> {
     run(detect_repository(fs, p, &o()))
@@ -245,110 +245,9 @@ mod scan_for_repositories {
         );
     }
 
-    /// The in-memory file system whose `read_dir` of one path fails with `Io`.
-    struct FailingDir {
-        inner: InMemoryFileSystem,
-        path: &'static str,
-    }
-
-    impl FileSystemPort for FailingDir {
-        fn read_file<'a>(
-            &'a self,
-            path: &'a Path,
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, Result<Vec<u8>>> {
-            self.inner.read_file(path, opts)
-        }
-
-        fn read_text<'a>(
-            &'a self,
-            path: &'a Path,
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, Result<String>> {
-            self.inner.read_text(path, opts)
-        }
-
-        fn write_file_atomic<'a>(
-            &'a self,
-            path: &'a Path,
-            data: &'a [u8],
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, Result<()>> {
-            self.inner.write_file_atomic(path, data, opts)
-        }
-
-        fn stat<'a>(
-            &'a self,
-            path: &'a Path,
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, Result<Option<gitaverse_ports::FileStat>>> {
-            self.inner.stat(path, opts)
-        }
-
-        fn read_dir<'a>(
-            &'a self,
-            path: &'a Path,
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, Result<Vec<DirEntry>>> {
-            if path == Path::new(self.path) {
-                let e = gitaverse_kernel::AppError::new(
-                    ErrorCode::Io,
-                    gitaverse_kernel::Message::new("k", "denied"),
-                );
-                return Box::pin(std::future::ready(Err(e)));
-            }
-            self.inner.read_dir(path, opts)
-        }
-
-        fn mkdirp<'a>(
-            &'a self,
-            path: &'a Path,
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, Result<()>> {
-            self.inner.mkdirp(path, opts)
-        }
-
-        fn remove<'a>(
-            &'a self,
-            path: &'a Path,
-            remove: &'a gitaverse_ports::RemoveOptions,
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, Result<()>> {
-            self.inner.remove(path, remove, opts)
-        }
-
-        fn realpath<'a>(
-            &'a self,
-            path: &'a Path,
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, Result<std::path::PathBuf>> {
-            self.inner.realpath(path, opts)
-        }
-
-        fn rename<'a>(
-            &'a self,
-            from: &'a Path,
-            to: &'a Path,
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, Result<()>> {
-            self.inner.rename(from, to, opts)
-        }
-
-        fn exists<'a>(
-            &'a self,
-            path: &'a Path,
-            opts: &'a CallOptions,
-        ) -> gitaverse_kernel::BoxFuture<'a, bool> {
-            self.inner.exists(path, opts)
-        }
-    }
-
     #[test]
     fn rust_only_counts_an_unreadable_sub_directory_and_goes_on() {
-        let fs = FailingDir {
-            inner: tree(),
-            path: "/root/g",
-        };
+        let fs = TestFs::failing(tree(), "/root/g");
         let r = run(scan_for_repositories(
             &fs,
             "/root",
