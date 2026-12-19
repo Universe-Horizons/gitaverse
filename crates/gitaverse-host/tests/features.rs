@@ -676,12 +676,21 @@ fn the_feature_types_debug_output_names_options_and_seams_only() {
         let options = FeatureOptions {
             hosting_providers: Some(gitaverse_host::default_hosting_providers()),
             credential_timeout: Some(std::time::Duration::from_secs(5)),
+            build_id: Some("0.0.0+0123456789ab".to_owned()),
             ..FeatureOptions::default()
         };
         let text = format!("{options:?}");
         assert!(text.contains("hosting_providers: Some(6)"), "{text}");
         assert!(text.contains("oauth_clients: false"), "{text}");
         assert!(text.contains("credential_timeout: Some(5s)"), "{text}");
+        assert!(
+            text.contains("build_id: Some(\"0.0.0+0123456789ab\")"),
+            "{text}"
+        );
+        assert!(
+            format!("{:?}", FeatureOptions::default()).contains("build_id: None"),
+            "{text}"
+        );
         let overrides = FeatureOverrides {
             random: Some(Arc::new(gitaverse_host::OsRandom)),
             ..FeatureOverrides::default()

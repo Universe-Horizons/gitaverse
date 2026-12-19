@@ -72,7 +72,9 @@ async fn boot(iso: &IsolatedGitEnv, spawn: &gitaverse_api::Spawner) -> Rig {
     let bridge = RepoBridge::for_core(&rc.core, Arc::new(NoWindow));
     bridge.set_worktree_files(Arc::new(OsFileSystem::new()));
     bridge.set_home_dir(iso.home().to_string_lossy().into_owned());
-    let found = ok(bridge.architecture_discover(path.clone(), None, o()).await);
+    let found = ok(bridge
+        .architecture_discover(path.clone(), None, false, o())
+        .await);
     Rig {
         rc,
         bridge,

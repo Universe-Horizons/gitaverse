@@ -52,7 +52,9 @@ fn discover_finds_the_shops_services_stores_and_externals_and_reports_progress()
         let into = Arc::clone(&events);
         let _sub = bridge.subscribe(Box::new(move |e| into.lock().unwrap().push(e.clone())));
 
-        let found = ok(bridge.architecture_discover(text.clone(), None, o()).await);
+        let found = ok(bridge
+            .architecture_discover(text.clone(), None, false, o())
+            .await);
         assert_eq!(found.saved, SavedFile::Missing);
         assert!(found.saved_document.is_none());
         let names: Vec<&str> = found.model.containers.iter().map(|c| &*c.name).collect();
@@ -95,7 +97,9 @@ fn a_saved_document_is_found_by_the_next_discovery() {
             gitaverse_host::test_support::boot_real_core(parts(&iso), Arc::clone(&spawn), |_| {})
                 .await;
         let bridge = bridge_over(&rc, &iso);
-        let first = ok(bridge.architecture_discover(text.clone(), None, o()).await);
+        let first = ok(bridge
+            .architecture_discover(text.clone(), None, false, o())
+            .await);
         assert!(!root.join(".gitaverse/architecture.json").exists());
 
         ok(bridge
@@ -103,7 +107,9 @@ fn a_saved_document_is_found_by_the_next_discovery() {
             .await);
         assert!(root.join(".gitaverse/architecture.json").is_file());
 
-        let again = ok(bridge.architecture_discover(text.clone(), None, o()).await);
+        let again = ok(bridge
+            .architecture_discover(text.clone(), None, false, o())
+            .await);
         assert_eq!(again.saved, SavedFile::Present);
         let document = again.saved_document.expect("the saved document");
         assert_eq!(
@@ -123,7 +129,9 @@ fn the_default_export_lists_the_readme_and_the_docs_export_adds_a_file_and_one_l
             gitaverse_host::test_support::boot_real_core(parts(&iso), Arc::clone(&spawn), |_| {})
                 .await;
         let bridge = bridge_over(&rc, &iso);
-        let found = ok(bridge.architecture_discover(text.clone(), None, o()).await);
+        let found = ok(bridge
+            .architecture_discover(text.clone(), None, false, o())
+            .await);
 
         let plan = ok(bridge
             .architecture_export_preview(
@@ -191,7 +199,9 @@ fn an_excerpt_returns_the_cited_lines_and_masks_an_env_file() {
             gitaverse_host::test_support::boot_real_core(parts(&iso), Arc::clone(&spawn), |_| {})
                 .await;
         let bridge = bridge_over(&rc, &iso);
-        let found = ok(bridge.architecture_discover(text.clone(), None, o()).await);
+        let found = ok(bridge
+            .architecture_discover(text.clone(), None, false, o())
+            .await);
 
         let api = found
             .model
@@ -245,7 +255,7 @@ fn a_cancelled_discovery_answers_cancelled() {
         let cancel = CancellationToken::new();
         cancel.cancel();
         let err = bridge
-            .architecture_discover(text, None, CallOptions::with_cancel(cancel))
+            .architecture_discover(text, None, false, CallOptions::with_cancel(cancel))
             .await
             .expect_err("a cancelled discovery fails");
         assert_eq!(err.code, ErrorCode::Cancelled.as_str());

@@ -26,6 +26,11 @@ pub struct ArchitectureDiscoverParams {
     /// The open repository at the folder, whose ignore rules the walk follows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo_id: Option<String>,
+    /// `true` reads every planned file again, as Refresh asks: the model kept for the folder is
+    /// not answered, even when nothing it was made from changed. Absent or `false`: a folder
+    /// whose files did not change answers its kept model without reading a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fresh: Option<bool>,
 }
 
 impl Validate for ArchitectureDiscoverParams {

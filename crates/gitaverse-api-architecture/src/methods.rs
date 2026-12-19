@@ -18,7 +18,8 @@ use crate::schemas::{
 
 api_method! {
     /// `architecture.discover`: reads the folder and discovers its architecture; nothing is
-    /// written. `architecture.progress` events follow its phases.
+    /// written. `architecture.progress` events follow its phases. A folder whose files did not
+    /// change answers the model kept for it, unless `fresh` asks to read every file again.
     pub ArchitectureDiscover = "architecture.discover" (ArchitectureDiscoverParams) -> Discovered;
     /// `architecture.saved.read`: the saved document of the folder, if there is one.
     pub ArchitectureSavedRead = "architecture.saved.read" (ArchitectureRootParams) -> Option<ArchDocument>;

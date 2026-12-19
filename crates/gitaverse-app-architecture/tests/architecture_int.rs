@@ -15,6 +15,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gitaverse_adapter_os::OsFileSystem;
 use gitaverse_app_analysis::{InlinePool, RepoResolver};
@@ -216,6 +217,14 @@ impl Rig {
             .unwrap()
     }
 
+    /// A discovery that reads every planned file again (Refresh).
+    async fn rediscover(&self, repo: Option<&RepoId>) -> Discovered {
+        self.service
+            .rediscover(&self.root_text, repo, &quiet, &o())
+            .await
+            .unwrap()
+    }
+
     fn status(&self) -> Vec<String> {
         let mut lines: Vec<String> = git(
             &self.env,
@@ -233,6 +242,12 @@ impl Rig {
 /// The shop v3 as a repository, with a `.gitignore` (committed) that ignores a folder holding a
 /// manifest, and the service over the OS file system and the real engine.
 async fn rig() -> (Rig, gitaverse_application_testing::RealGitEngineFactory) {
+    rig_at(FakeClock::new()).await
+}
+
+/// [`rig`] with the service on `clock`. With the fake clock's default time, in 2024, every file
+/// written now is in the future, so no scan's model is kept for reuse.
+async fn rig_at(clock: FakeClock) -> (Rig, gitaverse_application_testing::RealGitEngineFactory) {
     let env = IsolatedGitEnv::new();
     let root = env.root().join("shop");
     polyglot_repo(&env, &root, "v3").unwrap();
@@ -270,7 +285,7 @@ async fn rig() -> (Rig, gitaverse_application_testing::RealGitEngineFactory) {
         repos: Arc::new(Fixed { info, engine }),
         settings: Arc::new(NoLayers),
         documents: Arc::new(InMemoryDocumentStore::new()),
-        clock: Arc::new(FakeClock::new()),
+        clock: Arc::new(clock),
         pool: Arc::new(InlinePool),
         gateway: None,
         analysis_settings: Arc::new(DefaultAnalysis),
@@ -328,6 +343,114 @@ fn the_shop_gives_the_golden_model_and_the_ignored_folder_is_never_read() {
                 .unwrap()
                 .contains("ignored-tool")
         );
+        engines.dispose().await;
+    });
+}
+
+#[test]
+fn a_folder_read_again_with_nothing_changed_opens_no_planned_file_until_a_manifest_changes() {
+    smol::block_on(async {
+        // The service's clock is an hour after the files were written: they are settled.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let (r, engines) = rig_at(FakeClock::starting_at(
+            now + Duration::from_secs(3_600),
+            Duration::ZERO,
+        ))
+        .await;
+        let compose = r.root.join("docker-compose.yml");
+        let first = r.discover(None).await;
+        assert!(r.fs.take().contains(&compose));
+
+        let second = r.discover(None).await;
+        let reads = r.fs.take();
+        assert_ne!(reads, Vec::<PathBuf>::new(), "the walk lists the folders");
+        assert!(
+            reads.iter().all(|p| p.is_dir()),
+            "only folders are listed, no file is opened: {reads:?}"
+        );
+        assert_eq!(second.model, first.model);
+
+        // The compose file rewritten, its time set 10 s after the old one (whatever the file
+        // system's timestamp granularity).
+        let old = std::fs::metadata(&compose).unwrap().modified().unwrap();
+        let text = std::fs::read_to_string(&compose).unwrap().replacen(
+            "\nvolumes:\n",
+            "\n  search:\n    image: elasticsearch:8.13.0\nvolumes:\n",
+            1,
+        );
+        assert!(text.contains("search:"));
+        std::fs::write(&compose, text).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&compose)
+            .unwrap()
+            .set_modified(old + Duration::from_secs(10))
+            .unwrap();
+        let third = r.discover(None).await;
+        assert!(r.fs.take().contains(&compose), "read again");
+        assert!(!same_architecture(&third.model, &first.model));
+        assert!(third.model.containers.iter().any(|c| &*c.name == "search"));
+        engines.dispose().await;
+    });
+}
+
+/// Sets the modification time of the file at `path`.
+fn set_modified(path: &Path, time: SystemTime) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+}
+
+/// The image of the container named `db`.
+fn db_image(d: &Discovered) -> Option<String> {
+    d.model
+        .containers
+        .iter()
+        .find(|c| &*c.name == "db")
+        .and_then(|c| c.image.as_deref().map(str::to_owned))
+}
+
+#[test]
+fn a_rewrite_of_the_same_size_with_the_old_time_is_read_again_as_a_new_file_or_by_refresh() {
+    smol::block_on(async {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let (r, engines) = rig_at(FakeClock::starting_at(
+            now + Duration::from_secs(3_600),
+            Duration::ZERO,
+        ))
+        .await;
+        let compose = r.root.join("docker-compose.yml");
+        let first = r.discover(None).await;
+        assert_eq!(db_image(&first).as_deref(), Some("postgres:16"));
+        let old = std::fs::metadata(&compose).unwrap().modified().unwrap();
+        let v16 = std::fs::read_to_string(&compose).unwrap();
+        let v17 = v16.replace("image: postgres:16", "image: postgres:17");
+        assert_eq!(v16.len(), v17.len());
+
+        // Replaced by a new file of the same size with the old time, as an archive's extraction
+        // or a save that writes beside the file and renames over it leaves it: another inode.
+        let beside = r.root.join(".docker-compose.yml.new");
+        std::fs::write(&beside, &v17).unwrap();
+        set_modified(&beside, old);
+        std::fs::rename(&beside, &compose).unwrap();
+        let replaced = r.discover(None).await;
+        assert_eq!(db_image(&replaced).as_deref(), Some("postgres:17"));
+
+        // Rewritten in place, the same size and the old time put back: only the content
+        // changed, which the fingerprint stands for by the stat, so the kept model is answered.
+        std::fs::write(&compose, &v16).unwrap();
+        set_modified(&compose, old);
+        let reopened = r.discover(None).await;
+        assert_eq!(db_image(&reopened).as_deref(), Some("postgres:17"));
+        // Refresh reads every planned file again, and keeps what it read.
+        let refreshed = r.rediscover(None).await;
+        assert_eq!(db_image(&refreshed).as_deref(), Some("postgres:16"));
+        let after = r.discover(None).await;
+        assert_eq!(db_image(&after).as_deref(), Some("postgres:16"));
+        assert_eq!(after.model, refreshed.model);
         engines.dispose().await;
     });
 }

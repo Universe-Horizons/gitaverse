@@ -337,6 +337,34 @@ fn a_change_marks_the_model_stale_and_refreshes_at_most_every_two_seconds() {
 }
 
 #[test]
+fn only_refresh_asks_the_core_to_read_every_file_again() {
+    let w = shop();
+    let fresh = |w: &World| w.bridge.lock().architecture.discover_fresh.clone();
+    // Showing the view lets the core answer the model it kept for an unchanged folder.
+    w.shown();
+    w.store.set_window_active(true);
+    w.ex.settle();
+    assert_eq!(fresh(&w), [false]);
+    // Refresh (and Try again, and Read the architecture) reads every file again.
+    w.store.refresh_architecture();
+    w.ex.settle();
+    assert_eq!(fresh(&w), [false, true]);
+    // The automatic refresh after a change does not.
+    w.clock.advance_ms(ARCH_REFRESH_MS);
+    w.bridge.emit_changed_in("r1", ChangedAreas::WORKTREE, None);
+    w.ex.settle();
+    assert_eq!(fresh(&w), [false, true, false]);
+    // Nor does showing a stale view again.
+    w.store.hide_architecture();
+    w.clock.advance_ms(ARCH_REFRESH_MS);
+    w.bridge.emit_changed_in("r1", ChangedAreas::WORKTREE, None);
+    w.ex.settle();
+    w.store.show_architecture();
+    w.ex.settle();
+    assert_eq!(fresh(&w), [false, true, false, false]);
+}
+
+#[test]
 fn selecting_and_opening_an_element() {
     let w = shop();
     w.shown();

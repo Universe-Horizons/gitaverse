@@ -311,7 +311,8 @@ fn stat_reports_kind_size_mode_and_mtime_null_when_missing() {
             kind: FileKind::File,
             size: 4,
             mtime_ms: 5000,
-            mode: 0o644
+            mode: 0o644,
+            ino: 0
         })
     );
     assert_eq!(stat(&fs, "/d/g").unwrap().unwrap().mtime_ms, 5010);

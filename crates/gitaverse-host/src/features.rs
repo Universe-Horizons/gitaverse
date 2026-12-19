@@ -112,6 +112,12 @@ pub struct FeatureOptions {
     pub stall_timeout: Option<Duration>,
     /// The shell of the integrated terminal (default: from the environment, `select_shell`).
     pub shell: Option<ShellSpec>,
+    /// The app's build (its version and commit, as the "What's new" record names it). The
+    /// Architecture service reuses the last model of a working folder only when the same build
+    /// made it, so a new build reads every folder once again; the running executable's size and
+    /// modification time are part of the build too, so a rebuilt executable is another build
+    /// whatever this says (default: none, the executable alone).
+    pub build_id: Option<String>,
 }
 
 impl std::fmt::Debug for FeatureOptions {
@@ -126,6 +132,7 @@ impl std::fmt::Debug for FeatureOptions {
             .field("credential_timeout", &self.credential_timeout)
             .field("stall_timeout", &self.stall_timeout)
             .field("shell", &self.shell)
+            .field("build_id", &self.build_id)
             .finish()
     }
 }
@@ -417,6 +424,27 @@ where
         run(token).await;
         drop(child);
     }));
+}
+
+/// The build the Architecture service is told: `build_id` (the embedder's, if any) and the
+/// identity of the running executable, its size and modification time. A folder's last model is
+/// reused only by the build that made it, and the version is the same in every build
+/// (`0.0.0`): with the executable's identity, a rebuilt executable never reuses a model another
+/// one made, whether a detector changed without a version bump, a development build carries a
+/// change that is not committed, or the embedder names no build (the command line).
+fn architecture_build(build_id: Option<&str>) -> String {
+    let exe = std::env::current_exe()
+        .and_then(std::fs::metadata)
+        .map(|meta| {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            format!("exe {} {modified}", meta.len())
+        })
+        .unwrap_or_default();
+    format!("{} {exe}", build_id.unwrap_or_default())
 }
 
 /// The askpass helper program next to the current executable (`gitaverse-askpass`), if it
@@ -880,17 +908,20 @@ async fn build(
     }));
     let analysis_settings = Arc::clone(&settings);
     // -- Architecture (Rust addition, ADR-0009) -------------------------------------------------
-    let architecture = Arc::new(ArchitectureService::new(ArchitectureDeps {
-        fs: Arc::clone(&d.fs),
-        repos: Arc::clone(&d.registry) as Arc<dyn RepoResolver>,
-        settings: Arc::clone(&settings) as Arc<dyn ArchSettingsSource>,
-        documents: Arc::clone(&d.store),
-        clock: Arc::clone(&d.clock),
-        pool: Arc::new(UnblockPool),
-        gateway: Some(analysis.gateway()),
-        analysis_settings: Arc::clone(&settings) as Arc<dyn AnalysisSettingsSource>,
-        random: Arc::clone(&random),
-    }));
+    let architecture = Arc::new(
+        ArchitectureService::new(ArchitectureDeps {
+            fs: Arc::clone(&d.fs),
+            repos: Arc::clone(&d.registry) as Arc<dyn RepoResolver>,
+            settings: Arc::clone(&settings) as Arc<dyn ArchSettingsSource>,
+            documents: Arc::clone(&d.store),
+            clock: Arc::clone(&d.clock),
+            pool: Arc::new(UnblockPool),
+            gateway: Some(analysis.gateway()),
+            analysis_settings: Arc::clone(&settings) as Arc<dyn AnalysisSettingsSource>,
+            random: Arc::clone(&random),
+        })
+        .with_build(architecture_build(o.build_id.as_deref())),
+    );
 
     let groups = vec![
         remote_methods(RemoteDeps {
@@ -955,6 +986,23 @@ mod tests {
     use gitaverse_testing::RecordingLogger;
 
     use super::*;
+
+    #[test]
+    fn the_architecture_build_names_the_embedders_build_and_this_executable() {
+        let exe = std::fs::metadata(std::env::current_exe().unwrap()).unwrap();
+        let named = architecture_build(Some("0.0.0+0123456789ab"));
+        assert!(named.starts_with("0.0.0+0123456789ab "), "{named}");
+        assert!(named.contains(&format!("exe {} ", exe.len())), "{named}");
+        // Without a build id the executable alone tells builds apart.
+        let unnamed = architecture_build(None);
+        assert!(
+            unnamed.contains(&format!("exe {} ", exe.len())),
+            "{unnamed}"
+        );
+        assert_ne!(unnamed, named);
+        // The same executable is the same build.
+        assert_eq!(architecture_build(None), unnamed);
+    }
 
     #[test]
     fn a_cleanup_that_throws_is_logged_and_the_others_still_run() {

@@ -99,8 +99,13 @@ async fn discover(
             EventScope::all(),
         );
     };
-    s.discover(&p.root, repo.as_ref(), &progress, ctx.options())
-        .await
+    if p.fresh == Some(true) {
+        s.rediscover(&p.root, repo.as_ref(), &progress, ctx.options())
+            .await
+    } else {
+        s.discover(&p.root, repo.as_ref(), &progress, ctx.options())
+            .await
+    }
 }
 
 async fn saved_read(

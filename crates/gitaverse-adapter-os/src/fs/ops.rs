@@ -31,6 +31,18 @@ fn mode_of(_meta: &std::fs::Metadata) -> u32 {
     0
 }
 
+#[cfg(unix)]
+fn ino_of(meta: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+    meta.ino()
+}
+
+/// Windows names a file by its file index, which the standard library does not give yet.
+#[cfg(not(unix))]
+fn ino_of(_meta: &std::fs::Metadata) -> u64 {
+    0
+}
+
 fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
@@ -96,6 +108,7 @@ pub(crate) trait FsOps: Send + Sync {
             size: meta.len(),
             mtime_ms: mtime_ms(&meta),
             mode: mode_of(&meta),
+            ino: ino_of(&meta),
         })
     }
 

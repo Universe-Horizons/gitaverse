@@ -88,10 +88,12 @@ pub fn init(cx: &mut App, theme: ThemeKind) {
 }
 
 /// The core's options: the embedder's spawner, this executable as git's askpass helper (TS ran
-/// its helper script with `process.execPath`) and the desktop's cache budget.
+/// its helper script with `process.execPath`), the desktop's cache budget and this build's id
+/// (the Architecture view reuses a folder's last model only when the same build made it).
 fn core_options(spawn: Spawner) -> CoreOptions {
     let mut options = CoreOptions::new(spawn);
     options.limits.cache_bytes = Some(DESKTOP_CACHE_BYTES);
+    options.features.build_id = Some(crate::build_info::current().id);
     options.askpass_helper = std::env::current_exe().ok();
     if options.askpass_helper.is_some() {
         options.askpass_helper_args = askpass_helper_args();

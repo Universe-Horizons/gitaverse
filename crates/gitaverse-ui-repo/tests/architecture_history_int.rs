@@ -93,7 +93,9 @@ fn the_model_at_a_tag_compared_with_the_working_folder_names_what_is_new_changed
         assert!(before.contains(&"mailer"), "{before:?}");
         assert!(!before.contains(&"worker"), "{before:?}");
 
-        let now = ok(bridge.architecture_discover(text.clone(), None, o()).await);
+        let now = ok(bridge
+            .architecture_discover(text.clone(), None, false, o())
+            .await);
         let d = diff(&at.model, &now.model);
         let status_of = |name: &str| {
             d.changes
@@ -245,7 +247,9 @@ fn summaries_of_a_saved_and_an_unsaved_folder_say_where_they_come_from() {
             gitaverse_host::test_support::boot_real_core(parts(&iso), Arc::clone(&spawn), |_| {})
                 .await;
         let bridge = bridge_over(&rc, &iso);
-        let found = ok(bridge.architecture_discover(saved.clone(), None, o()).await);
+        let found = ok(bridge
+            .architecture_discover(saved.clone(), None, false, o())
+            .await);
         ok(bridge
             .architecture_save(
                 saved.clone(),
