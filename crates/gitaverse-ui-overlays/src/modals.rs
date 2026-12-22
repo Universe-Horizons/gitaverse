@@ -261,7 +261,11 @@ impl Forms {
             inputs.push(&i.branch);
         }
         inputs.extend(self.arch_export.path.iter());
-        inputs.extend(self.worktree.iter().flat_map(|w| w.inputs()));
+        inputs.extend(
+            self.worktree
+                .iter()
+                .flat_map(worktrees::WorktreeInputs::inputs),
+        );
         let mut handles: Vec<FocusHandle> = inputs
             .into_iter()
             .map(|i| i.read(cx).focus_handle(cx))

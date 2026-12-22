@@ -45,7 +45,7 @@ fn bridge() -> Arc<FakeBridge> {
         let mut like = b.snap.branches[0].clone();
         like.current = false;
         for name in ["feature/login", "fix/footer", "fix/header"] {
-            like.name = name.to_owned();
+            name.clone_into(&mut like.name);
             b.snap.branches.push(like.clone());
         }
     }
@@ -118,7 +118,7 @@ fn what_is_wrong_stands_at_its_field_and_takes_the_focus(cx: &mut TestAppContext
     let name = w.field("worktree-name");
     assert!(w.is_focused(&name));
     assert!(w.has("dialog-new-worktree"), "it stays open");
-    assert!(ops(&w).is_empty());
+    assert_eq!(ops(&w), []);
     // Typing clears the field's own message only.
     w.type_into(&name, "topic");
     assert!(!w.has("worktree-error-name"));
@@ -252,7 +252,7 @@ fn the_question_starts_on_cancel_and_names_what_is_lost(cx: &mut TestAppContext)
     // Enter on Cancel changes nothing.
     w.press("enter");
     assert!(w.st().modal.is_none());
-    assert!(ops(&w).is_empty());
+    assert_eq!(ops(&w), []);
 }
 
 #[gpui::test]
@@ -304,7 +304,7 @@ fn asked_again_it_says_why_and_the_focus_is_back_on_cancel(cx: &mut TestAppConte
     assert!(w.has("remove-again"));
     assert!(w.has("remove-lost-0"));
     assert!(cancel_has_focus(&mut w));
-    assert!(ops(&w).is_empty(), "nothing is removed yet");
+    assert_eq!(ops(&w), [], "nothing is removed yet");
 }
 
 #[gpui::test]
@@ -363,15 +363,8 @@ fn the_demo_has_the_dialog_and_says_what_it_can_not_do(cx: &mut TestAppContext) 
     w.settle();
     let name = w.field("worktree-name");
     w.type_into(&name, "topic");
-    assert!(
-        w.st()
-            .new_worktree
-            .as_ref()
-            .unwrap()
-            .errors
-            .get(&WorktreeField::Name)
-            .is_none()
-    );
+    let form = w.st().new_worktree.clone().unwrap();
+    assert!(!form.errors.contains_key(&WorktreeField::Name));
     w.click("button-worktree-create");
     assert!(w.st().modal.is_none());
     assert!(w.toasts().iter().any(|t| t.contains("demo")));

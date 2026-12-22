@@ -50,6 +50,8 @@ const REMOVE_WIDTH: Pixels = px(480.0);
 const BRANCHES_SHOWN: usize = 7;
 /// The dot before a line of what is lost.
 const LOST_DOT: Pixels = px(5.0);
+/// Above that dot, to the middle of the line's first row.
+const LOST_DOT_TOP: Pixels = px(8.0);
 
 /// The new branch's field.
 pub const NAME_LABEL: &str = "Branch name";
@@ -631,7 +633,7 @@ fn lost_lines(q: &RemoveWorktree, t: &Theme) -> Option<Div> {
             .child(
                 div()
                     .flex_none()
-                    .mt(space::PX6)
+                    .mt(LOST_DOT_TOP)
                     .size(LOST_DOT)
                     .rounded_full()
                     .bg(dot),
