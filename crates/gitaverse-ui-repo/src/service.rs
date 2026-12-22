@@ -22,13 +22,15 @@ use gitaverse_api_local::methods::{
     BranchCheckout, BranchCreate, BranchDelete, CommitCreate, HistoryReset, HistoryRevert,
     StagingDiscard, StagingStage, StagingStageHunks, StagingUnstage, StagingUnstageHunks,
     StashApply, StashDrop, StashPop, StashPush, TagCreate, UndoEntries, UndoRedo, UndoUndo,
+    WorktreeLock, WorktreePrune, WorktreeUnlock,
 };
 use gitaverse_api_local::{
     BranchCheckoutParams, BranchCreateParams, BranchDeleteParams, CommitCreateParams,
     DiscardTargetParam, HistoryResetParams, HistoryRevertParams, SelectedHunkParam, SelectionParam,
     StagingDiscardParams, StagingStageHunksParams, StagingStageParams, StagingUnstageHunksParams,
     StagingUnstageParams, StashApplyParams, StashDropParams, StashPopParams, StashPushParams,
-    TagCreateParams,
+    TagCreateParams, WorktreeLockParams, WorktreePruneParams, WorktreeRemoveParams,
+    WorktreeUnlockParams,
 };
 use gitaverse_api_productivity::methods::{FilesRead, FilesVersion, SettingsGet, SettingsSet};
 use gitaverse_api_productivity::{
@@ -81,6 +83,7 @@ mod profile;
 mod session;
 mod ssh_keys;
 mod whats_new;
+mod worktrees;
 
 pub use self::analysis::{
     ANALYSIS_ALWAYS_CONFIRM, ANALYSIS_CONFIRM_ABOVE_USD, ANALYSIS_EFFORT, ANALYSIS_ENABLED,
@@ -93,6 +96,7 @@ pub use self::session::{
     session_layout_of, session_tabs_of, window_geometry_of, window_layout_of, writes_for,
 };
 pub use self::whats_new::{seen_notes_of, whats_new_seen_of};
+pub use self::worktrees::free_folder;
 
 /// The setting of "Show merged work" (`gitaverse-app-settings`).
 pub const SHOW_MERGED_WORK: &str = "ui.showMergedWork";
@@ -1614,6 +1618,42 @@ impl RepoService {
             RepoOp::Skip => local!(OperationSkip, SequencerParams::new(repo())),
             RepoOp::Undo => local!(UndoUndo, RepoIdParams { repo_id: repo() }),
             RepoOp::Redo => local!(UndoRedo, RepoIdParams { repo_id: repo() }),
+            RepoOp::WorktreeAdd { path, source } => {
+                self.add_worktree(repo_id, path, source, opts).await
+            }
+            RepoOp::WorktreeRemove {
+                path,
+                force,
+                delete_branch,
+                force_delete_branch,
+            } => {
+                let params = WorktreeRemoveParams {
+                    repo_id: repo(),
+                    path: path.clone(),
+                    force: Some(*force),
+                    delete_branch: Some(*delete_branch),
+                    force_delete_branch: Some(*force_delete_branch),
+                };
+                self.remove_worktree(params, opts).await
+            }
+            RepoOp::WorktreeLock { path, reason } => local!(
+                WorktreeLock,
+                WorktreeLockParams {
+                    repo_id: repo(),
+                    path: path.clone(),
+                    reason: reason.clone(),
+                }
+            ),
+            RepoOp::WorktreeUnlock { path } => local!(
+                WorktreeUnlock,
+                WorktreeUnlockParams {
+                    repo_id: repo(),
+                    path: path.clone(),
+                }
+            ),
+            RepoOp::WorktreePrune => {
+                local!(WorktreePrune, WorktreePruneParams { repo_id: repo() })
+            }
         }
     }
 

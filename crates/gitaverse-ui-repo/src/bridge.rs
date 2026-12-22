@@ -30,7 +30,7 @@ use gitaverse_ui_model::{
     FilePickRequest, FileStat, FileVersions, FolderRepoSummaries, FolderScan, FolderSummary,
     GitBridge, InitDone, InitError, InitRequest, InitTemplates, OpOutcome, PathCommit, ProfileEdit,
     ProfileSaveError, ProfileView, RecentRepository, RepoIdentityOverride, RepoOp, RepoSnapshot,
-    SshKeyChoice, SshKeyFiles, StatusSnapshot,
+    SshKeyChoice, SshKeyFiles, StatusSnapshot, Worktree, WorktreeLoss,
 };
 
 use gitaverse_ui_model::analysis::{
@@ -743,6 +743,54 @@ impl GitBridge for RepoBridge {
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<OpOutcome>> {
         self.with_service(move |s| async move { s.run(&repo_id, &op, &opts).await })
+    }
+
+    fn worktrees(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<Worktree>>> {
+        let files = lock(&self.inner.files).clone();
+        self.with_service(move |s| async move { s.worktrees(&repo_id, files, &opts).await })
+    }
+
+    fn worktree_changes(
+        &self,
+        repo_id: String,
+        paths: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Vec<Option<u32>>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            match Self::ready(&inner).await {
+                Ok(s) => s.worktree_changes(&repo_id, &paths, &opts).await,
+                Err(_) => vec![None; paths.len()],
+            }
+        })
+    }
+
+    fn worktree_loss(
+        &self,
+        repo_id: String,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<WorktreeLoss>> {
+        self.with_service(move |s| async move { s.worktree_loss(&repo_id, &path, &opts).await })
+    }
+
+    fn free_folder(
+        &self,
+        path: String,
+        taken: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<String>> {
+        let files = lock(&self.inner.files).clone();
+        Box::pin(async move {
+            let Some(files) = files else {
+                return Err(unavailable("Folders cannot be read here."));
+            };
+            crate::service::free_folder(files.as_ref(), &path, &taken, &opts).await
+        })
     }
 
     fn respond_credential(

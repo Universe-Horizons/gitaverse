@@ -62,3 +62,4 @@ Rust-only tests (25):
 - `src/test/fakeBridge.ts`, `src/state/real.test.ts` and the store-level `AppReal.test.tsx` cases: `gitaverse-ui-model` (`test_support::FakeBridge`, `src/store/tests_real.rs`, `src/store/tests_window.rs`).
 
 16. **Imagination's settings** (Rust addition, F-194). `RepoService::imagination_settings` / `set_imagination_settings` read and save `ui.imagination` (`IMAGINATION_SETTINGS`) through `settings.get` / `settings.set`; the empty default reads as nothing saved; the bridge implements `GitBridge::imagination_settings` / `set_imagination_settings`. Tests: `tests/service_int.rs` (`imagination_settings_are_saved_checked_and_read_back`, the real core).
+17. **Worktrees** (Rust addition, F-066). `service/worktrees.rs` reads the list, the changes and what a removal loses, and maps the `RepoOp::Worktree…` operations to `worktree.*`; paths are compared as real paths, since a repository keeps the spelling it was opened with.
