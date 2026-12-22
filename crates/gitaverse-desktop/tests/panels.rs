@@ -1,4 +1,4 @@
-//! The panels around the graph in the window (Rust addition, F-202): hiding and showing the
+//! The panels around the graph in the window (Rust addition, F-031): hiding and showing the
 //! left panel, the bottom pane and the right panel with their buttons, the toolbar and the
 //! keys, their dividers, what brings the bottom pane back, and the same panels in Architecture.
 

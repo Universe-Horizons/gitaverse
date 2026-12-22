@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### New: Hide and resize the panels
+<!-- id: panels-hide-resize; icon: panel_left -->
+Give the graph more room: hide the left panel (**Ctrl+J**), the bottom pane (**Ctrl+L**) or the right panel (**Ctrl+K**) with the button in its corner, and show it again from the toolbar. Drag the line beside a panel to resize it; a double-click puts the automatic size back.
+
 ### Improved: More branches on screen
 <!-- id: graph-lower-rows; icon: account_tree -->
 The rows of the commit graph are much lower: a laptop screen now shows ten branches where it showed four. The names, tags, sizes and merged work of each branch stay readable, and zooming still makes the rows higher or lower.

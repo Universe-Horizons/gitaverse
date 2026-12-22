@@ -1,7 +1,7 @@
 //! [`ArchitectureView`]: the view the window shows while a tab's Architecture is shown
-//! (ui-spec.md sections 2 to 8): the outline at `layout::LEFT_PANEL` (the view's own, closed as
+//! (ui-spec.md sections 2 to 8): the outline at the left panel's width (the view's own, closed as
 //! Architecture opens: the owner's decision D3 of 2026-12-17), the diagram pane between,
-//! Details at `layout::RIGHT_PANEL`; the pane head with the seven tabs, the live region, Since
+//! Details at the right panel's width; the pane head with the seven tabs, the live region, Since
 //! with its menu, Refresh, Save and Export (a group of a fixed width, on a second row when it
 //! does not fit beside the tabs, so the head has as many rows for every Since label); the lines
 //! of the whole-view states; the thin bar of the diagram tabs; the legend under the canvas,
