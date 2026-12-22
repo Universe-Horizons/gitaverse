@@ -72,7 +72,8 @@ impl Render for Tooltip {
             .shadow(t.shadow())
             .text_color(t.text)
             .text_size(font::CODE)
-            .child(self.text.clone());
+            // A block of its own: the text of a flex row does not wrap at the card's width.
+            .child(div().min_w_0().whitespace_normal().child(self.text.clone()));
         match &self.keys {
             Some(keys) => row.child(kbd(keys.clone(), &t)),
             None => row,

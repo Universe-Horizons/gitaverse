@@ -256,7 +256,10 @@ impl RenderOnce for Tab {
             .debug_selector(move || debug)
             .role(Role::Tab)
             .aria_label(self.label.clone())
-            .when_some(self.description, |d, text| d.aria_description(text))
+            .when_some(
+                self.description,
+                StatefulInteractiveElement::aria_description,
+            )
             .aria_selected(self.active)
             .flex()
             .items_center()
