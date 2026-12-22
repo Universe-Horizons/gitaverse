@@ -400,6 +400,7 @@ impl WorktreeCommands for FakeRepo {
                 head: None,
                 branch: opts.branch.clone().or_else(|| opts.new_branch.clone()),
                 created_branch: opts.new_branch.clone(),
+                problem: None,
             }))
         })
     }

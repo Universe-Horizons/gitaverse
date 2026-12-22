@@ -772,7 +772,7 @@ impl CommandHandler for WorktreeRemoveHandler {
                 // that: this is the last look before the folder is deleted.
                 Some(agreed) => {
                     self.remove_agreed(ctx, &listed, wt, p.force, agreed)
-                        .await?
+                        .await?;
                 }
                 None => unlock_and_remove(ctx, wt, p.force).await?,
             }
