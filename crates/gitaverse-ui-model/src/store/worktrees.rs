@@ -22,8 +22,9 @@ use crate::state::{
     AppState, Confirm, Modal, Tab, TabKind, ToastAction, ToastOptions, folder_name,
 };
 use crate::worktrees::{
-    NewWorktree, RemoveStage, RemoveWorktree, Worktree, WorktreeField, Worktrees, clean_up_text,
-    folder_in, suggested_folder,
+    NewWorktree, RemoveStage, RemoveWorktree, WORKTREES_SECTION, Worktree, WorktreeAction,
+    WorktreeField, WorktreeMenu, Worktrees, checked_out, chosen_after_filter, clean_up_text,
+    folder_in, matching_branches, step_branch, suggested_folder,
 };
 
 /// Worktrees whose changes are counted at once.
@@ -400,6 +401,44 @@ impl AppStore {
 
     // ------------------------------------------------------------------ opening one
 
+    /// Says that worktrees need a real repository when the demo's tab is in front.
+    fn only_in_real(&self) -> bool {
+        let demo = self.state().in_demo();
+        if demo {
+            self.toast(IN_DEMO, ToastOptions::default());
+        }
+        demo
+    }
+
+    /// Opens the menu of the worktree in the folder `path` at a place in the window.
+    pub fn open_worktree_menu(&self, path: &str, x: f64, y: f64) {
+        self.close_menus();
+        self.set(|s| {
+            s.worktree_menu = Some(WorktreeMenu {
+                x,
+                y,
+                path: path.to_owned(),
+            });
+        });
+    }
+
+    /// Runs an entry of the menu of the worktree in the folder `path`.
+    /// [`Reveal`](WorktreeAction::Reveal) is the window's part: the demo has no folder to show,
+    /// so it is told here whether to go on.
+    pub fn run_worktree_action(&self, action: WorktreeAction, path: &str) -> bool {
+        match action {
+            WorktreeAction::Open => self.open_worktree(path),
+            WorktreeAction::Terminal => self.open_worktree_terminal(path),
+            WorktreeAction::Reveal => return !self.only_in_real(),
+            WorktreeAction::CopyPath => self.copy_worktree_path(path),
+            WorktreeAction::Lock => self.lock_worktree(path, None),
+            WorktreeAction::Unlock => self.unlock_worktree(path),
+            WorktreeAction::Remove => self.ask_remove_worktree(path),
+            WorktreeAction::CleanUp => self.ask_clean_up_worktrees(),
+        }
+        true
+    }
+
     /// The active repository and its worktree in the folder `path`.
     fn worktree_row(&self, path: &str) -> Option<(String, Worktree)> {
         let s = self.state();
@@ -411,6 +450,9 @@ impl AppStore {
     /// Opens the worktree in the folder `path` of the active repository: its tab when it has
     /// one, else a new tab beside this repository's.
     pub fn open_worktree(&self, path: &str) {
+        if self.only_in_real() {
+            return;
+        }
         let Some((_, row)) = self.worktree_row(path) else {
             return;
         };
@@ -438,6 +480,9 @@ impl AppStore {
 
     /// Opens a terminal in the folder of a worktree.
     pub fn open_worktree_terminal(&self, path: &str) {
+        if self.only_in_real() {
+            return;
+        }
         if let Some(bridge) = self.deps.bridge.clone() {
             self.open_terminal_at(path.to_owned(), &bridge);
         }
@@ -485,36 +530,41 @@ impl AppStore {
 
     /// Opens "New worktree" for a new branch that starts at the checked-out branch or commit.
     pub fn open_new_worktree(&self) {
-        let start = self.state().repo.as_ref().map_or_else(String::new, |r| {
-            if r.head_state == crate::bridge::HeadState::Detached {
-                "HEAD".to_owned()
-            } else {
-                r.head_name.clone()
-            }
-        });
+        let start = self
+            .state()
+            .worktree_repo()
+            .map_or_else(String::new, |r| checked_out(&r));
         self.open_new_worktree_at(&start);
     }
 
     /// Opens "New worktree" for a new branch that starts at `start`: a branch, a tag or a
     /// commit.
     pub fn open_new_worktree_at(&self, start: &str) {
-        self.show_new_worktree(|f| start.clone_into(&mut f.start));
+        self.show_new_worktree(|f| {
+            start.clone_into(&mut f.start);
+            start.clone_into(&mut f.asked);
+        });
     }
 
     /// Opens "New worktree" for the existing branch `branch` (`origin/x` for a remote one).
     pub fn open_new_worktree_for(&self, branch: &str) {
+        let here = self.state().worktree_repo().map(|r| checked_out(&r));
         self.show_new_worktree(|f| {
             f.new_branch = false;
             branch.clone_into(&mut f.branch);
+            // "New branch" is one click away and starts where the tab stands.
+            f.start = here.unwrap_or_default();
         });
     }
 
     fn show_new_worktree(&self, fill: impl FnOnce(&mut NewWorktree)) {
-        let Some(real) = self.real() else {
-            self.toast(IN_DEMO, ToastOptions::default());
-            return;
+        let repo_id = match self.real() {
+            Some(real) => real.repo_id,
+            // The demo shows the dialog; only "Create worktree" needs a real repository.
+            None if self.state().in_demo() => String::new(),
+            None => return,
         };
-        let mut form = NewWorktree::at(real.repo_id, "");
+        let mut form = NewWorktree::at(repo_id, "");
         fill(&mut form);
         self.set(|s| {
             s.new_worktree = Some(form);
@@ -566,6 +616,29 @@ impl AppStore {
         self.suggest_worktree_folder();
     }
 
+    /// The filter of the existing branches typed. When it hides the chosen branch, the first one
+    /// shown that can be chosen takes its place, so that Enter does what the list says.
+    pub fn set_worktree_filter(&self, filter: impl Into<String>) {
+        let filter = filter.into();
+        let choices = self.state().worktree_branch_choices();
+        self.edit_new_worktree(WorktreeField::Branch, |f| {
+            f.branch = chosen_after_filter(&matching_branches(&choices, &filter), &f.branch);
+            f.filter = filter;
+        });
+        self.suggest_worktree_folder();
+    }
+
+    /// Up or Down in the filter: the next existing branch shown that can be chosen.
+    pub fn step_worktree_branch(&self, down: bool) {
+        let s = self.state();
+        let Some(form) = &s.new_worktree else { return };
+        let choices = s.worktree_branch_choices();
+        let shown = matching_branches(&choices, &form.filter);
+        if let Some(next) = step_branch(&shown, &form.branch, down) {
+            self.set_worktree_branch(next);
+        }
+    }
+
     /// The folder typed; the branch no longer changes it. Emptied, it is suggested again.
     pub fn set_worktree_folder(&self, folder: impl Into<String>) {
         let folder = folder.into();
@@ -578,6 +651,9 @@ impl AppStore {
     /// "Choose…" beside the folder: the new worktree goes into a folder of its own inside the
     /// one picked.
     pub fn pick_worktree_folder(&self) {
+        if self.only_in_real() {
+            return;
+        }
         let Some(bridge) = self.deps.bridge.clone() else {
             return;
         };
@@ -612,17 +688,18 @@ impl AppStore {
         make: impl FnOnce(&Worktrees, &str, &str) -> String,
     ) {
         let s = self.state();
-        let (Some(form), Some(repo), Some(bridge)) =
-            (&s.new_worktree, &s.repo, self.deps.bridge.clone())
-        else {
+        let (Some(form), Some(repo)) = (&s.new_worktree, s.worktree_repo()) else {
             return;
         };
         let list = s.active_worktrees().cloned().unwrap_or_default();
-        let folder = make(&list, &repo.path, &form.branch_name(repo));
+        let folder = make(&list, &repo.path, &form.branch_name(&repo));
         self.edit_new_worktree(WorktreeField::Folder, |f| {
             f.folder.clone_from(&folder);
             f.folder_set = chosen;
         });
+        let Some(bridge) = self.deps.bridge.clone().filter(|_| !s.in_demo()) else {
+            return;
+        };
         let taken = list.list.into_iter().map(|w| w.path).collect();
         let pending = bridge.free_folder(folder.clone(), taken, self.call_options());
         let me = self.me.clone();
@@ -646,16 +723,14 @@ impl AppStore {
     /// git refuses, the dialog stays open with the reason.
     pub fn submit_new_worktree(&self) {
         let s = self.state();
-        let (Some(form), Some(repo), Some(bridge)) =
-            (&s.new_worktree, &s.repo, self.deps.bridge.clone())
-        else {
+        let (Some(form), Some(repo)) = (&s.new_worktree, s.worktree_repo()) else {
             return;
         };
         if form.running || s.modal != Some(Modal::NewWorktree) {
             return;
         }
-        let list = s.active_worktrees().cloned().unwrap_or_default();
-        let source = match form.source(repo, &list) {
+        let list = s.worktree_rows().unwrap_or_default();
+        let source = match form.source(&repo, &list) {
             Ok(source) => source,
             Err(errors) => {
                 self.update(|s| {
@@ -666,6 +741,11 @@ impl AppStore {
                 });
                 return;
             }
+        };
+        let Some(bridge) = self.deps.bridge.clone().filter(|_| !s.in_demo()) else {
+            self.close_worktree_dialog(Modal::NewWorktree);
+            self.toast(IN_DEMO, ToastOptions::default());
+            return;
         };
         let repo_id = form.repo_id.clone();
         let path = form.folder.trim().trim_end_matches(['/', '\\']).to_owned();
@@ -716,6 +796,10 @@ impl AppStore {
             let open = {
                 let Some(store) = me.upgrade() else { return };
                 store.close_worktree_dialog(Modal::NewWorktree);
+                // The list shows what was just made.
+                store.update(|s| {
+                    s.collapsed.insert(WORKTREES_SECTION.to_owned(), false) == Some(true)
+                });
                 store.open_beside(path)
             };
             open.await;
@@ -759,6 +843,9 @@ impl AppStore {
     /// [`confirm_remove_worktree`](Self::confirm_remove_worktree). A locked one asks to unlock
     /// it first.
     pub fn ask_remove_worktree(&self, path: &str) {
+        if self.only_in_real() {
+            return;
+        }
         let Some((repo_id, row)) = self.worktree_row(path) else {
             return;
         };
@@ -1087,6 +1174,9 @@ impl AppStore {
     }
 
     fn set_worktree_lock(&self, path: &str, op: RepoOp, (doing, done): (&str, &str)) {
+        if self.only_in_real() {
+            return;
+        }
         let Some((_, row)) = self.worktree_row(path) else {
             return;
         };
@@ -1106,6 +1196,9 @@ impl AppStore {
     /// Asks whether git should forget the worktrees whose folder isn't there, naming them.
     /// Locked ones stay.
     pub fn ask_clean_up_worktrees(&self) {
+        if self.only_in_real() {
+            return;
+        }
         let s = self.state();
         let missing: Vec<Worktree> = s
             .active_worktrees()

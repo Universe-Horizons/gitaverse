@@ -28,6 +28,7 @@ use crate::types::{Commit, StageState};
 /// `hoverLane`).
 fn clear_pointer_state(s: &mut AppState) {
     s.ctx = None;
+    s.worktree_menu = None;
     s.drop = None;
     s.hover_node = None;
     s.hover_lane = None;

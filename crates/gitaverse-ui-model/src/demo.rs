@@ -12,16 +12,19 @@
 mod analysis;
 
 use std::fmt::Write as _;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use gitaverse_change_map::LayerMap;
 
+use crate::bridge::{HeadState, LocalBranch, OperationKind, RepoOperation};
 use crate::fold::{Fold, merged_branch_name};
+use crate::state::RepoMeta;
 use crate::types::{
     Author, Authors, Check, Churn, Commit, ConflictId, DiffLine, FileChange, FileStat, FileStatus,
     Hunk, Lane, LineKind, MergeBlock, PrComment, PullRequest, Reviewer, Segment, StageState, Stash,
     WipFile,
 };
+use crate::worktrees::{Worktree, Worktrees};
 
 pub use self::analysis::{DEMO_CANDIDATE_PATH, analysis_for, plan_for};
 
@@ -320,6 +323,70 @@ pub fn lanes() -> Vec<Lane> {
             ..lane("fix/crlf-diff", "#7FA7FF", None, None)
         },
     ]
+}
+
+/// The folder of the demo repository; nothing is there.
+const DEMO_FOLDER: &str = "/home/ana/code/gitaverse-demo";
+
+/// The demo's worktrees (Rust addition, F-066): the folder of the demo tab, one with changes
+/// and a locked one on a commit.
+pub fn worktrees() -> &'static Worktrees {
+    static LIST: LazyLock<Worktrees> = LazyLock::new(|| {
+        Worktrees::new(vec![
+            Worktree {
+                path: DEMO_FOLDER.to_owned(),
+                is_main: true,
+                is_current: true,
+                ..Worktree::default()
+            },
+            Worktree {
+                path: format!("{DEMO_FOLDER}-oauth"),
+                branch: Some("feature/oauth-login".to_owned()),
+                changes: Some(2),
+                ..Worktree::default()
+            },
+            Worktree {
+                path: format!("{DEMO_FOLDER}-0.2"),
+                head: Some("c12".to_owned()),
+                locked: true,
+                lock_reason: Some("kept to compare with 0.2".to_owned()),
+                changes: Some(0),
+                ..Worktree::default()
+            },
+        ])
+    });
+    &LIST
+}
+
+/// The names of the demo repository, as a real one has them, for the "New worktree" dialog.
+pub(crate) fn repo_meta(lanes: &[Lane], head: usize) -> RepoMeta {
+    let branches = lanes.iter().enumerate().map(|(i, l)| LocalBranch {
+        name: l.name.clone(),
+        at: String::new(),
+        current: i == head,
+        upstream: l.up.clone(),
+        ahead: l.ahead,
+        behind: l.behind,
+        lane: Some(i),
+    });
+    RepoMeta {
+        path: DEMO_FOLDER.to_owned(),
+        name: "gitaverse-demo".to_owned(),
+        head_name: lanes.get(head).map_or_else(String::new, |l| l.name.clone()),
+        head_state: HeadState::Branch,
+        branches: branches.collect(),
+        tags: Vec::new(),
+        remotes: Vec::new(),
+        operation: RepoOperation {
+            kind: OperationKind::None,
+            current: None,
+            total: None,
+            onto: None,
+        },
+        conflicted: Vec::new(),
+        journal: Vec::new(),
+        complete: true,
+    }
 }
 
 /// Lane indexes the scripted scenarios refer to (TS `LANE`).

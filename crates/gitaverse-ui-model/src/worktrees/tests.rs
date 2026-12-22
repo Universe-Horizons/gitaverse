@@ -363,3 +363,179 @@ fn clean_up_lists_the_missing_ones_and_leaves_locked_ones() {
     assert!(text.contains("\n/wt/a\n"), "{text}");
     assert!(text.contains("disk that isn't connected"), "{text}");
 }
+
+#[test]
+fn only_what_nothing_brings_back_counts_as_lost() {
+    let q = asking(WorktreeLoss {
+        ignored: files(&["target"]),
+        has_submodules: true,
+        branch: Some("fix".to_owned()),
+        branch_commits: 1,
+        ..WorktreeLoss::default()
+    });
+    assert!(!q.loses(), "build output can be made again");
+    assert_eq!(q.button(), "Remove worktree");
+    let with_branch = RemoveWorktree {
+        delete_branch: true,
+        ..q.clone()
+    };
+    assert!(with_branch.loses(), "its commit is only on that branch");
+    for loss in [
+        WorktreeLoss {
+            settings: files(&[".env"]),
+            ..WorktreeLoss::default()
+        },
+        WorktreeLoss {
+            commits: 1,
+            ..WorktreeLoss::default()
+        },
+        WorktreeLoss {
+            operation: OperationKind::Merge,
+            ..WorktreeLoss::default()
+        },
+    ] {
+        assert!(asking(loss).loses());
+    }
+    let unsaved = RemoveWorktree {
+        unsaved: true,
+        ..asking(WorktreeLoss::default())
+    };
+    assert!(unsaved.loses());
+}
+
+/// The labels of a menu; the ones that are off with their reason.
+fn menu(w: &Worktree) -> Vec<String> {
+    w.menu()
+        .concat()
+        .iter()
+        .map(|e| match e.off {
+            Some(why) => format!("{} ({why})", e.action.label()),
+            None => e.action.label().to_owned(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_menu_says_why_an_action_is_off() {
+    let mut w = row("/code/login", "feature/login");
+    assert_eq!(
+        menu(&w),
+        [
+            "Open",
+            "Open in terminal",
+            "Reveal in file browser",
+            "Copy path",
+            "Lock",
+            "Remove…"
+        ]
+    );
+    w.is_current = true;
+    assert_eq!(menu(&w)[0], "Open (This tab shows it)");
+    assert_eq!(
+        menu(&w)[5],
+        "Remove… (Open another folder of this repository to remove this one)"
+    );
+    let main = main_row("/code/shop");
+    assert_eq!(
+        menu(&main)[4..],
+        [
+            "Lock (The main folder of a repository can't be locked)",
+            "Remove… (The main folder of a repository can't be removed)"
+        ]
+    );
+    let mut missing = row("/code/gone", "x");
+    missing.missing = Some("gone".to_owned());
+    assert_eq!(
+        menu(&missing),
+        [
+            "Open (The folder isn't there)",
+            "Open in terminal (The folder isn't there)",
+            "Reveal in file browser (The folder isn't there)",
+            "Copy path",
+            "Lock",
+            "Clean up…"
+        ]
+    );
+    missing.locked = true;
+    assert_eq!(
+        menu(&missing)[4..],
+        [
+            "Unlock",
+            "Clean up… (It is locked, so git keeps it. Unlock it first)"
+        ]
+    );
+}
+
+#[test]
+fn a_row_says_its_marks_in_words() {
+    let mut w = row("/code/login", "feature/login");
+    w.changes = Some(3);
+    w.locked = true;
+    w.lock_reason = Some("on a USB disk".to_owned());
+    assert_eq!(
+        w.tooltip(),
+        "/code/login\nbranch feature/login · 3 changed files · locked: on a USB disk"
+    );
+    let mut gone = row("/code/gone", "");
+    gone.missing = Some("gone".to_owned());
+    gone.locked = true;
+    assert_eq!(
+        gone.in_words(),
+        "commit 0123456 · locked · missing: the folder isn't there"
+    );
+    let main = Worktree {
+        is_current: true,
+        changes: Some(1),
+        ..main_row("/code/shop")
+    };
+    assert_eq!(
+        main.in_words(),
+        "branch main · main folder · shown in this tab · 1 changed file"
+    );
+}
+
+#[test]
+fn the_repository_is_named_after_its_main_folder() {
+    assert_eq!(list(&[]).repository(), Some("shop"));
+    for (main, name) in [("/code/shop.git", "shop"), ("/code/shop/.bare", "shop")] {
+        let w = Worktrees::new(vec![main_row(main)]);
+        assert_eq!(w.repository(), Some(name));
+    }
+}
+
+fn choice(name: &str, used_by: Option<&str>) -> BranchChoice {
+    BranchChoice {
+        name: name.to_owned(),
+        remote: false,
+        used_by: used_by.map(str::to_owned),
+    }
+}
+
+#[test]
+fn the_filter_and_the_arrows_skip_the_branches_that_are_taken() {
+    let all = [
+        choice("main", Some("shop")),
+        choice("feature/Cart", None),
+        choice("feature/login", Some("shop-login")),
+        choice("fix/tax", None),
+    ];
+    let shown = matching_branches(&all, " CART ");
+    assert_eq!(shown.len(), 1);
+    let shown = matching_branches(&all, "");
+    let step = |chosen: &str, down| step_branch(&shown, chosen, down);
+    assert_eq!(step("", true).as_deref(), Some("feature/Cart"));
+    assert_eq!(step("", false).as_deref(), Some("fix/tax"));
+    assert_eq!(step("feature/Cart", true).as_deref(), Some("fix/tax"));
+    assert_eq!(step("fix/tax", true), None);
+    assert_eq!(step("feature/Cart", false), None);
+    // The choice follows the filter only when the filter hides it.
+    let feature = matching_branches(&all, "feature");
+    assert_eq!(chosen_after_filter(&feature, "fix/tax"), "feature/Cart");
+    assert_eq!(
+        chosen_after_filter(&feature, "feature/Cart"),
+        "feature/Cart"
+    );
+    assert_eq!(chosen_after_filter(&feature, ""), "");
+    let taken = matching_branches(&all, "login");
+    assert_eq!(chosen_after_filter(&taken, "fix/tax"), "");
+}

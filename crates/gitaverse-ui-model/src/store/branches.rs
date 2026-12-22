@@ -94,8 +94,7 @@ impl AppStore {
             );
             return;
         }
-        if real
-            && let Some(target) = self.checkout_target(li)
+        if let Some(target) = self.checkout_target(li)
             && self.held_by_worktree(&target)
         {
             return;

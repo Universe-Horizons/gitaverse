@@ -36,9 +36,7 @@ use crate::types::{
     Author, Authors, BranchRef, Churn, Commit, ConflictId, FileChange, FileStat, FileStatus, Lane,
     Stash, WipFile,
 };
-use crate::worktrees::{
-    BranchChoice, NewWorktree, RemoveWorktree, Worktree, Worktrees, branch_choices,
-};
+use crate::worktrees::{NewWorktree, RemoveWorktree, Worktree, WorktreeMenu, Worktrees};
 
 /// A closure kept in state: a toast action, a confirmation (TS `() => void`).
 ///
@@ -992,7 +990,8 @@ pub struct AppState {
     pub left_open: bool,
     /// Right panel open.
     pub right_open: bool,
-    /// Collapsed left-panel sections by title.
+    /// Collapsed left-panel sections by title; the worktrees' under
+    /// [`WORKTREES_SECTION`](crate::worktrees::WORKTREES_SECTION).
     pub collapsed: BTreeMap<String, bool>,
     /// Left-panel filter.
     pub filter: String,
@@ -1074,6 +1073,8 @@ pub struct AppState {
     /// The worktrees of each open repository, by repository id (Rust addition, F-066); no entry
     /// until read, or when they can't be read.
     pub worktrees: BTreeMap<String, Arc<Worktrees>>,
+    /// The open menu of a worktree in the left panel.
+    pub worktree_menu: Option<WorktreeMenu>,
     /// The "New worktree" dialog's form, while it is open.
     pub new_worktree: Option<NewWorktree>,
     /// The question about removing a worktree, while it is open.
@@ -1187,12 +1188,7 @@ impl AppState {
             pull_mode: PullMode::Ff,
             left_open: true,
             right_open: true,
-            collapsed: [
-                ("Submodules".to_owned(), true),
-                ("Worktrees".to_owned(), true),
-            ]
-            .into_iter()
-            .collect(),
+            collapsed: [("Submodules".to_owned(), true)].into_iter().collect(),
             filter: String::new(),
             list_tree: true,
             wip_stats: WipStats::default(),
@@ -1242,6 +1238,7 @@ impl AppState {
             whats_new: WhatsNewState::default(),
             architecture: ArchitectureState::default(),
             worktrees: BTreeMap::new(),
+            worktree_menu: None,
             new_worktree: None,
             remove_worktree: None,
             reduce_motion: false,
@@ -1264,9 +1261,12 @@ impl AppState {
         self.tabs.get(self.active)
     }
 
-    /// The worktrees of the active tab's repository; `None` until read, when they can't be read,
-    /// and in the demo.
+    /// The worktrees of the active tab's repository; `None` until read and when they can't be
+    /// read. The demo's are invented.
     pub fn active_worktrees(&self) -> Option<&Worktrees> {
+        if self.in_demo() {
+            return Some(crate::demo::worktrees());
+        }
         let repo_id = self.active_tab()?.repo_id.as_ref()?;
         self.worktrees.get(repo_id).map(Arc::as_ref)
     }
@@ -1286,14 +1286,6 @@ impl AppState {
         worktree.changes
     }
 
-    /// The branches the "New worktree" dialog offers under "Existing branch".
-    pub fn worktree_branch_choices(&self) -> Vec<BranchChoice> {
-        let none = Worktrees::default();
-        self.repo.as_ref().map_or_else(Vec::new, |repo| {
-            branch_choices(repo, self.active_worktrees().unwrap_or(&none))
-        })
-    }
-
     /// The folder of the active tab when it is a folder tab ([`TabKind::Folder`]).
     pub fn active_folder(&self) -> Option<&str> {
         self.active_tab()
@@ -1310,6 +1302,7 @@ impl AppState {
             || self.palette
             || self.credential.is_some()
             || self.ctx.is_some()
+            || self.worktree_menu.is_some()
             || self.drop.is_some()
             || self.pull_menu
     }

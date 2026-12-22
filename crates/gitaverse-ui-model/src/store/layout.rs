@@ -115,10 +115,16 @@ impl AppStore {
     pub fn close_menus(&self) {
         self.update(|s| {
             let arch_menu = s.active_architecture().is_some_and(|v| v.menu.is_some());
-            if s.ctx.is_none() && !s.pull_menu && s.drop.is_none() && !arch_menu {
+            if s.ctx.is_none()
+                && s.worktree_menu.is_none()
+                && !s.pull_menu
+                && s.drop.is_none()
+                && !arch_menu
+            {
                 return false;
             }
             s.ctx = None;
+            s.worktree_menu = None;
             s.pull_menu = false;
             s.drop = None;
             close_arch_menu(s);
@@ -134,6 +140,7 @@ impl AppStore {
             || s.modal.is_some()
             || s.confirm.is_some()
             || s.ctx.is_some()
+            || s.worktree_menu.is_some()
             || s.drop.is_some()
             || s.pull_menu
             || s.active_architecture().is_some_and(|v| v.menu.is_some());
@@ -173,6 +180,7 @@ impl AppStore {
             }
             s.confirm = None;
             s.ctx = None;
+            s.worktree_menu = None;
             s.drop = None;
             s.pull_menu = false;
             close_arch_menu(s);
@@ -419,6 +427,14 @@ impl AppStore {
                 self.callback(AppStore::toggle_merged_work),
             ),
         ]);
+        if s.active_tab().is_some_and(|t| t.kind == TabKind::Repo) {
+            items.push(item(
+                "Commands",
+                "New worktree…",
+                "",
+                self.callback(AppStore::open_new_worktree),
+            ));
+        }
         // A folder without git, its Imagination, or the start screen ("Init new").
         let initable = s.active_tab().is_some_and(|t| match t.kind {
             TabKind::Folder | TabKind::Start => true,
@@ -555,21 +571,26 @@ impl AppStore {
                 self.callback(move |store| store.activate_tab(i)),
             ));
         }
+        for w in s.active_worktrees().iter().flat_map(|l| &l.list) {
+            // The tab in front shows its own; the others open or show their tab.
+            if w.is_current || w.why_not_open().is_some() {
+                continue;
+            }
+            let path = w.path.clone();
+            items.push(item(
+                "Worktrees",
+                &format!("{} · {}", w.name(), w.place()),
+                "",
+                self.callback(move |store| store.open_worktree(&path)),
+            ));
+        }
         if !real {
-            items.extend([
-                item(
-                    "Worktrees",
-                    "../gitaverse-demo-oauth · feature/oauth-login",
-                    "",
-                    self.callback(|store| store.info("Opened worktree in a new tab")),
-                ),
-                item(
-                    "Profiles",
-                    "Switch profile: Work",
-                    "",
-                    self.callback(|store| store.info("Switched to profile Work")),
-                ),
-            ]);
+            items.push(item(
+                "Profiles",
+                "Switch profile: Work",
+                "",
+                self.callback(|store| store.info("Switched to profile Work")),
+            ));
         }
         items
     }

@@ -15,10 +15,13 @@ use crate::bridge::{
     RepoSnapshot,
 };
 use crate::demo::DEMO_NOW;
-use crate::state::{AppState, Modal, Toast};
+use crate::state::{AppState, Modal, Selection, Toast};
 use crate::store::{AppStore, StoreDeps};
 use crate::test_support::{FakeBridge, ManualExecutor, bridge_error, snapshot};
-use crate::worktrees::{RemoveStage, Worktree, WorktreeField, WorktreeLoss, WorktreeSource};
+use crate::worktrees::{
+    RemoveStage, WORKTREES_SECTION, Worktree, WorktreeAction, WorktreeField, WorktreeLoss,
+    WorktreeSource,
+};
 
 const SHOP: &str = "/home/ana/code/shop";
 const LOGIN: &str = "/home/ana/code/shop-login";
@@ -689,6 +692,168 @@ fn the_dialog_stays_open_while_the_worktree_is_removed() {
     s.bridge.release(last);
     s.ex.settle();
     assert_eq!(s.st().modal, None);
+}
+
+// ---------------------------------------------------------------------- what the screen shows
+
+#[test]
+fn the_dialog_starts_a_branch_here_where_asked_or_at_the_selected_commit() {
+    let s = shop();
+    let ids: Vec<String> = s.st().commits.iter().map(|c| c.id.clone()).collect();
+    s.act(|st| st.set(|s| s.sel = Selection::Commit(ids[0].clone())));
+    s.act(AppStore::open_new_worktree);
+    let values = |s: &Shop| -> Vec<String> {
+        s.st()
+            .worktree_start_choices()
+            .into_iter()
+            .map(|c| c.value)
+            .collect()
+    };
+    assert_eq!(values(&s), ["main".to_owned(), ids[0].clone()]);
+    assert_eq!(
+        s.st().worktree_start_choices()[0].label,
+        "main (checked out here)"
+    );
+    // The place it was opened for stays among them after another one is chosen.
+    s.act(AppStore::close_modal);
+    s.act(|st| st.open_new_worktree_at("v1.0"));
+    s.act(|st| st.set_worktree_start("main"));
+    assert_eq!(
+        values(&s),
+        ["main".to_owned(), "v1.0".to_owned(), ids[0].clone()]
+    );
+}
+
+#[test]
+fn the_filter_chooses_among_what_it_shows_and_names_the_folder() {
+    let s = shop();
+    s.act(|st| {
+        st.set(|s| {
+            let repo = s.repo.as_mut().unwrap();
+            for name in ["fix/tax", "fix/total"] {
+                let mut b = repo.branches[0].clone();
+                name.clone_into(&mut b.name);
+                repo.branches.push(b);
+            }
+        });
+    });
+    s.act(AppStore::open_new_worktree);
+    s.act(|st| st.set_worktree_new_branch(false));
+    let free: Vec<String> = s
+        .st()
+        .worktree_branch_choices()
+        .into_iter()
+        .filter(|c| c.used_by.is_none())
+        .map(|c| c.name)
+        .collect();
+    let last_free = free.last().unwrap();
+    s.act(|st| st.step_worktree_branch(true));
+    assert_eq!(s.st().new_worktree.as_ref().unwrap().branch, free[0]);
+    s.act(|st| st.set_worktree_filter(last_free.clone()));
+    let form = s.st().new_worktree.clone().unwrap();
+    assert_eq!(&form.branch, last_free);
+    let last = last_free.rsplit('/').next().unwrap();
+    assert!(form.folder.ends_with(last), "{}", form.folder);
+}
+
+#[test]
+fn a_new_worktree_opens_the_section() {
+    let s = shop();
+    s.act(|st| {
+        st.set(|s| {
+            s.collapsed.insert(WORKTREES_SECTION.to_owned(), true);
+        });
+    });
+    s.act(AppStore::open_new_worktree);
+    s.act(|st| st.set_worktree_name("fix/tax"));
+    s.act(AppStore::submit_new_worktree);
+    assert_eq!(s.st().collapsed.get(WORKTREES_SECTION), Some(&false));
+}
+
+#[test]
+fn a_worktree_s_menu_closes_with_the_others() {
+    let s = shop();
+    s.act(|st| st.open_worktree_menu(LOGIN, 10.0, 20.0));
+    assert!(s.st().menu_or_overlay_open());
+    s.act(AppStore::close_menus);
+    assert!(s.st().worktree_menu.is_none());
+    s.act(|st| st.open_worktree_menu(LOGIN, 10.0, 20.0));
+    assert!(s.store.close_all_overlays());
+    assert!(s.st().worktree_menu.is_none());
+    s.act(|st| st.open_worktree_menu(LOGIN, 10.0, 20.0));
+    s.act(|st| assert!(st.run_worktree_action(WorktreeAction::Lock, LOGIN)));
+    assert_eq!(s.bridge.ops().len(), 1);
+}
+
+#[test]
+fn the_tab_of_a_linked_worktree_names_its_repository() {
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    assert_eq!(s.st().worktree_tab_of(0), None);
+    assert_eq!(s.st().worktree_tab_of(1), Some("shop"));
+    // A restored tab that was not read yet: the list of the other tab knows its folder.
+    s.store.update(|s| s.worktrees.remove("r2").is_some());
+    assert_eq!(s.st().worktree_tab_of(1), Some("shop"));
+}
+
+#[test]
+fn the_palette_makes_and_opens_worktrees() {
+    let mut list = three();
+    list[2].missing = Some("gone".to_owned());
+    let s = shop_with(&list);
+    let items = s.store.palette_items();
+    let worktrees: Vec<&str> = items
+        .iter()
+        .filter(|i| i.section == "Worktrees")
+        .map(|i| i.label.as_str())
+        .collect();
+    assert_eq!(worktrees, ["shop-login · feature/login"]);
+    let open = items.iter().find(|i| i.section == "Worktrees").unwrap();
+    s.act(|st| st.run_palette_item(open));
+    assert_eq!(s.active(), "shop-login");
+    let new = items.iter().find(|i| i.label == "New worktree…").unwrap();
+    s.act(|st| st.run_palette_item(new));
+    assert_eq!(s.st().modal, Some(Modal::NewWorktree));
+}
+
+#[test]
+fn the_demo_shows_worktrees_and_says_what_it_cannot_do() {
+    let store = AppStore::new(StoreDeps {
+        clock: Arc::new(FakeClock::starting_at(
+            Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
+            Duration::ZERO,
+        )),
+        bridge: None,
+        spawn: ManualExecutor::new().spawner(),
+    });
+    let rows = store.state().worktree_rows().unwrap();
+    assert_eq!(rows.list[0].branch.as_deref(), Some("develop"));
+    let oauth = rows.list.iter().find(|w| w.changes == Some(2)).unwrap();
+    let toast = |store: &AppStore| store.state().toasts.last().map(|t| t.msg.clone());
+    for action in [
+        WorktreeAction::Open,
+        WorktreeAction::Terminal,
+        WorktreeAction::Lock,
+        WorktreeAction::Remove,
+    ] {
+        store.set(|s| s.toasts.clear());
+        store.run_worktree_action(action, &oauth.path);
+        assert_eq!(
+            toast(&store).as_deref(),
+            Some("Worktrees need a real repository — this is the demo repository.")
+        );
+    }
+    assert!(!store.run_worktree_action(WorktreeAction::Reveal, &oauth.path));
+    // The dialog works; only making the worktree needs a real repository.
+    store.open_new_worktree();
+    store.set_worktree_name("fix/tax");
+    let form = store.state().new_worktree.clone().unwrap();
+    assert_eq!(form.start, "develop");
+    assert_eq!(form.folder, "/home/ana/code/gitaverse-demo-fix-tax");
+    store.set(|s| s.toasts.clear());
+    store.submit_new_worktree();
+    assert_eq!(store.state().modal, None);
+    assert!(toast(&store).unwrap().contains("demo repository"));
 }
 
 // ---------------------------------------------------------------------- locking, cleaning up

@@ -134,8 +134,8 @@ pub use crate::whats_new::{
     note_id, parse_release_notes,
 };
 pub use crate::worktrees::{
-    BranchChoice, NewWorktree, RemoveStage, RemoveWorktree, Worktree, WorktreeField, WorktreeLoss,
-    WorktreeSource, Worktrees,
+    BranchChoice, NewWorktree, RemoveStage, RemoveWorktree, StartChoice, Worktree, WorktreeAction,
+    WorktreeEntry, WorktreeField, WorktreeLoss, WorktreeMenu, WorktreeSource, Worktrees,
 };
 /// The layers of the composition bar (`gitaverse-change-map`), re-exported so the view crates
 /// name it without depending on the change map.

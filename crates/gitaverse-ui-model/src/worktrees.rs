@@ -8,13 +8,24 @@
 //!
 //! [`AppState::worktrees`]: crate::AppState::worktrees
 
+mod choose;
+mod menu;
+
 use std::collections::BTreeMap;
 
+pub(crate) use self::choose::checked_out;
+pub use self::choose::{StartChoice, chosen_after_filter, matching_branches, step_branch};
+pub use self::menu::{CLEAN_UP_LOCKED, OPEN_CURRENT, WorktreeAction, WorktreeEntry, WorktreeMenu};
 use crate::bridge::{HeadState, OperationKind};
 use crate::demo::short_sha;
 use crate::init::check_branch_name;
 use crate::state::{RepoMeta, folder_name};
 
+/// The key of the left panel's section in [`AppState::collapsed`]. Not its title: sessions saved
+/// before the section could do anything hold the title as collapsed, and it starts open.
+///
+/// [`AppState::collapsed`]: crate::AppState::collapsed
+pub const WORKTREES_SECTION: &str = "worktrees";
 /// The "New worktree" dialog's title.
 pub const NEW_WORKTREE_TITLE: &str = "New worktree";
 /// Why the worktree of the tab in front can't be removed.
@@ -141,6 +152,11 @@ impl Worktrees {
             .iter()
             .find(|w| w.is_main)
             .map(|w| w.path.as_str())
+    }
+
+    /// The name of the repository, after its main folder.
+    pub fn repository(&self) -> Option<&str> {
+        self.main_folder().map(repository_name)
     }
 
     /// The worktree other than the tab's own that has `branch` checked out: git lets a branch
@@ -438,9 +454,23 @@ impl RemoveWorktree {
         self.stage == RemoveStage::Asking
     }
 
+    /// Something is lost that nothing brings back; build output doesn't count, it can be made
+    /// again.
+    pub fn loses(&self) -> bool {
+        let l = &self.loss;
+        l.files().next().is_some()
+            || l.operation != OperationKind::None
+            || l.commits > 0
+            || self.unsaved
+            || !l.nested.is_empty()
+            || l.submodule_data
+            || !l.settings.is_empty()
+            || (self.delete_branch && l.branch_commits > 0)
+    }
+
     /// The button that removes it.
     pub fn button(&self) -> &'static str {
-        if self.loss.needs_force() {
+        if self.loss.files().next().is_some() {
             "Lose the changes and remove"
         } else {
             "Remove worktree"
@@ -582,8 +612,12 @@ pub struct NewWorktree {
     pub name: String,
     /// The branch, tag or commit the new branch starts at.
     pub start: String,
+    /// The start the dialog was opened for: it stays among the choices.
+    pub asked: String,
     /// The existing branch chosen (`origin/x` for a remote one); empty when none is.
     pub branch: String,
+    /// The filter of the existing branches, as typed.
+    pub filter: String,
     /// The folder.
     pub folder: String,
     /// The folder was typed or picked, so the branch no longer changes it.
@@ -599,12 +633,15 @@ pub struct NewWorktree {
 impl NewWorktree {
     /// The dialog for a new branch that starts at `start`.
     pub fn at(repo_id: impl Into<String>, start: impl Into<String>) -> Self {
+        let start = start.into();
         Self {
             repo_id: repo_id.into(),
             new_branch: true,
             name: String::new(),
-            start: start.into(),
+            asked: start.clone(),
+            start,
             branch: String::new(),
+            filter: String::new(),
             folder: String::new(),
             folder_set: false,
             running: false,
@@ -792,15 +829,20 @@ fn file_name_of(text: &str) -> String {
     cut.trim_end_matches(['-', '.']).to_owned()
 }
 
-/// The folder name of a new worktree: `<repository>-<branch>`.
-fn suggested_name(main: &str, branch: &str) -> String {
+/// The name of the repository whose main folder is `main`.
+fn repository_name(main: &str) -> &str {
     let own = folder_name(main);
     // A bare repository is often `shop.git`, or `.bare` or `.git` inside the project's folder.
-    let own = if own.starts_with('.') {
+    if own.starts_with('.') {
         parent(main).map_or(own, folder_name)
     } else {
         own.strip_suffix(".git").unwrap_or(own)
-    };
+    }
+}
+
+/// The folder name of a new worktree: `<repository>-<branch>`.
+fn suggested_name(main: &str, branch: &str) -> String {
+    let own = repository_name(main);
     let branch = if branch.is_empty() {
         "worktree"
     } else {

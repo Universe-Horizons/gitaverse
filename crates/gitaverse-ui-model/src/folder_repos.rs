@@ -28,6 +28,16 @@ use crate::graph::fmt_thousands;
 use crate::init::is_filesystem_root;
 use crate::state::folder_name;
 
+/// The menu entry that opens a folder's repository in a tab; the words of these four are the
+/// same in every menu of a folder.
+pub const MENU_OPEN: &str = "Open";
+/// The menu entry that opens a terminal in a folder.
+pub const MENU_TERMINAL: &str = "Open in terminal";
+/// The menu entry that shows a folder in the system's file browser.
+pub const MENU_REVEAL: &str = "Reveal in file browser";
+/// The menu entry that copies a folder's path.
+pub const MENU_COPY_PATH: &str = "Copy path";
+
 /// Levels below the folder a first scan searches.
 pub const SCAN_DEPTH: u32 = 5;
 /// Levels each "Scan deeper" adds.
