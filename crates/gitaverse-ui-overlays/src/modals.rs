@@ -316,6 +316,12 @@ impl Modals {
         }
     }
 
+    /// The handle of Cancel in a dialog whose other button can't be undone (tests check that it
+    /// has the focus).
+    pub fn cancel_handle(&self) -> FocusHandle {
+        self.cancel_focus.clone()
+    }
+
     /// The open dialog's text field named by `name` (tests type into it): `user`, `secret`,
     /// `branch`, `push-branch`, `clone-url`, `clone-dest`, `pr-title`, `reword:<commit id>`, or
     /// the profile editor's `profile-name`, `profile-git-name`, `profile-git-email`,
