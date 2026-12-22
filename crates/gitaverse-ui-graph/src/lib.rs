@@ -23,6 +23,7 @@ mod mailbox;
 pub mod metrics;
 mod paint;
 pub mod plan;
+mod row;
 pub mod tooltip;
 pub mod universe;
 

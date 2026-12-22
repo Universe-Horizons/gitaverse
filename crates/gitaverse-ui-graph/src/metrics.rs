@@ -28,8 +28,8 @@ pub mod canvas {
     pub const LOAD_OLDER_WIDTH: Pixels = px(22.0);
     /// Its chevron (`fontSize: 18`).
     pub const LOAD_OLDER_ICON: Pixels = px(18.0);
-    /// A stash marker's target (`.stash-node { width: 11px; height: 11px }`).
-    pub const STASH_NODE: Pixels = px(11.0);
+    /// A stash marker's target: the diamond, corner to corner.
+    pub const STASH_NODE: Pixels = px(16.0);
     /// The working-changes node (`.wip-node { width: 26px; height: 26px }`).
     pub const WIP_NODE: Pixels = px(26.0);
     /// Its icon (`size={14}`).
@@ -38,12 +38,12 @@ pub mod canvas {
     pub const WIP_RING_OUTER: Pixels = px(5.0);
     /// The background band between the node and the accent ring.
     pub const WIP_RING_INNER: Pixels = px(3.0);
-    /// The label beside the node: offset right of its centre (`left: x + 20`).
-    pub const WIP_LABEL_X: Pixels = px(20.0);
-    /// And above its centre (`top: y - 15`).
-    pub const WIP_LABEL_Y: Pixels = px(15.0);
-    /// The gap between the label's two lines (`gap: 1`).
-    pub const WIP_LABEL_GAP: Pixels = px(1.0);
+    /// The label beside the node: offset right of its centre, past its selection ring.
+    pub const WIP_LABEL_X: Pixels = px(24.0);
+    /// The label's first line.
+    pub const WIP_TITLE_LINE: Pixels = px(16.0);
+    /// Its second line.
+    pub const WIP_SUB_LINE: Pixels = px(14.0);
 }
 
 /// Ref pills above a star (`.ref-pills`, `.ref-pill`).
@@ -58,17 +58,14 @@ pub mod pill {
     pub const GAP: Pixels = px(3.0);
     /// The pill icon (`size={11}`).
     pub const ICON: Pixels = px(11.0);
-    /// The pull request pill of a lane row (`.pr-pill { padding: 1px 5px }`).
-    pub const PR_PADDING_Y: Pixels = px(1.0);
-    /// Its icon (`size={12}`).
+    /// The pull request pill's icon (`size={12}`).
     pub const PR_ICON: Pixels = px(12.0);
     /// Its review-state dot (`width: 6, height: 6`).
     pub const PR_DOT: Pixels = px(6.0);
     /// The conflict pill's icon (`size={13}`).
     pub const CONFLICT_ICON: Pixels = px(13.0);
-    /// The chip of a merge with folded work (Rust addition): a pill a little taller than a
-    /// ref pill, so it reads as something to click.
-    pub const CHIP_HEIGHT: Pixels = px(18.0);
+    /// The chip of a merge with folded work (Rust addition): as high as fits under a star.
+    pub const CHIP_HEIGHT: Pixels = px(16.0);
     /// Its horizontal padding.
     pub const CHIP_PADDING_X: Pixels = px(6.0);
     /// Its merge icon.
@@ -88,6 +85,10 @@ pub mod lane {
     pub const PREVIEW_HEIGHT: Pixels = px(24.0);
     /// The colour bar inside the drag preview.
     pub const PREVIEW_BAR_HEIGHT: Pixels = px(14.0);
+    /// The first line of a row: the name with its icon or the HEAD pill.
+    pub const NAME_LINE: Pixels = px(17.0);
+    /// The second line: ahead and behind, a note, the pull request.
+    pub const META_LINE: Pixels = px(15.0);
     /// The kind icon before a lane's name (Rust addition).
     pub const KIND_ICON: Pixels = px(12.0);
 }
@@ -114,8 +115,8 @@ pub mod paint {
 
     /// The axis band's bottom border and the month tick lines (`1px`).
     pub const HAIRLINE: Pixels = px(1.0);
-    /// Half the stash diamond's side (`11px` square turned 45°).
-    pub const STASH_HALF: f64 = 5.5;
+    /// Half the stash diamond's side: turned 45° it is as high as a ref pill.
+    pub const STASH_HALF: f64 = 5.0;
     /// The diamond's dashed outline (`stroke-width 1.5`, `stroke-dasharray 3 2`).
     pub const STASH_STROKE: Pixels = px(1.5);
     /// Dash and gap of that outline.

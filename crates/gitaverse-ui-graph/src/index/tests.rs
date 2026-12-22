@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use gitaverse_ui_model::graph::{Density, geometry, lane_commits, lineage, max_col, month_ticks};
+use gitaverse_ui_model::graph::{geometry, lane_commits, lineage, max_col, month_ticks};
 use gitaverse_ui_model::initial_state;
 
 use super::*;
@@ -60,7 +60,7 @@ fn lineage_matches_the_view_model_for_every_demo_commit() {
 fn ticks_spans_and_max_column_match_the_view_model() {
     let commits = demo();
     let index = GraphIndex::new(&commits);
-    let g = geometry(1.0, Density::Comfortable);
+    let g = geometry(1.0);
     let ticks: Vec<(f64, String)> = index
         .ticks()
         .iter()
@@ -80,7 +80,7 @@ fn ticks_spans_and_max_column_match_the_view_model() {
 }
 
 fn col_x(col: f64) -> f64 {
-    gitaverse_ui_model::graph::col_x(&geometry(1.0, Density::Comfortable), col)
+    gitaverse_ui_model::graph::col_x(&geometry(1.0), col)
 }
 
 #[test]

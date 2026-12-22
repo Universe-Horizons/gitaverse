@@ -11,16 +11,6 @@ use crate::demo::{churn, civil_utc, is_object_id, js_round, month_name};
 use crate::state::SizeBy;
 use crate::types::{Churn, Commit, Lane, LaneKind};
 
-/// Row height of the graph (TS `Density`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Density {
-    /// `comfortable` (default).
-    #[default]
-    Comfortable,
-    /// `compact`.
-    Compact,
-}
-
 /// Pixel geometry of the graph at a zoom level (TS `GraphGeometry`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GraphGeometry {
@@ -28,6 +18,8 @@ pub struct GraphGeometry {
     pub cw: f64,
     /// Lane height.
     pub lh: f64,
+    /// The largest star that leaves room for the marks above and below it in a lane.
+    pub star: f64,
     /// Height of the month axis at the top.
     pub axis: f64,
     /// Left padding before column 0.
@@ -41,20 +33,24 @@ pub const MIN_ZOOM: f64 = 0.5;
 /// Largest zoom (TS `MAX_ZOOM`).
 pub const MAX_ZOOM: f64 = 3.0;
 const BASE_CW: f64 = 96.0;
+/// Row height at 100 % zoom: the lowest that still holds a line of pills, the star and its
+/// label (TS had 128, which showed four branches where this shows ten).
+const BASE_LH: f64 = 46.0;
+/// What the pills above a star and the label below it take from a row's height.
+const STAR_ROOM: f64 = 28.0;
 /// Left padding before column 0 (TS `GRAPH_PAD_LEFT`).
 pub const GRAPH_PAD_LEFT: f64 = 48.0;
 /// Height of the month axis.
 pub const GRAPH_AXIS: f64 = 40.0;
 
-/// The geometry at `zoom` (TS `geometry`).
-pub fn geometry(zoom: f64, density: Density) -> GraphGeometry {
-    let base = match density {
-        Density::Compact => 104.0,
-        Density::Comfortable => 128.0,
-    };
+/// The geometry at `zoom` (TS `geometry`). Columns follow the zoom; rows follow it more
+/// slowly, because the text in them keeps its size.
+pub fn geometry(zoom: f64) -> GraphGeometry {
+    let lh = js_round(BASE_LH * (0.7 + 0.3 * zoom));
     GraphGeometry {
         cw: BASE_CW * zoom,
-        lh: js_round(base * (0.6 + 0.4 * zoom)),
+        lh,
+        star: lh - STAR_ROOM,
         axis: GRAPH_AXIS,
         pad_left: GRAPH_PAD_LEFT,
         zoom,
@@ -112,34 +108,36 @@ pub fn churn_known(c: &Commit, loaded: Option<Churn>) -> bool {
     c.churn.is_some() || loaded.is_some() || !is_object_id(&c.id)
 }
 
-/// The largest star, in pixels at 100 % zoom: about a third of a column, so neighbours never
-/// touch (TS `MAX_STAR`).
-pub const MAX_STAR: f64 = 32.0;
+/// The smallest star, as a share of the largest.
+const MIN_STAR_SHARE: f64 = 0.4;
 
-/// Star diameter in pixels (TS `nodeSize`). It grows with the logarithm of lines (or files)
-/// changed, so a 10,000-line commit is noticeably bigger than a 10-line one without swallowing
-/// its neighbours. Merges are small; real commits still loading get a neutral size.
+/// Star diameter in pixels (TS `nodeSize`), at most `max` ([`GraphGeometry::star`]). It grows
+/// with the logarithm of lines (or files) changed, so a 10,000-line commit is noticeably bigger
+/// than a 10-line one without covering the marks above and below it. Merges are the smallest;
+/// real commits still loading get a neutral size.
 #[expect(
     clippy::cast_precision_loss,
     reason = "line and file counts are far below 2^52"
 )]
-pub fn node_size(c: &Commit, loaded: Option<Churn>, size_by: SizeBy, zoom: f64) -> f64 {
-    if is_merge(c) {
-        return js_round(10.0 * zoom);
-    }
-    if size_by == SizeBy::Uniform {
-        return js_round(16.0 * zoom);
-    }
-    if !churn_known(c, loaded) {
-        return js_round(12.0 * zoom);
-    }
-    let ch = churn(c, loaded);
-    let v = if size_by == SizeBy::Files {
-        9.0 + 7.0 * (1.0 + ch.files as f64).log2()
+pub fn node_size(c: &Commit, loaded: Option<Churn>, size_by: SizeBy, max: f64) -> f64 {
+    // Where the commit stands between the smallest star (0) and the largest (1).
+    let weight = if is_merge(c) {
+        0.0
+    } else if size_by == SizeBy::Uniform {
+        0.3
+    } else if !churn_known(c, loaded) {
+        0.15
     } else {
-        9.0 + 5.5 * (1.0 + ch.add as f64 + ch.del as f64).log10()
+        let ch = churn(c, loaded);
+        if size_by == SizeBy::Files {
+            // About ten files make the largest star.
+            (1.0 + ch.files as f64).log2() / 3.3
+        } else {
+            // About 15,000 lines do.
+            (1.0 + ch.add as f64 + ch.del as f64).log10() / 4.2
+        }
     };
-    js_round(v.clamp(9.0, MAX_STAR) * zoom)
+    js_round(max * (MIN_STAR_SHARE + (1.0 - MIN_STAR_SHARE) * weight.min(1.0)))
 }
 
 /// The stellar class of a commit's size, used in labels and the detail panel (TS

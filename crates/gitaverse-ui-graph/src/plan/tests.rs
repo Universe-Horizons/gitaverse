@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use gitaverse_ui_model::graph::{MAX_STAR, lineage};
+use gitaverse_ui_model::graph::lineage;
 use gitaverse_ui_model::{BranchRef, SizeBy, initial_state};
 
 use super::*;
@@ -121,8 +121,8 @@ fn every_visible_commit_is_a_star_sized_by_its_lines() {
     assert_eq!(p.stars.len(), s.commits.len());
     for st in &p.stars {
         let c = s.commit(&st.id).unwrap();
-        assert_eq!(st.size, node_size(c, None, SizeBy::Lines, 1.0));
-        assert!(st.size <= MAX_STAR);
+        assert_eq!(st.size, node_size(c, None, SizeBy::Lines, p.metrics.g.star));
+        assert!(st.size <= p.metrics.g.star);
         assert_eq!(st.opacity, 1.0);
         assert!(st.name.starts_with(&format!("{}, ", c.msg)), "{}", st.name);
         assert!(
@@ -134,18 +134,20 @@ fn every_visible_commit_is_a_star_sized_by_its_lines() {
     // log(lines changed): the 3,550-line Electron update is bigger than a small commit.
     let big = star(&p, "c24");
     assert!(p.stars.iter().any(|st| st.size < big.size));
-    // Zoom scales stars and keeps the 32 px cap relative to it.
+    // Zoom scales stars with the room a row has for them.
     let mut zoomed = s.clone();
     zoomed.zoom = 2.0;
     let pz = plan(&zoomed, None, None);
+    assert!(pz.metrics.g.star > p.metrics.g.star);
     assert_eq!(
         star(&pz, "c24").size,
-        js_round_size(big.size, 2.0, &s, "c24")
+        node_size(
+            s.commit("c24").unwrap(),
+            None,
+            SizeBy::Lines,
+            pz.metrics.g.star
+        )
     );
-}
-
-fn js_round_size(_base: f64, zoom: f64, s: &AppState, id: &str) -> f64 {
-    node_size(s.commit(id).unwrap(), None, SizeBy::Lines, zoom)
 }
 
 #[test]
@@ -214,12 +216,10 @@ fn hovering_a_lane_dims_other_lanes() {
 #[test]
 fn labels_hide_when_columns_are_too_narrow_except_for_the_selected_and_hovered_star() {
     let mut s = demo();
-    assert!(
-        plan(&s, None, None)
-            .stars
-            .iter()
-            .all(|st| st.label.is_some())
-    );
+    // At 100 % every star has one, but for a merge whose chip says it merged.
+    for st in &plan(&s, None, None).stars {
+        assert_eq!(st.label.is_some(), st.chip.is_none(), "{}", st.id);
+    }
     s.zoom = 0.5;
     s.sel = Selection::Commit("c24".to_owned());
     s.hover_node = Some("c17".to_owned());
@@ -288,7 +288,8 @@ fn merge_commits_are_labelled_merge_and_real_commits_still_loading_are_blank() {
             del: "−300".to_owned()
         }
     );
-    assert!(loaded.size > 12.0);
+    let loading = plan(&demo(), None, None).metrics.g.star * 0.5;
+    assert!(loaded.size > loading, "{} vs {loading}", loaded.size);
     assert!(gitaverse_ui_model::Shared::ptr_eq(&before, &s.commits));
 }
 
@@ -417,8 +418,12 @@ fn stashes_hang_above_their_base_commit() {
     assert_eq!(p.stashes.len(), s.stashes.len());
     let first = &p.stashes[0];
     let base = star(&p, &s.stashes[0].base);
-    assert_eq!(first.x, base.cx + 16.0 + 6.0);
-    assert_eq!(first.y, base.cy - 18.0 - 6.0);
+    // Right of the star's click area, or of its pills, and in the pills' line.
+    assert!(first.centre.x > base.cx + base.target_size() / 2.0);
+    if !base.pills.is_empty() {
+        assert!(first.centre.x > base.pills_left + base.pills_width);
+    }
+    assert_eq!(first.centre.y, base.pills_top + 7.5);
     assert_eq!(first.label, format!("stash@{{0}}: {}", s.stashes[0].msg));
     assert_eq!(first.link.from.x, base.cx);
 }
@@ -553,14 +558,13 @@ fn a_frame_of_a_hundred_thousand_commits_plans_only_the_viewport() {
 
 /// The demo's c11 merged `feature/word-diff`, whose three commits are folded into it.
 #[test]
-fn a_merge_with_folded_work_shows_a_chip_under_its_label() {
+fn a_merge_with_folded_work_shows_a_chip_in_place_of_its_label() {
     let s = demo();
     let p = plan(&s, None, None);
     let merge = star(&p, "c11");
-    let label = merge.label.as_ref().expect("a label");
-    assert_eq!(label.stat, StarStat::Merge);
+    assert_eq!(merge.label, None, "the chip says it is a merge");
     let chip = merge.chip.as_ref().expect("a chip");
-    assert!(chip.top > label.top);
+    assert!(chip.top > merge.cy);
     assert!(chip.width <= p.metrics.g.cw * 2.0 - 8.0);
     assert_eq!(chip.merge, "c11");
     assert!(
@@ -606,14 +610,16 @@ fn search_finds_folded_commits_through_their_merge() {
     assert_eq!(Search::new(&s).count_label(), "1 found");
 }
 
-/// Folding puts merges side by side: their chips alternate between two lines.
+/// Folding puts merges side by side: their chips take turns below and above the stars.
 #[test]
-fn chips_of_neighbouring_merges_take_turns_on_two_lines() {
+fn chips_of_neighbouring_merges_take_turns_below_and_above_their_stars() {
     let mut s = demo();
     let mut folds = s.folds.to_vec();
     let mut commits = s.commits.to_vec();
     for id in ["c12", "c13"] {
         let c = commits.iter_mut().find(|c| c.id == id).unwrap();
+        // Tags would take the room above the star.
+        c.tags.clear();
         c.parents.push(format!("{id}-side"));
         c.lane = 2;
         folds.push(Fold {
@@ -626,13 +632,63 @@ fn chips_of_neighbouring_merges_take_turns_on_two_lines() {
             }],
         });
     }
-    // c11, c12 and c13 are neighbours on develop.
+    for (col, id) in (10..).zip(["c11", "c12", "c13"]) {
+        commits.iter_mut().find(|c| c.id == id).unwrap().col = col;
+    }
     s.commits = commits.into();
     s.folds = folds.into();
     let p = plan(&s, None, None);
-    let top = |id: &str| star(&p, id).chip.as_ref().unwrap().top;
-    assert!(top("c12") > top("c11"));
-    assert_eq!(top("c13"), top("c11"));
+    let above = |id: &str| {
+        let star = star(&p, id);
+        star.chip.as_ref().unwrap().top < star.cy
+    };
+    assert_eq!(
+        ["c11", "c12", "c13"].map(above),
+        [false, true, false],
+        "every second column goes above"
+    );
+}
+
+/// A line that leaves a star downwards must not make its label hard to read.
+#[test]
+fn a_label_gets_a_ground_where_an_edge_goes_from_lane_to_lane() {
+    let s = demo();
+    let p = plan(&s, None, None);
+    let mut both = [0, 0];
+    for st in &p.stars {
+        let Some(label) = &st.label else { continue };
+        let c = s.commit(&st.id).unwrap();
+        let leaves_down = s
+            .commits
+            .iter()
+            .any(|k| k.parents.first() == Some(&c.id) && p.metrics.y(k.lane) > p.metrics.y(c.lane));
+        if leaves_down {
+            assert!(label.over_edge, "{}", st.id);
+        }
+        both[usize::from(label.over_edge)] += 1;
+    }
+    assert!(both[0] > 0 && both[1] > 0, "{both:?}");
+}
+
+/// Edges that pass wholly above or below the visible rows are not planned.
+#[test]
+fn edges_between_rows_out_of_sight_are_left_out() {
+    let s = demo();
+    let all = plan(&s, None, None);
+    let mut vp = all.viewport;
+    vp.height = all.metrics.row_top(1);
+    let first_row = plan(&s, None, Some(vp));
+    let on_first = all.metrics.vis[0];
+    let expected = all
+        .edges
+        .iter()
+        .filter(|e| {
+            let lane = |id: &str| s.commit(id).unwrap().lane;
+            lane(&e.child) == on_first || lane(&e.parent) == on_first
+        })
+        .count();
+    assert!(expected > 0 && expected < all.edges.len());
+    assert_eq!(first_row.edges.len(), expected);
 }
 
 #[test]

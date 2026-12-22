@@ -32,7 +32,7 @@ use gpui::{
 
 const WIDTH: f32 = 1440.0;
 const HEIGHT: f32 = 1600.0;
-const SHORT_HEIGHT: f32 = 640.0;
+const SHORT_HEIGHT: f32 = 340.0;
 
 struct Ui<'a> {
     store: Arc<AppStore>,
@@ -60,7 +60,7 @@ fn open(cx: &mut TestAppContext) -> Ui<'_> {
     open_with(cx, initial_state(false))
 }
 
-/// The demo window at a laptop height: the graph area shows about three lanes, so the lanes
+/// The demo window made low: the graph area shows about three lanes, so the lanes
 /// scroll.
 fn open_short(cx: &mut TestAppContext) -> Ui<'_> {
     let ui = open(cx);
@@ -314,6 +314,39 @@ fn clicking_a_star_selects_it_and_right_click_opens_the_commit_menu(cx: &mut Tes
         (f64::from(f32::from(c.x)), f64::from(f32::from(c.y)))
     );
     assert_eq!(ui.st().hover_node, None);
+}
+
+/// Rows are low, so a small star's click area is what keeps it easy to hit: 24 px at least,
+/// up to its corners, and never into the next row.
+#[gpui::test]
+fn a_star_takes_clicks_in_24_px_of_its_own_row_at_every_zoom(cx: &mut TestAppContext) {
+    for zoom in [3.0, 1.0, 0.5] {
+        let mut state = initial_state(false);
+        state.zoom = zoom;
+        let mut ui = open_with(cx, state);
+        let commits = ui.st().commits.clone();
+        let mut seen = 0;
+        for c in commits.iter() {
+            let Some(star) = ui.bounds(&format!("star-{}", c.id)) else {
+                continue;
+            };
+            let row = ui.must(&format!("lane-row-{}", c.lane));
+            assert!(star.size.width >= px(24.0) && star.size.height >= px(24.0));
+            assert!(
+                star.top() >= row.top() && star.bottom() <= row.bottom(),
+                "{} at {zoom}: {star:?} in {row:?}",
+                c.id
+            );
+            seen += 1;
+        }
+        assert!(seen > 0);
+        // A corner of the area is part of it.
+        let star = ui.must(&format!("star-{ELECTRON}"));
+        let corner = point(star.left() + px(1.0), star.top() + px(1.0));
+        ui.window.simulate_click(corner, Modifiers::none());
+        ui.settle();
+        assert_eq!(ui.st().sel, Selection::Commit(ELECTRON.to_owned()));
+    }
 }
 
 #[gpui::test]

@@ -16,17 +16,23 @@ use std::collections::BTreeMap;
 use gitaverse_ui_model::demo::{DEMO_NOW, churn, lane as demo_lane, relative_date, short_sha};
 use gitaverse_ui_model::fold::{chip_label, commits_label, fold_a11y, fold_churn};
 use gitaverse_ui_model::graph::{
-    Density, GraphGeometry, PathCommand, Point, STAR_GRADIENT, StarStopColor, churn_known, col_x,
-    edge_path, geometry, is_merge, kfmt, matches_search, node_size, remote_markers,
+    GraphGeometry, PathCommand, Point, STAR_GRADIENT, StarStopColor, churn_known, col_x, edge_path,
+    geometry, is_merge, kfmt, matches_search, node_size, remote_markers,
 };
 use gitaverse_ui_model::{AppState, Commit, Fold, Selection, StageState};
 use gitaverse_ui_theme::{IconName, Theme, css_color};
 use gpui::Rgba;
 
 use crate::index::GraphIndex;
+use crate::row::{self, Mark, Row};
 
 /// Content drawn past the visible edges, so labels and pills of stars just outside still show.
 const CULL_MARGIN: f64 = 160.0;
+/// And at least this many columns: a chip reaches over one, and the two commits next to it
+/// decide where it ends.
+const CULL_COLUMNS: f64 = 3.0;
+/// An edge's glow reaches this far from its line.
+const GLOW_REACH: f64 = 6.0;
 /// The canvas extends this far past the working-changes node (TS `X(wipCol) + 220`).
 const TRAILING_SPACE: f64 = 220.0;
 /// Space under the last lane (TS `gh = … + 12`).
@@ -39,18 +45,10 @@ pub const WIP_RADIUS: f64 = 13.0;
 const LABEL_MIN_COLUMN: f64 = 64.0;
 /// A merge's chip may take two columns, and at least this much when zoomed out.
 const CHIP_MIN_WIDTH: f64 = 120.0;
-/// The chip's text: the advance of one character of the 9.5 px monospace font.
-const CHIP_CHAR: f64 = 5.8;
-/// The chip around its text: padding, merge icon, gap and border.
-const CHIP_CHROME: f64 = 29.0;
-/// A chip's height and the space under it (`pill::CHIP_HEIGHT` plus 4 px).
-const CHIP_LINE: f64 = 22.0;
-/// The chips start under the star's label line.
-const CHIP_BELOW_LABEL: f64 = 17.0;
-/// Lines the chips of neighbouring merges alternate on.
-const CHIP_LINES: usize = 2;
-/// Space kept between two chips on a line.
-const CHIP_GAP: f64 = 6.0;
+/// The working-changes node with its selection ring reaches this far from its centre.
+const WIP_REACH: f64 = 18.0;
+/// A star takes clicks at least this wide, however small it is drawn.
+const MIN_TARGET: f64 = 24.0;
 
 /// The visible part of the canvas, in content pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,7 +91,7 @@ impl GraphMetrics {
         reason = "column and lane counts are far below 2^52"
     )]
     pub fn new(s: &AppState, index: &GraphIndex) -> Self {
-        let g = geometry(s.zoom, Density::Comfortable);
+        let g = geometry(s.zoom);
         let vis = s.visible_lanes();
         let lane_y = vis
             .iter()
@@ -135,6 +133,11 @@ impl GraphMetrics {
         self.g.axis + k as f64 * self.g.lh
     }
 
+    /// How far past the visible edges content is planned.
+    fn margin(&self) -> f64 {
+        CULL_MARGIN.max(self.g.cw * CULL_COLUMNS)
+    }
+
     /// The columns whose stars may show in `vp` (with a margin for labels and pills).
     #[expect(
         clippy::cast_possible_truncation,
@@ -142,7 +145,7 @@ impl GraphMetrics {
         reason = "clamped to the u32 column range first"
     )]
     pub fn column_range(&self, vp: &Viewport) -> (u32, u32) {
-        let margin = CULL_MARGIN.max(self.g.cw);
+        let margin = self.margin();
         let to_col = |x: f64| ((x - self.g.pad_left) / self.g.cw).clamp(0.0, f64::from(u32::MAX));
         let lo = to_col(vp.x - margin).floor() as u32;
         let hi = to_col(vp.x + vp.width + margin).ceil() as u32;
@@ -203,10 +206,8 @@ pub struct DashedLine {
 pub struct StashPlan {
     /// Stash index (`stash@{i}`).
     pub index: usize,
-    /// Left edge of the 11 px diamond's box.
-    pub x: f64,
-    /// Top edge of the box.
-    pub y: f64,
+    /// The diamond's centre.
+    pub centre: Point,
     /// The dotted link from the base commit.
     pub link: DashedLine,
     /// 0.2 when another lane is hovered, else 1.
@@ -231,17 +232,20 @@ pub enum StarStat {
     Empty,
 }
 
-/// The label under a star.
+/// The label under a star. A merge with a chip has none: the chip says it merged.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarLabel {
     /// Centre x.
     pub cx: f64,
     /// Top edge.
     pub top: f64,
-    /// Width (`g.cw - 8`).
+    /// The most it may take (`g.cw - 8`).
     pub width: f64,
     /// Content.
     pub stat: StarStat,
+    /// Whether an edge from one lane to another may run behind it: it is then drawn on a
+    /// ground of its own, so that it stays readable.
+    pub over_edge: bool,
 }
 
 /// What kind of ref a pill shows (its icon and colours).
@@ -290,9 +294,9 @@ pub struct Pill {
 }
 
 /// The chip of a merge commit with folded work (Rust addition,
-/// [`gitaverse_ui_model::fold`]): `feature/x · 3 commits · +120 −14` under the star's label.
-/// Merges side by side (folding puts them in neighbouring columns) put their chips on
-/// alternate lines, so they do not cover each other.
+/// [`gitaverse_ui_model::fold`]): `feature/x · 3 commits · +120 −14` in place of the star's
+/// label. Merges side by side (folding puts them in neighbouring columns) put their chips
+/// below and above their stars in turn, so they do not cover each other.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChipPlan {
     /// The merge commit.
@@ -301,11 +305,12 @@ pub struct ChipPlan {
     pub label: String,
     /// Its accessible name and tooltip: `Show 3 commits merged from feature/x`.
     pub title: String,
-    /// Centre x.
+    /// Centre x: the star's, or beside it when a neighbour's marks leave more room there.
     pub cx: f64,
     /// Top edge.
     pub top: f64,
-    /// Width: the text's, at most two columns (longer text is cut with an ellipsis).
+    /// Width: the text's, at most two columns and up to the marks of the commits beside it
+    /// (longer text is cut with an ellipsis).
     pub width: f64,
 }
 
@@ -370,7 +375,11 @@ pub struct StarPlan {
     pub pills: Vec<Pill>,
     /// The chip of the work folded into this merge commit.
     pub chip: Option<ChipPlan>,
-    /// Top of the pill row (TS `y - sz / 2 - 19`).
+    /// Left edge of the pill row.
+    pub pills_left: f64,
+    /// Its width.
+    pub pills_width: f64,
+    /// Its top edge.
     pub pills_top: f64,
     /// Accessible name, one row per commit (rust-coding-standards.md §15.5, ADR-0006 decision
     /// 5): `Summary, author, relative date, refs, lane <lane>`, with a merge's folded work
@@ -405,6 +414,11 @@ impl StarPlan {
     /// The drawn diameter (size × scale).
     pub fn drawn_size(&self) -> f64 {
         self.size * self.scale
+    }
+
+    /// The side of the square that takes its clicks, centred on it.
+    pub fn target_size(&self) -> f64 {
+        self.drawn_size().max(MIN_TARGET)
     }
 }
 
@@ -704,8 +718,8 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
     let search = Search::new(s);
     let hl = s.hover_lane;
     let (lo, hi) = m.column_range(&vp);
-    let x_min = vp.x - CULL_MARGIN.max(geo.cw);
-    let x_max = vp.x + vp.width + CULL_MARGIN.max(geo.cw);
+    let x_min = vp.x - m.margin();
+    let x_max = vp.x + vp.width + m.margin();
     let y_visible = |y: f64| y >= vp.y - geo.lh && y <= vp.y + vp.height + geo.lh;
     let in_related = |pos: usize| related.is_none_or(|r| r.get(pos).copied().unwrap_or(false));
     // A folded commit is shown selected through its merge.
@@ -715,8 +729,9 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             .or_else(|| s.fold_of(id).and_then(|f| index.position(&f.merge)))
     });
 
-    // Edges.
+    // Edges, and the columns where one goes from lane to lane: from left, to right, top, bottom.
     let mut edges = Vec::new();
+    let mut crossings: Vec<[f64; 4]> = Vec::new();
     for e in index.edges_in(lo, hi) {
         let (Some(c), Some(p)) = (s.commits.get(e.child), s.commits.get(e.parent)) else {
             continue;
@@ -732,6 +747,10 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             x: m.x(f64::from(c.col)),
             y: y2,
         };
+        // An edge stays between the lines of its two lanes.
+        if y1.max(y2) + GLOW_REACH < vp.y || y1.min(y2) - GLOW_REACH > vp.y + vp.height {
+            continue;
+        }
         #[expect(clippy::float_cmp, reason = "TS compares lane ys exactly")]
         let same_lane = y1 == y2;
         let color = if same_lane || e.first_parent {
@@ -739,6 +758,15 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
         } else {
             lane_color(s, p.lane, tokens)
         };
+        if !same_lane {
+            // `edge_path` bends in the column after the parent, or before the merge.
+            let (left, right) = if e.first_parent {
+                (from.x, to.x.min(from.x + geo.cw))
+            } else {
+                (from.x.max(to.x - geo.cw), to.x)
+            };
+            crossings.push([left, right, y1.min(y2), y1.max(y2)]);
+        }
         let dim = (related.is_some() && !(in_related(e.child) && in_related(e.parent)))
             || hl.is_some_and(|h| c.lane != h && p.lane != h)
             || (search.active() && !(search.matches(c) && search.matches(p)));
@@ -782,43 +810,12 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
         _ => None,
     };
 
-    // Stashes.
-    let mut stashes = Vec::new();
+    // The stashes of each commit, by its position.
+    let mut stashes_at: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (i, st) in s.stashes.iter().enumerate() {
-        let Some(b) = index.position(&st.base).and_then(|p| s.commits.get(p)) else {
-            continue;
-        };
-        let Some(by) = m.y(b.lane) else {
-            continue;
-        };
-        let bx = m.x(f64::from(b.col));
-        let x = bx + 16.0 * s.zoom + 6.0;
-        let y = by - 18.0 * s.zoom - 6.0;
-        if x < x_min || bx > x_max {
-            continue;
+        if let Some(pos) = index.position(&st.base) {
+            stashes_at.entry(pos).or_default().push(i);
         }
-        stashes.push(StashPlan {
-            index: i,
-            x,
-            y,
-            link: DashedLine {
-                from: Point { x: bx, y: by },
-                to: Point {
-                    x: x + 5.0,
-                    y: y + 5.0,
-                },
-                color: tokens.muted,
-                width: 1.0,
-                dash: (1.0, 3.0),
-                round: false,
-            },
-            alpha: if hl.is_some_and(|h| b.lane != h) {
-                0.2
-            } else {
-                1.0
-            },
-            label: format!("stash@{{{i}}}: {}", st.msg),
-        });
     }
 
     // Stars.
@@ -826,8 +823,8 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
     let show_all_labels = geo.cw >= LABEL_MIN_COLUMN;
     let now = if s.repo.is_some() { now_ms } else { DEMO_NOW };
     let mut stars = Vec::new();
-    // Per lane, the right edge of the last chip on each line (stars come in column order).
-    let mut chip_ends: Vec<(usize, [f64; CHIP_LINES])> = Vec::new();
+    // What each star puts on its row; `row::arrange` says where.
+    let mut marks: Vec<Mark> = Vec::new();
     for (rank, pos) in index.ranked_commits_in(lo, hi) {
         let Some(c) = s.commits.get(pos) else {
             continue;
@@ -844,41 +841,16 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
         let in_focus =
             in_related(pos) && hl.is_none_or(|h| c.lane == h) && search.matches_drawn(c, fold);
         let loaded = s.loaded_churn(&c.id);
-        let size = node_size(c, loaded, s.size_by, s.zoom);
+        let size = node_size(c, loaded, s.size_by, geo.star);
         let cx = m.x(f64::from(c.col));
-        let label_top = y + size / 2.0 + 6.0;
+        let row = Row { y, lh: geo.lh };
+        // The chip's place comes with the row's arrangement below.
         let chip = fold.map(|f| {
             let churn = fold_churn(f, loaded.or(c.churn), |x| {
                 churn_known(x, s.loaded_churn(&x.id)).then(|| churn(x, s.loaded_churn(&x.id)))
             });
             let label = chip_label(f, churn);
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "a label of a few dozen characters"
-            )]
-            let text = label.chars().count() as f64 * CHIP_CHAR;
-            let width = (text + CHIP_CHROME).min((geo.cw * 2.0 - 8.0).max(CHIP_MIN_WIDTH));
-            let left = cx - width / 2.0;
-            let k = chip_ends
-                .iter()
-                .position(|(l, _)| *l == c.lane)
-                .unwrap_or_else(|| {
-                    chip_ends.push((c.lane, [f64::NEG_INFINITY; CHIP_LINES]));
-                    chip_ends.len() - 1
-                });
-            let ends = &mut chip_ends[k].1;
-            // The first line with room, else the one that frees up first.
-            let line = ends
-                .iter()
-                .position(|&end| left >= end + CHIP_GAP)
-                .unwrap_or_else(|| {
-                    (0..CHIP_LINES)
-                        .min_by(|&a, &b| ends[a].total_cmp(&ends[b]))
-                        .unwrap_or(0)
-                });
-            ends[line] = left + width;
-            #[expect(clippy::cast_precision_loss, reason = "one of two lines")]
-            let top = label_top + CHIP_BELOW_LABEL + line as f64 * CHIP_LINE;
+            let width = row::chip_width(&label).min((geo.cw * 2.0 - 8.0).max(CHIP_MIN_WIDTH));
             ChipPlan {
                 merge: c.id.clone(),
                 label,
@@ -893,26 +865,37 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
                     format!("Show {} {}", commits_label(f.commits.len()), f.name)
                 },
                 cx,
-                top,
+                top: row.below(size, row::CHIP_HEIGHT),
                 width,
             }
         });
-        let label = (selected || hovered || show_all_labels).then(|| {
+        let stat = if is_merge(c) {
+            StarStat::Merge
+        } else if churn_known(c, loaded) {
             let ch = churn(c, loaded);
+            StarStat::Churn {
+                add: format!("+{}", kfmt(ch.add)),
+                del: format!("−{}", kfmt(ch.del)),
+            }
+        } else {
+            StarStat::Empty
+        };
+        let label_max = geo.cw - 8.0;
+        let label_width = row::label_width(&stat).min(label_max);
+        let label = (chip.is_none() && (selected || hovered || show_all_labels)).then(|| {
+            let top = row.below(size, row::LABEL_HEIGHT);
+            let half = label_width / 2.0;
             StarLabel {
                 cx,
-                top: label_top,
-                width: geo.cw - 8.0,
-                stat: if is_merge(c) {
-                    StarStat::Merge
-                } else if churn_known(c, loaded) {
-                    StarStat::Churn {
-                        add: format!("+{}", kfmt(ch.add)),
-                        del: format!("−{}", kfmt(ch.del)),
-                    }
-                } else {
-                    StarStat::Empty
-                },
+                top,
+                width: label_max,
+                stat,
+                over_edge: crossings.iter().any(|&[left, right, high, low]| {
+                    left < cx + half
+                        && right > cx - half
+                        && high < top + row::LABEL_HEIGHT
+                        && low > top
+                }),
             }
         });
         let mut pills: Vec<Pill> = c
@@ -942,6 +925,16 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             merged.as_deref(),
             s.lane_name_at(c),
         );
+        let pills_width = row::pills_width(&pills);
+        marks.push(Mark {
+            lane: c.lane,
+            col: c.col,
+            cx,
+            pills: pills_width,
+            stashes: stashes_at.get(&pos).map_or(0, Vec::len),
+            label: label_width,
+            chip: chip.as_ref().map(|chip| chip.width),
+        });
         stars.push(StarPlan {
             pos,
             rank,
@@ -962,13 +955,65 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             hovered,
             glow: star_glow(size, selected, hovered),
             label,
-            pills_top: y - size / 2.0 - 19.0,
+            pills_left: cx - pills_width / 2.0,
+            pills_width,
+            pills_top: row.above(size, row::PILL_HEIGHT),
             pills,
             chip,
             name,
             description: format!("Commit {}", short_sha(&c.id)),
         });
     }
+
+    let node = wip_y.map(|_| (m.wip_lane, wip_x - WIP_REACH));
+    let mut stashes = Vec::new();
+    for (star, place) in stars.iter_mut().zip(row::arrange(&marks, geo.cw, node)) {
+        star.pills_left = place.pills_left;
+        if let (Some(chip), Some(at)) = (&mut star.chip, place.chip) {
+            chip.cx = at.cx;
+            chip.width = at.width;
+            if at.above {
+                chip.top = Row {
+                    y: star.cy,
+                    lh: geo.lh,
+                }
+                .above(star.size, row::CHIP_HEIGHT);
+            }
+        }
+        // The stash markers stand in the line of the pills, right of them.
+        let Some(at_star) = stashes_at.get(&star.pos) else {
+            continue;
+        };
+        let dim = hl.is_some_and(|h| s.commits.get(star.pos).is_some_and(|c| c.lane != h));
+        for (k, &i) in at_star.iter().enumerate() {
+            let Some(st) = s.stashes.get(i) else {
+                continue;
+            };
+            let centre = Point {
+                x: row::stash_centre(place.stash_left, k),
+                y: star.pills_top + row::PILL_HEIGHT / 2.0,
+            };
+            stashes.push(StashPlan {
+                index: i,
+                centre,
+                link: DashedLine {
+                    from: Point {
+                        x: star.cx,
+                        y: star.cy,
+                    },
+                    to: centre,
+                    color: tokens.muted,
+                    width: 1.0,
+                    dash: (1.0, 3.0),
+                    round: false,
+                },
+                alpha: if dim { 0.2 } else { 1.0 },
+                label: format!("stash@{{{i}}}: {}", st.msg),
+            });
+        }
+    }
+    // Newest stash first, as Git lists them, whatever the order of their commits.
+    stashes.sort_unstable_by_key(|st| st.index);
 
     // The selection halo.
     let halo = match &s.sel {
@@ -979,7 +1024,7 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
                 id: c.id.clone(),
                 cx,
                 cy: y,
-                size: node_size(c, s.loaded_churn(&c.id), s.size_by, s.zoom) + 12.0,
+                size: node_size(c, s.loaded_churn(&c.id), s.size_by, geo.star) + 12.0,
                 color: s
                     .lanes
                     .get(c.lane)

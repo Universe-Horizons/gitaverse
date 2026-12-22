@@ -128,11 +128,11 @@ pub(crate) fn paint_frame(
         if let Some(line) = &plan.wip_line {
             paint_capsule_dashes(window, map, line);
         }
-        // Stash links and diamonds (TS `.stash-node`: an 11 px square turned 45°).
+        // Stash links and diamonds (TS `.stash-node`: a square turned 45°).
         for st in &plan.stashes {
             paint_dashed(window, map, &st.link);
             let half = gm::STASH_HALF;
-            let c = map.at(st.x + half, st.y + half);
+            let c = map.graph_point(st.centre);
             let r = pxf(half * std::f64::consts::SQRT_2);
             let corners = [
                 point(c.x, c.y - r),

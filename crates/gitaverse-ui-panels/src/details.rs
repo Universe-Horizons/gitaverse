@@ -53,10 +53,13 @@ pub fn is_signed(c: &Commit) -> bool {
 /// The tooltip of the "Verified" mark.
 pub const SIGNATURE_TITLE: &str = "Good SSH signature · ed25519";
 
-/// The diameter of the star next to the churn, in pixels: the graph's size at 100 %, between
-/// 12 and 48. `c` is the commit with what was loaded for it ([`AppState::detailed`]).
+/// The largest star next to the churn: larger than the graph's, which share a row with labels.
+const MAX_STAR_PX: f64 = 30.0;
+
+/// The diameter of the star next to the churn, in pixels: it grows as the graph's do, from 12
+/// to 30. `c` is the commit with what was loaded for it ([`AppState::detailed`]).
 pub fn star_px(c: &Commit, size_by: SizeBy) -> f64 {
-    node_size(c, None, size_by, 1.0).clamp(12.0, 48.0)
+    node_size(c, None, size_by, MAX_STAR_PX)
 }
 
 /// `1 changed file`, `3 changed files`.

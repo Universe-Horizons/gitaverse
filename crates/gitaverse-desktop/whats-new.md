@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### Improved: More branches on screen
+<!-- id: graph-lower-rows; icon: account_tree -->
+The rows of the commit graph are much lower: a laptop screen now shows ten branches where it showed four. The names, tags, sizes and merged work of each branch stay readable, and zooming still makes the rows higher or lower.
+
 ### New: The key flows of a repository, with Claude
 <!-- id: architecture-flows; show: analysis-settings; icon: auto_awesome -->
 On the Flows tab of Architecture, press **Find flows with Claude** to see how sign-in, payments and webhooks work, as sequence diagrams. You see the files, the lines and the exact prompt first, every time, and choose what goes; nothing is sent before you press **Send**.

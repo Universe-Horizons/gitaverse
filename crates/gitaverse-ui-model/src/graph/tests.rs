@@ -16,11 +16,10 @@ fn by_id(id: &str) -> Commit {
 
 #[test]
 fn computes_geometry_and_clamps_zoom() {
-    let g = geometry(1.0, Density::Comfortable);
+    let g = geometry(1.0);
     assert!((g.cw - 96.0).abs() < f64::EPSILON);
-    assert!((g.lh - 128.0).abs() < f64::EPSILON);
-    assert!((geometry(1.0, Density::Compact).lh - 104.0).abs() < f64::EPSILON);
-    assert!((geometry(2.0, Density::Comfortable).lh - (128.0_f64 * 1.4).round()).abs() < 1e-9);
+    assert!((g.lh - 46.0).abs() < f64::EPSILON);
+    assert!((geometry(2.0).lh - (46.0_f64 * 1.3).round()).abs() < 1e-9);
     assert!((col_x(&g, 2.0) - (48.0 + 192.0)).abs() < f64::EPSILON);
     assert!((clamp_zoom(10.0) - 3.0).abs() < f64::EPSILON);
     assert!((clamp_zoom(0.1) - 0.5).abs() < f64::EPSILON);
@@ -45,24 +44,60 @@ fn finds_lane_heads_and_lane_commits() {
 }
 
 #[test]
-fn sizes_stars_by_the_logarithm_of_lines_or_files_capped_so_neighbours_never_touch() {
-    let size = |id: &str, by: SizeBy, zoom: f64| node_size(&by_id(id), None, by, zoom);
-    assert!((size("c12", SizeBy::Lines, 1.0) - 10.0).abs() < f64::EPSILON);
-    // c24 changes 3,550 lines: big, but capped well below a 96 px column.
-    let expected = (9.0 + 5.5 * 3551_f64.log10()).round();
-    assert!((size("c24", SizeBy::Lines, 1.0) - expected).abs() < f64::EPSILON);
-    assert!(size("c24", SizeBy::Lines, 1.0) <= MAX_STAR);
-    assert!(size("c26", SizeBy::Lines, 1.0) < size("c24", SizeBy::Lines, 1.0));
-    assert!((size("c3", SizeBy::Uniform, 2.0) - 32.0).abs() < f64::EPSILON);
+fn a_row_is_low_and_grows_slower_than_the_columns() {
+    let row = |zoom: f64| geometry(zoom).lh;
+    assert!(row(MIN_ZOOM) < row(1.0) && row(1.0) < row(2.0) && row(2.0) < row(MAX_ZOOM));
+    for zoom in [MIN_ZOOM, 0.7, 1.0, 1.6, 2.0, MAX_ZOOM] {
+        let g = geometry(zoom);
+        // The star leaves room above and below it, and does not reach the next column.
+        assert!(
+            g.star >= 10.0 && g.star <= g.lh - 26.0,
+            "{zoom}: {}",
+            g.star
+        );
+        assert!(g.star < g.cw / 2.0, "{zoom}: {}", g.star);
+    }
+}
+
+#[test]
+fn sizes_stars_by_the_logarithm_of_lines_or_files_up_to_the_largest() {
+    let max = geometry(1.0).star;
+    let size = |id: &str, by: SizeBy, max: f64| node_size(&by_id(id), None, by, max);
+    // c12 is a merge: the smallest star there is.
+    assert!((size("c12", SizeBy::Lines, max) - (max * 0.4).round()).abs() < f64::EPSILON);
+    // c24 changes 3,550 lines: big, but not the biggest.
+    let expected = (max * (0.4 + 0.6 * 3551_f64.log10() / 4.2)).round();
+    assert!((size("c24", SizeBy::Lines, max) - expected).abs() < f64::EPSILON);
+    assert!(size("c26", SizeBy::Lines, max) < size("c24", SizeBy::Lines, max));
+    assert!((size("c3", SizeBy::Uniform, 50.0) - 29.0).abs() < f64::EPSILON);
     let files = f64::from(u32::try_from(files_for(&by_id("c3")).len()).unwrap());
-    let expected = (9.0 + 7.0 * (1.0 + files).log2()).round();
-    assert!((size("c3", SizeBy::Files, 1.0) - expected).abs() < f64::EPSILON);
+    let expected = (max * (0.4 + 0.6 * (1.0 + files).log2() / 3.3)).round();
+    assert!((size("c3", SizeBy::Files, max) - expected).abs() < f64::EPSILON);
     for c in commits() {
         for by in [SizeBy::Lines, SizeBy::Files, SizeBy::Uniform] {
-            let n = node_size(&c, None, by, 1.0);
-            assert!(n <= MAX_STAR, "{} {by:?}: {n}", c.id);
-            assert!(n >= 9.0, "{} {by:?}: {n}", c.id);
+            let n = node_size(&c, None, by, max);
+            assert!(n <= max, "{} {by:?}: {n}", c.id);
+            assert!(n >= 7.0, "{} {by:?}: {n}", c.id);
         }
+    }
+}
+
+#[test]
+fn a_big_commit_still_looks_bigger_than_a_small_one() {
+    for zoom in [MIN_ZOOM, 1.0, MAX_ZOOM] {
+        let size = |lines: u64| {
+            let c = Commit {
+                churn: Some(Churn {
+                    add: lines,
+                    del: 0,
+                    files: 1,
+                }),
+                ..by_id("c3")
+            };
+            node_size(&c, None, SizeBy::Lines, geometry(zoom).star)
+        };
+        assert!(size(10_000) >= 1.5 * size(10), "zoom {zoom}");
+        assert!(size(10) < size(300) && size(300) < size(10_000));
     }
 }
 
@@ -72,21 +107,22 @@ fn real_commits_whose_size_is_still_loading_get_a_neutral_small_star() {
         id: "a".repeat(40),
         ..by_id("c3")
     };
-    assert!((node_size(&real, None, SizeBy::Lines, 1.0) - 12.0).abs() < f64::EPSILON);
-    let size = Churn {
+    let size = |c: &Commit, loaded: Option<Churn>| node_size(c, loaded, SizeBy::Lines, 100.0);
+    assert!((size(&real, None) - 49.0).abs() < f64::EPSILON);
+    let churn = Churn {
         add: 1000,
         del: 0,
         files: 3,
     };
-    let expected = (9.0 + 5.5 * 1001_f64.log10()).round();
+    let expected = (100.0 * (0.4 + 0.6 * 1001_f64.log10() / 4.2)).round();
     // Loaded beside the history (`AppState::extras`) or carried by the commit itself.
-    assert!((node_size(&real, Some(size), SizeBy::Lines, 1.0) - expected).abs() < f64::EPSILON);
-    assert_eq!(size_class(&real, Some(size)), "giant");
+    assert!((size(&real, Some(churn)) - expected).abs() < f64::EPSILON);
+    assert_eq!(size_class(&real, Some(churn)), "giant");
     let loaded = Commit {
-        churn: Some(size),
+        churn: Some(churn),
         ..real
     };
-    assert!((node_size(&loaded, None, SizeBy::Lines, 1.0) - expected).abs() < f64::EPSILON);
+    assert!((size(&loaded, None) - expected).abs() < f64::EPSILON);
 }
 
 #[test]
@@ -296,7 +332,7 @@ fn collects_ancestors_and_descendants() {
 
 #[test]
 fn draws_straight_fork_and_merge_edges() {
-    let g = geometry(1.0, Density::Comfortable);
+    let g = geometry(1.0);
     let p = |x, y| Point { x, y };
     assert_eq!(
         path_to_svg(&edge_path(&g, p(0.0, 10.0), p(96.0, 10.0), true)),
@@ -311,7 +347,7 @@ fn draws_straight_fork_and_merge_edges() {
 
 #[test]
 fn places_one_tick_per_month() {
-    let ticks = month_ticks(&geometry(1.0, Density::Comfortable), &commits());
+    let ticks = month_ticks(&geometry(1.0), &commits());
     assert_eq!(ticks[0].label, "Apr 2026");
     let labels: HashSet<&str> = ticks.iter().map(|t| t.label.as_str()).collect();
     assert_eq!(labels.len(), ticks.len());

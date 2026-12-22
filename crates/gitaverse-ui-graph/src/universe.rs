@@ -75,8 +75,9 @@ const HALO_PERIOD: Duration = Duration::from_millis(2200);
 const TIP_FADE: Duration = Duration::from_millis(120);
 /// Pixels per wheel line when the platform reports lines.
 const WHEEL_LINE: f32 = 20.0;
-/// Width of the box a star's pill row is centred in.
-const PILL_ROW_WIDTH: f64 = 480.0;
+/// How much of what is behind a label or an empty pill its ground covers: enough to read the
+/// text where an edge runs behind it.
+const GROUND_ALPHA: f32 = 0.82;
 
 /// The column under the pointer stays put while zooming (TS `ZoomAnchor`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -843,9 +844,26 @@ impl Universe {
             );
         }
 
+        // Stars: label, pills and the interactive target (the body is painted).
+        for star in &plan.stars {
+            if let Some(label) = &star.label {
+                kids.push(star_label(star, label, vp, tokens));
+            }
+            if !star.pills.is_empty() {
+                kids.push(pill_row(star, vp, tokens));
+            }
+            kids.push(Self::star_target(star, vp, cx));
+        }
+        // The chips over every star's click area: a chip may reach under the next star.
+        for star in &plan.stars {
+            if let Some(chip) = &star.chip {
+                kids.push(self.fold_chip(star, chip, vp, tokens, cx));
+            }
+        }
+
         // Stash markers (the diamonds are painted; these are their targets).
         for st in &plan.stashes {
-            let (x, y) = local(st.x, st.y);
+            let (x, y) = local(st.centre.x, st.centre.y);
             let app = self.app(cx);
             let label = st.label.clone();
             let i = st.index;
@@ -857,8 +875,8 @@ impl Universe {
                     .aria_label(label.clone())
                     .tooltip(tooltip(label.clone()))
                     .absolute()
-                    .left(x)
-                    .top(y)
+                    .left(x - cm::STASH_NODE / 2.0)
+                    .top(y - cm::STASH_NODE / 2.0)
                     .size(cm::STASH_NODE)
                     .opacity(st.alpha)
                     .cursor_pointer()
@@ -879,20 +897,6 @@ impl Universe {
                     })
                     .into_any_element(),
             );
-        }
-
-        // Stars: label, pills and the interactive target (the body is painted).
-        for star in &plan.stars {
-            if let Some(label) = &star.label {
-                kids.push(star_label(star, label, vp, tokens));
-            }
-            if !star.pills.is_empty() {
-                kids.push(pill_row(star, vp, tokens));
-            }
-            kids.push(Self::star_target(star, vp, cx));
-            if let Some(chip) = &star.chip {
-                kids.push(self.fold_chip(star, chip, vp, tokens, cx));
-            }
         }
 
         // The selection halo.
@@ -996,15 +1000,15 @@ impl Universe {
                     .debug_selector(|| "wip-label".to_owned())
                     .absolute()
                     .left(x + cm::WIP_LABEL_X)
-                    .top(y - cm::WIP_LABEL_Y)
+                    .top(y - (cm::WIP_TITLE_LINE + cm::WIP_SUB_LINE) / 2.0)
                     .flex()
                     .flex_col()
-                    .gap(cm::WIP_LABEL_GAP)
                     .whitespace_nowrap()
                     .cursor_pointer()
                     .child(
                         div()
                             .text_size(font::CODE)
+                            .line_height(cm::WIP_TITLE_LINE)
                             .font_weight(font::SEMIBOLD)
                             .text_color(if w.rebase { tokens.del } else { tokens.text })
                             .child(w.title.clone()),
@@ -1013,6 +1017,7 @@ impl Universe {
                         div()
                             .font_family(fonts::MONO)
                             .text_size(font::CAPTION)
+                            .line_height(cm::WIP_SUB_LINE)
                             .text_color(tokens.muted)
                             .child(w.sub.clone()),
                     )
@@ -1158,9 +1163,10 @@ impl Universe {
             .children(kids)
     }
 
-    /// The transparent, interactive target over a painted star (TS `.star` button).
+    /// The transparent, interactive target over a painted star (TS `.star` button): at least
+    /// 24 px wide, which is less than any row's height.
     fn star_target(star: &StarPlan, vp: Viewport, cx: &mut Context<'_, Self>) -> AnyElement {
-        let d = star.drawn_size();
+        let d = star.target_size();
         let left = pxf(star.cx - d / 2.0 - vp.x);
         let top = pxf(star.cy - d / 2.0 - vp.y);
         let local = Bounds::new(point(left, top), gpui::size(pxf(d), pxf(d)));
@@ -1404,6 +1410,8 @@ fn star_label(
             div()
                 .max_w_full()
                 .truncate()
+                .rounded(radius::RUN)
+                .when(label.over_edge, |d| d.bg(ground(t)))
                 .font_family(fonts::MONO)
                 .font_weight(font::SEMIBOLD)
                 .text_size(font::CAPTION)
@@ -1414,13 +1422,22 @@ fn star_label(
         .into_any_element()
 }
 
-/// The ref pills above a star (TS `.ref-pills`), centred on it.
+/// The ground of text on the canvas: the background, dense enough to keep the text readable
+/// over an edge.
+fn ground(t: &Theme) -> gpui::Rgba {
+    gpui::Rgba {
+        a: GROUND_ALPHA,
+        ..t.bg
+    }
+}
+
+/// The ref pills above a star (TS `.ref-pills`).
 fn pill_row(star: &StarPlan, vp: Viewport, t: &Theme) -> AnyElement {
     div()
         .absolute()
-        .left(pxf(star.cx - PILL_ROW_WIDTH / 2.0 - vp.x))
+        .left(pxf(star.pills_left - vp.x))
         .top(pxf(star.pills_top - vp.y))
-        .w(pxf(PILL_ROW_WIDTH))
+        .w(pxf(star.pills_width))
         .flex()
         .justify_center()
         .gap(pm::GAP)
@@ -1429,6 +1446,7 @@ fn pill_row(star: &StarPlan, vp: Viewport, t: &Theme) -> AnyElement {
             let (bg, fg, bd) = p.kind.colors(t);
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap(pm::GAP)
                 .h(pm::HEIGHT)
@@ -1436,7 +1454,7 @@ fn pill_row(star: &StarPlan, vp: Viewport, t: &Theme) -> AnyElement {
                 .rounded(radius::XS)
                 .border_1()
                 .border_color(bd)
-                .bg(bg)
+                .bg(ground(t).blend(bg))
                 .text_color(fg)
                 .font_family(fonts::MONO)
                 .font_weight(font::MEDIUM)
