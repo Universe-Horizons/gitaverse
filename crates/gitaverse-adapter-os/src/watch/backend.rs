@@ -3,10 +3,12 @@
 //! [`FsWatch::watch`] watches one directory, shallowly or recursively, and reports entry events
 //! by name relative to it, like `fs.watch`. The live implementation is a hub over a single
 //! `notify` watcher (one inotify instance, whose per-user limit is 128, for any number of
-//! directories): notify calls back on its own thread, which only queues the event; a dispatch
+//! directories; on macOS one `FSEvents` stream per topmost directory, see [`COVER_NESTED`]):
+//! notify calls back on its own thread, which only queues the event; a dispatch
 //! thread routes it to the registered listeners, so listeners may add and remove watches (a
 //! notify call made from notify's own thread would deadlock).
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -199,9 +201,10 @@ struct Registry {
 /// `unwatch`, so each adopted or dropped directory (`rebase-merge/` appearing, a new refs
 /// directory) would lose the events written meanwhile. `FSEvents` streams are recursive anyway
 /// (notify's non-recursive mode filters a recursive stream), and [`route`] filters by
-/// registration, so listeners see the same events. A restart still happens when a directory
-/// outside every watch is added or its last watch goes (another repository, a repository's
-/// worktree after its git dir); a change in that moment can go unreported until the next one.
+/// registration, so listeners see the same events. A directory outside every watch (another
+/// repository, a repository's worktree after its git dir) gets a notify watcher, so a stream, of
+/// its own: added to a shared one, it would make every open repository lose a moment. Where
+/// two streams see one file, only the nearest one's report counts ([`Registry::reports`]).
 const COVER_NESTED: bool = cfg!(target_os = "macos");
 
 impl Registry {
@@ -219,6 +222,22 @@ impl Registry {
             .any(|w| w != dir && !self.covered.contains(w) && real.starts_with(self.real_of(w)))
     }
 
+    /// Whether the watcher of the directory `watcher` is the one that reports `path`: no other
+    /// watcher's directory is nearer to it ([`COVER_NESTED`]; `path` is a real path). Both
+    /// report the nearer directory itself.
+    fn reports(&self, watcher: &Path, path: &Path) -> bool {
+        let own = self.real_of(watcher);
+        !self
+            .os_watches
+            .keys()
+            .chain(&self.lingering)
+            .filter(|w| !self.covered.contains(*w))
+            .map(|w| self.real_of(w))
+            .any(|other| {
+                other != own && other.starts_with(own) && path != other && path.starts_with(other)
+            })
+    }
+
     /// Whether a watched directory other than `dir` lies under it (resolved, like
     /// [`Self::covering_watch`], so a directory covered across an alias keeps `dir` alive).
     fn covers_others(&self, dir: &Path) -> bool {
@@ -229,10 +248,27 @@ impl Registry {
     }
 }
 
+/// An event with the [`watcher_key`] of the watcher that reported it.
+type Reported = (PathBuf, notify::Result<notify::Event>);
+
+/// The notify watchers of a hub.
+#[derive(Default)]
+struct Watchers {
+    /// The dispatch thread's queue; made by the first watch. The thread ends when the hub and
+    /// its watchers are gone.
+    events: Option<mpsc::Sender<Reported>>,
+    by_key: HashMap<PathBuf, notify::RecommendedWatcher>,
+}
+
+/// The watcher that watches `dir`: its own on macOS ([`COVER_NESTED`]), the one all share (the
+/// empty path) elsewhere.
+fn watcher_key(dir: &Path) -> &Path {
+    if COVER_NESTED { dir } else { Path::new("") }
+}
+
 struct HubInner {
     registry: Mutex<Registry>,
-    /// Created by the first watch; `None` again never (dropping the hub drops it).
-    watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    watchers: Mutex<Watchers>,
     dispatch: tracing::Dispatch,
 }
 
@@ -248,39 +284,57 @@ impl NotifyFsWatch {
         Self {
             inner: Arc::new(HubInner {
                 registry: Mutex::new(Registry::default()),
-                watcher: Mutex::new(None),
+                watchers: Mutex::default(),
                 dispatch: current_dispatch(),
             }),
         }
     }
 
-    fn ensure_watcher(&self) -> Result<(), WatchError> {
-        let mut slot = lock(&self.inner.watcher);
-        if slot.is_some() {
-            return Ok(());
+    /// The watcher for `dir`, made when there is none yet.
+    fn watcher_for<'a>(
+        &self,
+        watchers: &'a mut Watchers,
+        dir: &Path,
+    ) -> Result<&'a mut notify::RecommendedWatcher, WatchError> {
+        let events = if let Some(tx) = &watchers.events {
+            tx.clone()
+        } else {
+            let (tx, rx) = mpsc::channel::<Reported>();
+            let weak = Arc::downgrade(&self.inner);
+            let dispatch = self.inner.dispatch.clone();
+            std::thread::Builder::new()
+                .name("gitaverse-watch".into())
+                .spawn(move || with_dispatch(&dispatch, || dispatch_loop(&rx, &weak)))
+                .map_err(|e| WatchError::from(&e))?;
+            watchers.events.insert(tx).clone()
+        };
+        let key = watcher_key(dir);
+        match watchers.by_key.entry(key.to_path_buf()) {
+            Entry::Occupied(there) => Ok(there.into_mut()),
+            Entry::Vacant(slot) => {
+                let key = key.to_path_buf();
+                let watcher = notify::recommended_watcher(move |event| {
+                    let _ = events.send((key.clone(), event));
+                })
+                .map_err(|e| WatchError::from(&e))?;
+                Ok(slot.insert(watcher))
+            }
         }
-        let (tx, rx) = mpsc::channel::<notify::Result<notify::Event>>();
-        let watcher = notify::recommended_watcher(move |event| {
-            let _ = tx.send(event);
-        })
-        .map_err(|e| WatchError::from(&e))?;
-        let weak = Arc::downgrade(&self.inner);
-        let dispatch = self.inner.dispatch.clone();
-        std::thread::Builder::new()
-            .name("gitaverse-watch".into())
-            .spawn(move || with_dispatch(&dispatch, || dispatch_loop(&rx, &weak)))
-            .map_err(|e| WatchError::from(&e))?;
-        *slot = Some(watcher);
-        Ok(())
     }
 }
 
-fn dispatch_loop(rx: &mpsc::Receiver<notify::Result<notify::Event>>, hub: &Weak<HubInner>) {
-    while let Ok(event) = rx.recv() {
+fn dispatch_loop(rx: &mpsc::Receiver<Reported>, hub: &Weak<HubInner>) {
+    while let Ok((watcher, mut event)) = rx.recv() {
         let Some(hub) = hub.upgrade() else {
             return;
         };
-        let deliveries = route(&lock(&hub.registry), &event);
+        let deliveries = {
+            let registry = lock(&hub.registry);
+            if COVER_NESTED && let Ok(event) = &mut event {
+                event.paths.retain(|p| registry.reports(&watcher, p));
+            }
+            route(&registry, &event)
+        };
         drop(hub);
         for (listener, event) in deliveries {
             listener(event);
@@ -448,8 +502,17 @@ impl DirWatchHandle for HubHandle {
         } else if last {
             unwatch.push(reg.dir.clone());
         }
-        if let Some(watcher) = lock(&hub.watcher).as_mut() {
+        {
+            let mut watchers = lock(&hub.watchers);
             for dir in &unwatch {
+                if COVER_NESTED {
+                    // Its stream ends with it.
+                    watchers.by_key.remove(watcher_key(dir));
+                    continue;
+                }
+                let Some(watcher) = watchers.by_key.get_mut(watcher_key(dir)) else {
+                    continue;
+                };
                 match watcher.unwatch(dir) {
                     // Gone with its directory (inotify drops the watch itself).
                     Ok(())
@@ -474,7 +537,6 @@ impl FsWatch for NotifyFsWatch {
         recursive: bool,
         listener: DirListener,
     ) -> Result<Box<dyn DirWatchHandle>, WatchError> {
-        self.ensure_watcher()?;
         let mut registry = lock(&self.inner.registry);
         let existing = registry.os_watches.get(dir).copied();
         if COVER_NESTED && existing.is_none() && !dir.is_dir() {
@@ -503,23 +565,24 @@ impl FsWatch for NotifyFsWatch {
             }
         };
         if needs_os_watch {
-            let mut slot = lock(&self.inner.watcher);
-            if let Some(watcher) = slot.as_mut() {
+            let mut watchers = lock(&self.inner.watchers);
+            let watcher = self.watcher_for(&mut watchers, dir)?;
+            if existing.is_some() {
+                let _ = watcher.unwatch(dir);
+            }
+            let mode = if recursive || COVER_NESTED {
+                RecursiveMode::Recursive
+            } else {
+                RecursiveMode::NonRecursive
+            };
+            if let Err(e) = watcher.watch(dir, mode) {
                 if existing.is_some() {
-                    let _ = watcher.unwatch(dir);
+                    // Keep the shallow watch the other registrations rely on.
+                    let _ = watcher.watch(dir, RecursiveMode::NonRecursive);
+                } else if COVER_NESTED {
+                    watchers.by_key.remove(watcher_key(dir));
                 }
-                let mode = if recursive || COVER_NESTED {
-                    RecursiveMode::Recursive
-                } else {
-                    RecursiveMode::NonRecursive
-                };
-                if let Err(e) = watcher.watch(dir, mode) {
-                    if existing.is_some() {
-                        // Keep the shallow watch the other registrations rely on.
-                        let _ = watcher.watch(dir, RecursiveMode::NonRecursive);
-                    }
-                    return Err(watch_failed(dir, &e));
-                }
+                return Err(watch_failed(dir, &e));
             }
         }
         let count = existing.map_or(0, |(count, _)| count) + 1;
