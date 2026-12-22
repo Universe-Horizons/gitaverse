@@ -356,6 +356,29 @@ pub trait StatusPort: Send + Sync {
             ),
         ))))
     }
+
+    /// The tracked files that git was told not to look at (`git update-index --skip-worktree`,
+    /// `--assume-unchanged`) and that differ from the index all the same: no status names them.
+    /// One that is not on disk (a sparse checkout) is not listed. Rust addition (F-066):
+    /// removing a worktree deletes them.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a bare repository and from adapters that cannot tell (the default).
+    fn unwatched_changes<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let _ = (repo, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.status.unwatchedChanges",
+                "This engine cannot compare files that git does not look at.",
+            ),
+        ))))
+    }
 }
 
 /// Two-phase diffs: a cheap summary of files, then hunks per file on demand (byte-capped by

@@ -8,7 +8,7 @@ use gitaverse_domain::{
     HeadKind, Oid, RefName, RepoPath, RepoRelativePath, Revspec, Submodule, SubmoduleState,
     WorktreeFlag,
 };
-use gitaverse_kernel::{AppError, BoxFuture, CallOptions, Result};
+use gitaverse_kernel::{AppError, BoxFuture, CallOptions, MessageParam, Result};
 use gitaverse_ports::{
     CheckoutOptions, CommitGraphInfo, CommitGraphWriteOptions, DirEntry, FileStat, FileSystemPort,
     GcOptions, HookInfo, Platform, RemoveOptions, StashPort, SubmoduleAddOptions,
@@ -342,6 +342,8 @@ fn removes_locks_unlocks_and_prunes() {
         vec![
             argv(&[
                 "--literal-pathspecs",
+                "-c",
+                "status.showUntrackedFiles=all",
                 "worktree",
                 "remove",
                 "--force",
@@ -350,6 +352,8 @@ fn removes_locks_unlocks_and_prunes() {
             ]),
             argv(&[
                 "--literal-pathspecs",
+                "-c",
+                "status.showUntrackedFiles=all",
                 "worktree",
                 "remove",
                 "--end-of-options",
@@ -380,6 +384,55 @@ fn removes_locks_unlocks_and_prunes() {
             argv(&["--literal-pathspecs", "worktree", "prune"]),
         ]
     );
+}
+
+#[test]
+fn a_refused_add_says_why_in_words_or_in_gits_own() {
+    let s = FakeStack::new();
+    let said = [
+        (
+            "fatal: could not create leading directories of '/w/a/.git': Permission denied\n",
+            "You have no permission to write in this place. Choose another folder.",
+        ),
+        (
+            "fatal: could not create leading directories of '/w/f/a/.git': Not a directory\n",
+            "A part of this path is a file, not a folder. Choose another folder.",
+        ),
+        (
+            "Preparing worktree\nfatal: cannot lock ref 'refs/heads/a': 'refs/heads/a/b' exists\nhint: x\n",
+            "Git refused: cannot lock ref 'refs/heads/a': 'refs/heads/a/b' exists",
+        ),
+        (
+            "fatal: write error: No space left on device\n",
+            "Git refused: write error: No space left on device",
+        ),
+    ];
+    for (stderr, words) in said {
+        s.spawner.on(["worktree", "add"]).stderr(stderr).exit(128);
+        let e = run(s.engine.worktree.add(&s.repo, &add_opts("/w/a"), &o())).unwrap_err();
+        let m = e.message();
+        let said = match m.param("said") {
+            Some(MessageParam::Text(said)) => said.as_str(),
+            _ => "",
+        };
+        assert_eq!(m.fallback.replace("{said}", said), words);
+        assert_eq!(e.details().exit_code(), Some(128));
+    }
+}
+
+#[test]
+fn a_folder_that_became_a_link_to_another_worktree_keeps_its_own_name() {
+    let s = FakeStack::new();
+    s.fs.seed_dir("/w/b");
+    s.fs.symlink("/w/a", "/w/b");
+    s.spawner.on(["worktree", "list"]).stdout(worktree_list(&[
+        wt("/work/my repo"),
+        wt("/w/a"),
+        wt("/w/b"),
+    ]));
+    let list = run(s.engine.worktree.list(&s.repo, &o())).unwrap();
+    let paths: Vec<&str> = list.iter().map(|w| w.path.as_str()).collect();
+    assert_eq!(paths, ["/work/my repo", "/w/a", "/w/b"]);
 }
 
 #[test]

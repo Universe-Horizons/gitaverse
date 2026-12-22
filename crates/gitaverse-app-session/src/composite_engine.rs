@@ -308,6 +308,7 @@ routed_port!(RoutedStatus: StatusPort {
     async fn ignored_entries(&self, repo: &'a RepositoryInfo) -> Vec<String>;
     async fn ignored_directories(&self, repo: &'a RepositoryInfo) -> Vec<String>;
     async fn ignored_paths(&self, repo: &'a RepositoryInfo, paths: &'a [String]) -> Vec<String>;
+    async fn unwatched_changes(&self, repo: &'a RepositoryInfo) -> Vec<String>;
 });
 
 /// `DiffPort::patch` takes a slice, which the stream macro cannot own generically.

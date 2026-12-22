@@ -212,8 +212,17 @@ pub fn recode(
     extra: Vec<(&str, DetailValue)>,
 ) -> AppError {
     let id = key.strip_prefix("error.git.").unwrap_or(key);
+    let mut out = with_message(error, code, Message::new(key, fallback)).with_detail("matcher", id);
+    for (k, v) in extra {
+        out = out.with_detail(k, v);
+    }
+    out
+}
+
+/// `error` with `code` and `message`, keeping its diagnostics and cause.
+pub fn with_message(error: &AppError, code: ErrorCode, message: Message) -> AppError {
     let d = error.details();
-    let mut out = AppError::new(code, Message::new(key, fallback));
+    let mut out = AppError::new(code, message);
     if let Some(exit) = d.exit_code() {
         out = out.with_exit_code(exit);
     }
@@ -231,10 +240,6 @@ pub fn recode(
     }
     for (k, v) in d.extra() {
         out = out.with_detail(k.clone(), v.clone());
-    }
-    out = out.with_detail("matcher", id);
-    for (k, v) in extra {
-        out = out.with_detail(k, v);
     }
     if let Some(cause) = error.cause() {
         out = out.with_cause(&CauseChain::of(cause));

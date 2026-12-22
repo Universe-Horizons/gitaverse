@@ -703,6 +703,20 @@ impl StatusPort for Rec<dyn StatusPort> {
                 .intercept(call, move || self.inner.ignored_paths(repo, paths, opts)),
         )
     }
+
+    fn unwatched_changes<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let call = self
+            .rec
+            .record("status", "unwatchedChanges", Vec::new(), opts);
+        Box::pin(
+            self.rec
+                .intercept(call, move || self.inner.unwatched_changes(repo, opts)),
+        )
+    }
 }
 
 impl DiffPort for Rec<dyn DiffPort> {
