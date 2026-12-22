@@ -62,3 +62,4 @@ Rust-only tests (25):
 - `src/test/fakeBridge.ts`, `src/state/real.test.ts` and the store-level `AppReal.test.tsx` cases: `gitaverse-ui-model` (`test_support::FakeBridge`, `src/store/tests_real.rs`, `src/store/tests_window.rs`).
 
 16. **Imagination's settings** (Rust addition, F-194). `RepoService::imagination_settings` / `set_imagination_settings` read and save `ui.imagination` (`IMAGINATION_SETTINGS`) through `settings.get` / `settings.set`; the empty default reads as nothing saved; the bridge implements `GitBridge::imagination_settings` / `set_imagination_settings`. Tests: `tests/service_int.rs` (`imagination_settings_are_saved_checked_and_read_back`, the real core).
+17. **More lanes** (Rust addition, for the vertical history). `MAX_LOCAL_LANES` is 48 and `MAX_REMOTE_LANES` 24 (TS: 16 and 8), commits carry the committer's time, and `Lane::past_first_page` marks a main line whose tip is not among the first `DEFAULT_LIMIT` commits.

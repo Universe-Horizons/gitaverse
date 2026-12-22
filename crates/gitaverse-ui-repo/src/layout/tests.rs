@@ -15,6 +15,7 @@ use gitaverse_domain::{
     ConflictKind, HeadKind, RefObjectType, RefTrack, Signature, StatusCode, StatusModes,
     UntrackedMode,
 };
+use gitaverse_ui_model::history::{History, HistoryInput};
 use gitaverse_ui_model::{
     BranchRef, FileStatus, HeadState, LaneKind, LocalBranch, OperationKind, RemoteBranches,
     RepoOperation, RepoSnapshot, StageState, Stash, WipFile,
@@ -679,8 +680,9 @@ fn an_unborn_repository_has_one_empty_lane() {
 
 #[test]
 fn caps_branch_lanes_and_keeps_the_rest_as_pills() {
-    let tips: Vec<CommitSummaryDto> = (0..30).map(|i| c(10 + i, &[1])).collect();
-    let local = (0..30)
+    let count = u64::try_from(MAX_LOCAL_LANES).unwrap() + 14;
+    let tips: Vec<CommitSummaryDto> = (0..count).map(|i| c(10 + i, &[1])).collect();
+    let local = (0..count)
         .map(|i| ref_(&format!("refs/heads/b{i}"), 10 + i))
         .collect();
     let mut all = vec![c(1, &[])];
@@ -724,8 +726,9 @@ fn caps_branch_lanes_and_keeps_the_rest_as_pills() {
 
 #[test]
 fn remote_branches_beyond_the_budget_share_rows_named_after_them() {
-    let tips: Vec<CommitSummaryDto> = (0..11).map(|i| c(10 + i, &[1])).collect();
-    let remote = (0..11)
+    let count = u64::try_from(MAX_REMOTE_LANES).unwrap() + 3;
+    let tips: Vec<CommitSummaryDto> = (0..count).map(|i| c(10 + i, &[1])).collect();
+    let remote = (0..count)
         .map(|i| ref_(&format!("refs/remotes/origin/dependabot/pkg-{i}"), 10 + i))
         .collect();
     let mut all = vec![c(1, &[])];
@@ -774,6 +777,67 @@ fn remote_branches_beyond_the_budget_share_rows_named_after_them() {
     );
 }
 
+/// The size of a repository in daily use: 32 local and 18 remote branches, each with work of its
+/// own. All of them have a lane, and a column in the vertical history.
+#[test]
+fn fifty_branches_have_fifty_lanes() {
+    let local: Vec<RefDto> = std::iter::once(ref_("refs/heads/main", 100))
+        .chain((1..32).map(|i| ref_(&format!("refs/heads/topic/{i}"), 200 + i)))
+        .collect();
+    let remote: Vec<RefDto> = (0..18)
+        .map(|i| ref_(&format!("refs/remotes/origin/review/{i}"), 300 + i))
+        .collect();
+    let mut all = vec![c(99, &[]), c(100, &[99])];
+    all.extend((1..32).map(|i| c(200 + i, &[99])));
+    all.extend((0..18).map(|i| c(300 + i, &[99])));
+    let refs = RefsViewDto {
+        local,
+        remotes: vec![RemoteRefsDto {
+            remote: "origin".to_owned(),
+            refs: remote,
+        }],
+        ..default_refs()
+    };
+    let snap = build(&history(all), &refs, &clean_status());
+    assert_eq!(snap.lanes.len(), 50);
+    assert!(snap.lanes.iter().all(|l| l.names.is_empty()));
+    let visible: Vec<usize> = (0..50).collect();
+    let graph = History::new(HistoryInput {
+        commits: &snap.commits,
+        folds: &snap.folds,
+        lanes: &snap.lanes,
+        visible: &visible,
+        wip_lane: snap.head,
+        head: None,
+        stashes: &snap.stashes,
+    });
+    assert_eq!(graph.columns(), 50);
+}
+
+/// `develop` was left behind long ago: its newest commit only comes with "Load older". It must
+/// not push aside the columns that are drawn, so it is no main line then.
+#[test]
+fn a_main_line_from_an_older_page_is_marked() {
+    let last = u64::try_from(DEFAULT_LIMIT).unwrap() + 10;
+    let mut all = vec![c(1, &[]), c(2, &[1]), c(3, &[1])];
+    all.extend((4..=last).map(|n| c(n, &[if n == 4 { 2 } else { n - 1 }])));
+    let refs = RefsViewDto {
+        local: vec![ref_("refs/heads/main", last), ref_("refs/heads/develop", 3)],
+        remotes: vec![RemoteRefsDto {
+            remote: "origin".to_owned(),
+            refs: vec![ref_("refs/remotes/origin/master", 1)],
+        }],
+        ..default_refs()
+    };
+    let snap = build(&history(all), &refs, &clean_status());
+    let marked: Vec<(&str, bool)> = snap
+        .lanes
+        .iter()
+        .map(|l| (l.name.as_str(), l.past_first_page))
+        .collect();
+    assert_eq!(marked, [("main", false), ("develop", true)]);
+}
+
 #[test]
 fn an_overflow_row_drops_the_folder_its_branches_share() {
     let names = |list: &[&str]| -> Vec<(String, LaneKind)> {
@@ -812,10 +876,11 @@ fn an_overflow_row_drops_the_folder_its_branches_share() {
 
 #[test]
 fn a_merged_branch_beyond_the_budget_is_not_folded() {
-    // 17 local branches: main and b0..b14 take the budget; late (30 ─ 31, the oldest tip) was
-    // merged into main by 40 and still exists, past the budget.
+    // main and the branches b… take the budget; late (30 ─ 31, the oldest tip) was merged into
+    // main by 40 and still exists, past the budget.
+    let others = u64::try_from(MAX_LOCAL_LANES).unwrap() - 1;
     let mut all = vec![c(1, &[]), c(30, &[1]), c(31, &[30])];
-    all.extend((0..15).map(|i| c(10 + i, &[1])));
+    all.extend((0..others).map(|i| c(100 + i, &[1])));
     all.push(c_with(
         40,
         &[1, 31],
@@ -823,7 +888,7 @@ fn a_merged_branch_beyond_the_budget_is_not_folded() {
         "ana@example.dev",
     ));
     let mut local: Vec<RefDto> = vec![ref_("refs/heads/main", 40)];
-    local.extend((0..15).map(|i| ref_(&format!("refs/heads/b{i}"), 10 + i)));
+    local.extend((0..others).map(|i| ref_(&format!("refs/heads/b{i}"), 100 + i)));
     local.push(ref_("refs/heads/late", 31));
     let refs = RefsViewDto {
         local,
@@ -867,19 +932,22 @@ fn a_stash_on_a_deleted_branch_names_its_row() {
 
 #[test]
 fn lanes_order_local_remote_overflow_then_merged() {
-    // main with a merged deleted branch (3, merged by 4); 17 local branches; 9 remote-only.
+    // main with a merged deleted branch (3, merged by 4); more local and more remote-only
+    // branches than there are lanes for.
+    let locals = u64::try_from(MAX_LOCAL_LANES).unwrap() + 1;
+    let remotes = u64::try_from(MAX_REMOTE_LANES).unwrap() + 1;
     let mut all = vec![c(1, &[]), c(2, &[1]), c(3, &[2])];
     all.push(c_with(4, &[2, 3], "Merge branch 'gone'", "ana@example.dev"));
-    all.extend((0..17).map(|i| c(10 + i, &[4])));
-    all.extend((0..9).map(|i| c(40 + i, &[4])));
+    all.extend((0..locals).map(|i| c(100 + i, &[4])));
+    all.extend((0..remotes).map(|i| c(200 + i, &[4])));
     let mut local: Vec<RefDto> = vec![ref_("refs/heads/main", 4)];
-    local.extend((0..17).map(|i| ref_(&format!("refs/heads/b{i}"), 10 + i)));
+    local.extend((0..locals).map(|i| ref_(&format!("refs/heads/b{i}"), 100 + i)));
     let refs = RefsViewDto {
         local,
         remotes: vec![RemoteRefsDto {
             remote: "origin".to_owned(),
-            refs: (0..9)
-                .map(|i| ref_(&format!("refs/remotes/origin/r{i}"), 40 + i))
+            refs: (0..remotes)
+                .map(|i| ref_(&format!("refs/remotes/origin/r{i}"), 200 + i))
                 .collect(),
         }],
         ..refs_view(head_branch("refs/heads/main", 4))

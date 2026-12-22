@@ -20,6 +20,8 @@ use gitaverse_ui_model::{
     OperationKind, RemoteBranches, RepoOperation, RepoSnapshot, StageState, Stash, WipFile,
 };
 
+use crate::service::DEFAULT_LIMIT;
+
 /// Lane colours (from the design), used in order (TS `LANE_COLORS`).
 pub const LANE_COLORS: [&str; 12] = [
     "#56B4E9", "#2BB589", "#E8743B", "#CC79A7", "#7FA7FF", "#E69F00", "#B9A6FF", "#6FD3C1",
@@ -30,9 +32,9 @@ const AUTHOR_COLORS: [&str; 7] = [
 ];
 
 /// Most lanes local branches may take; the rest show as pills on their tip.
-pub const MAX_LOCAL_LANES: usize = 16;
+pub const MAX_LOCAL_LANES: usize = 48;
 /// Most lanes remote-only branches may take.
-pub const MAX_REMOTE_LANES: usize = 8;
+pub const MAX_REMOTE_LANES: usize = 24;
 /// Most rows of merged branches and history no branch reaches while "Show merged work" is on;
 /// otherwise only what no merge commit reaches (a tag or a stash keeps it) takes them.
 pub const MAX_MERGED_ROWS: usize = 4;
@@ -463,7 +465,18 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
             .upstream_ref
             .and_then(|u| remote_refs.iter().find(|r| r.name == u))
             .map(|r| target_of(r));
+        let branch = match (seed.kind, seed.name.split_once('/')) {
+            (LaneKind::Remote, Some((_, branch))) => branch,
+            _ => seed.name.as_str(),
+        };
+        // Only asked for the main lines, the lanes it matters for.
+        let past_first_page = primary_rank(branch) < PRIMARY.len()
+            && !all_commits
+                .iter()
+                .take(DEFAULT_LIMIT)
+                .any(|c| c.oid == seed.tip);
         lanes.push(Lane {
+            past_first_page,
             up: seed.up,
             remote: remote_oid
                 .filter(|o| by_id.contains_key(o))
