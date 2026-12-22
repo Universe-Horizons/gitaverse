@@ -183,6 +183,8 @@ pub(crate) enum Scene {
     RowsLarge,
     /// The panels around the graph.
     Panels,
+    /// The panels in a window 1280 points wide.
+    Panels1280,
     /// The panels in a window 1240 points wide.
     Panels1240,
     /// The panels in a window 1100 points wide.
@@ -193,8 +195,9 @@ pub(crate) enum Scene {
 
 impl Scene {
     /// The windows of [`Group::Panels`].
-    pub(crate) const PANELS: [Self; 4] = [
+    pub(crate) const PANELS: [Self; 5] = [
         Self::Panels,
+        Self::Panels1280,
         Self::Panels1240,
         Self::Panels1100,
         Self::Panels960,
@@ -205,6 +208,7 @@ impl Scene {
         match self {
             Self::Large | Self::ModelLarge | Self::DecisionsLarge | Self::RowsLarge => Some(LARGE),
             Self::Rows | Self::Panels => Some(LAPTOP),
+            Self::Panels1280 => Some((1280.0, 800.0)),
             Self::Panels1240 => Some((1240.0, 800.0)),
             Self::Panels1100 => Some((1100.0, 760.0)),
             Self::Panels960 => Some((960.0, 700.0)),
@@ -1187,6 +1191,19 @@ pub(crate) const STATES: &[State] = &[
         100,
     ),
     zoomed(
+        s(
+            "rows-100-head-dark",
+            G::Rows,
+            S::Rows,
+            "HEAD's newest commit next to the working changes, with a tag, origin, a branch and two stashes",
+        ),
+        100,
+    ),
+    zoomed(
+        s("rows-050-head-dark", G::Rows, S::Rows, "The same at 50 %"),
+        50,
+    ),
+    zoomed(
         s("rows-050-dark", G::Rows, S::Rows, "The smallest zoom"),
         50,
     ),
@@ -1288,6 +1305,12 @@ pub(crate) const STATES: &[State] = &[
         G::Panels,
         S::Panels,
         "Its outline and details as small as they go",
+    ),
+    s(
+        "panels-1280-dark",
+        G::Panels,
+        S::Panels1280,
+        "A window 1280 points wide: the toolbar keeps its words",
     ),
     s(
         "panels-1240-dark",

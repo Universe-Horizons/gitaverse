@@ -359,6 +359,36 @@ pub(crate) fn show(store: &AppStore) {
     });
 }
 
+/// Makes HEAD's newest commit the newest of all, next to the working changes, and gives it every
+/// mark that stands above a star.
+pub(crate) fn crowd_head(store: &AppStore) {
+    store.update(|s: &mut AppState| {
+        let mut commits = s.commits.to_vec();
+        while commits.last().is_some_and(|c| c.lane != HEAD) {
+            commits.pop();
+        }
+        let newest = commits.last_mut().expect("a commit of HEAD");
+        newest.tags.push("v2.4.1".to_owned());
+        let id = newest.id.clone();
+        s.commits = commits.into();
+        let mut lanes = s.lanes.to_vec();
+        lanes[HEAD].remote = Some(id.clone());
+        s.lanes = lanes.into();
+        s.refs.push(BranchRef {
+            name: "release/2026.1".to_owned(),
+            at: id.clone(),
+        });
+        for msg in ["WIP: rank by season", "temp: try fuzzy names"] {
+            s.stashes.push(Stash {
+                base: id.clone(),
+                msg: msg.to_owned(),
+                files: Vec::new(),
+            });
+        }
+        true
+    });
+}
+
 /// The newest commit of row `lane` (`back` commits before it).
 pub(crate) fn commit_on(s: &AppState, lane: usize, back: usize) -> String {
     s.commits

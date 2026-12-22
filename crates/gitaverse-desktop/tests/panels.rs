@@ -6,6 +6,7 @@
 
 mod support;
 
+use gitaverse_ui_model::demo::short_sha;
 use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
 use gitaverse_ui_model::{BottomPane, RightPanelMode, Selection, TabKind};
@@ -163,25 +164,29 @@ fn hiding_a_panel_with_the_focus_gives_it_back_to_the_window(cx: &mut TestAppCon
 fn the_right_panel_has_its_hide_button_in_every_mode(cx: &mut TestAppContext) {
     let mut w = demo(cx);
     let hide = "icon-button-hide-right-panel";
-    let corner = |w: &mut Win<'_>| {
+    // In the corner, and level with what stands first in the panel.
+    let corner = |w: &mut Win<'_>, first: &str| {
         let (panel, button) = (w.must("split-end"), w.must(hide));
         assert!(panel.right() - button.right() < px(16.0));
         assert!(button.top() - panel.top() < px(20.0));
+        let off = button.center().y - w.must(first).center().y;
+        assert!(off.abs() <= px(1.0), "{first}: {off}");
     };
-    assert!(w.has("working-changes"));
-    corner(&mut w);
+    corner(&mut w, "working-changes");
+    let filter = w.must("left-filter").center().y;
+    let left = w.must("icon-button-hide-left-panel").center().y;
+    assert!((left - filter).abs() <= px(1.0));
     w.keys("j");
-    assert!(
-        matches!(w.st().sel, Selection::Commit(_)),
-        "a commit's details"
-    );
-    corner(&mut w);
+    let Selection::Commit(id) = w.st().sel.clone() else {
+        panic!("a commit's details");
+    };
+    corner(&mut w, &format!("copy-sha:{}", short_sha(&id)));
     w.store.update(|s| {
         s.rp = RightPanelMode::PullRequest;
         true
     });
     w.settle();
-    corner(&mut w);
+    corner(&mut w, "icon-button-close-pr");
     w.store.update(|s| {
         s.rp = RightPanelMode::Auto;
         true
@@ -189,8 +194,7 @@ fn the_right_panel_has_its_hide_button_in_every_mode(cx: &mut TestAppContext) {
     w.store.start_conflict_rebase();
     w.settle();
     w.advance(1000);
-    assert!(w.has("conflicted-files"));
-    corner(&mut w);
+    corner(&mut w, "conflicted-files");
     // And the merge tool has the bottom pane's.
     assert_eq!(w.st().bottom, BottomPane::Merge);
     w.click("icon-button-hide-bottom-pane");
@@ -219,6 +223,60 @@ fn picking_a_file_brings_the_pane_back_and_picking_a_commit_does_not(cx: &mut Te
     w.settle();
     w.advance(1000);
     assert!(w.has("merge-pane-cur"));
+}
+
+/// Hide the pane to see more branches, pick one far down, open its file: the pane that comes
+/// back does not cover the branch.
+#[gpui::test]
+fn the_selected_row_stays_in_view_when_the_pane_comes_back(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    w.store.set_panel_size(Panel::Bottom, Some(640.0));
+    w.keys("ctrl-l");
+    let row = format!("lane-row-{}", w.st().visible_lanes().len() - 1);
+    w.click(&row);
+    assert!(matches!(w.st().sel, Selection::Commit(_)));
+    let seen = |w: &mut Win<'_>| {
+        let (row, area) = (w.must(&row), w.must("graph-area"));
+        row.top() >= area.top() && row.bottom() <= area.bottom()
+    };
+    assert!(seen(&mut w));
+    let file = w.st().sel_file.clone().expect("the commit's first file");
+    w.click(&format!("tree-c:{}", file.p));
+    assert!(w.has("diff-code"));
+    let area = w.must("graph-area").size.height;
+    assert!(area < px(200.0), "too low for every row: {area}");
+    assert!(seen(&mut w), "the pane came back");
+    w.keys("ctrl-l");
+    w.keys("ctrl-l");
+    assert!(seen(&mut w), "and with its key");
+    w.keys("ctrl-l");
+    w.store.set_panel_size(Panel::Bottom, Some(200.0));
+    w.keys("ctrl-l");
+    assert!(seen(&mut w));
+    drag(&mut w, "divider-grip-bottom", 0.0, -440.0);
+    assert!(seen(&mut w), "and under a divider dragged up");
+}
+
+/// The graph's scrollbar is at the right divider: pressing the bar's outer edge scrolls.
+#[gpui::test]
+fn the_right_divider_leaves_the_scrollbar_free(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    w.store.set_panel_size(Panel::Bottom, Some(640.0));
+    w.settle();
+    let bar = w.must("lane-scrollbar");
+    let edge = point(bar.right() - px(3.5), bar.top() + px(4.0));
+    let to = edge + point(px(-20.0), px(40.0));
+    let top = w.must("lane-row-0").top();
+    w.window
+        .simulate_mouse_down(edge, MouseButton::Left, Modifiers::none());
+    w.settle();
+    w.window
+        .simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    w.window
+        .simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    w.settle();
+    assert!(w.must("lane-row-0").top() < top, "the rows scrolled");
+    assert_eq!(w.st().right_width, None);
 }
 
 #[gpui::test]
@@ -305,6 +363,28 @@ fn the_toolbar_shows_every_button_in_narrow_and_wide_windows(cx: &mut TestAppCon
         assert!(last.right() <= px(width), "{width}: {last:?}");
         assert!(w.must("palette-trigger").right() <= w.must("tool-bottom-pane").left());
     }
+}
+
+/// In a window a bit wider than a narrow one only Undo, Redo and Terminal are icons.
+#[gpui::test]
+fn the_toolbar_keeps_its_words_in_a_window_of_1280(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    let mut widths = |width: f32| {
+        w.window.simulate_resize(size(px(width), px(800.0)));
+        w.settle();
+        [
+            "tool-undo",
+            "tool-terminal",
+            "tool-fetch",
+            "tool-architecture",
+        ]
+        .map(|b| w.must(b).size.width)
+    };
+    let (narrow, middle, wide) = (widths(1240.0), widths(1280.0), widths(1512.0));
+    assert_eq!(middle[..2], narrow[..2], "icons");
+    assert!(middle[2] > narrow[2] && middle[3] > narrow[3], "words");
+    assert!(wide[0] > middle[0] && wide[1] > middle[1]);
+    assert_eq!(wide[2..], middle[2..]);
 }
 
 // ------------------------------------------------------------------ Architecture

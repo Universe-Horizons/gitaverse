@@ -51,6 +51,7 @@ pub(crate) fn run<D: Driver>(run: &Rc<Run>, scene: Scene) {
         Scene::Rows => rows_laptop::<D>(run),
         Scene::RowsLarge => rows_large::<D>(run),
         Scene::Panels => panels::<D>(run),
+        Scene::Panels1280 => drop(panels_window::<D>(run, scene, "panels-1280-dark")),
         Scene::Panels1240 => drop(panels_window::<D>(run, scene, "panels-1240-dark")),
         Scene::Panels1100 => drop(panels_window::<D>(run, scene, "panels-1100-dark")),
         Scene::Panels960 => panels_narrow::<D>(run),
@@ -896,6 +897,13 @@ fn rows_laptop<D: Driver>(run: &Rc<Run>) {
         d.rest();
         d.shot(name);
     }
+    rows::crowd_head(d.store());
+    d.store().select_wip();
+    d.settle();
+    d.rest();
+    d.shot("rows-100-head-dark");
+    rows_zoom(&mut d, 0.5);
+    d.shot("rows-050-head-dark");
 }
 
 fn rows_large<D: Driver>(run: &Rc<Run>) {
