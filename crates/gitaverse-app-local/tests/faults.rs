@@ -873,7 +873,7 @@ fn cases(head: &str) -> Vec<(&'static str, Value)> {
         ),
         (
             "worktree.remove",
-            json!({ "path": "/wt/one", "force": true, "deleteBranch": true }),
+            json!({ "path": "/wt/one", "force": true, "deleteBranch": true, "forceDeleteBranch": true }),
         ),
         ("worktree.lock", json!({ "path": "/wt/one", "reason": "r" })),
         ("worktree.unlock", json!({ "path": "/wt/one" })),

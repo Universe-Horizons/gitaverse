@@ -16,8 +16,9 @@ use gitaverse_ports::{
     WorktreeRemoveOptions,
 };
 
+use crate::handlers::branch::set_upstream;
 use crate::support::{
-    Issues, branch_ref, local_error, local_fail, must, repo_path, rev, undo_conflict,
+    Issues, branch_ref, find_ref, local_error, local_fail, must, repo_path, rev, undo_conflict,
 };
 use crate::types::{
     DeletedBranch, WorktreeAddParams, WorktreeAddResult, WorktreeLockInfo, WorktreeLockParams,
@@ -25,6 +26,7 @@ use crate::types::{
     WorktreeRemoveResult,
 };
 use crate::undo::expect_ref;
+use crate::worktree_loss::{WorktreeReader, looks_like_local_settings};
 
 /// Normalises a native path for comparison (separators, trailing slash, Windows case).
 pub(crate) fn same_path(a: &str, b: &str) -> bool {
@@ -70,6 +72,34 @@ async fn linked_worktree(ctx: &CommandContext, path: &str) -> Result<Worktree> {
         .with_detail("path", path));
     }
     Ok(wt)
+}
+
+fn reader(ctx: &CommandContext) -> WorktreeReader<'_> {
+    WorktreeReader {
+        discovery: ctx.engine.discovery.as_ref(),
+        status: ctx.engine.status.as_ref(),
+        log: ctx.engine.log.as_ref(),
+    }
+}
+
+/// Undo and redo ask nothing, and git deletes ignored files without a word: refuse when some of
+/// them look like local settings. Build output is made again.
+async fn expect_no_settings(ctx: &CommandContext, path: &str) -> Result<()> {
+    let (reader, o) = (reader(ctx), ctx.call_options());
+    let Ok(info) = reader.info(path, &o).await else {
+        // A missing folder holds nothing, and git itself checks one that is not connected.
+        return Ok(());
+    };
+    let ignored = match reader.status.ignored_entries(&info, &o).await {
+        Err(e) if e.code() == ErrorCode::Unsupported => Vec::new(),
+        other => other?,
+    };
+    match ignored.iter().find(|p| looks_like_local_settings(p)) {
+        None => Ok(()),
+        Some(file) => Err(undo_conflict("worktreeSettings")
+            .with_detail("path", path)
+            .with_detail("file", file.as_str())),
+    }
 }
 
 fn worktree_conflict(path: &str) -> AppError {
@@ -161,6 +191,7 @@ impl CommandHandler for WorktreeAddHandler {
                             .transpose()?,
                         new_branch: created.clone(),
                         commitish: p.commitish.as_deref().map(rev).transpose()?,
+                        track: p.track,
                         detach: p.detach,
                         force: p.force,
                         ..WorktreeAddOptions::new(repo_path(&p.path)?)
@@ -189,9 +220,17 @@ impl CommandHandler for WorktreeAddHandler {
         r: &'a WorktreeAddResult,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            if find_worktree(ctx, &r.path).await?.is_none() {
+            let Some(wt) = find_worktree(ctx, &r.path).await? else {
+                return Err(worktree_conflict(&r.path));
+            };
+            // Commits made on a detached HEAD since then would be lost with the folder.
+            if wt.is_detached
+                && let (Some(then), Some(now)) = (&r.head, &wt.head)
+                && then != now.as_str()
+            {
                 return Err(worktree_conflict(&r.path));
             }
+            expect_no_settings(ctx, &r.path).await?;
             if let (Some(created), Some(head)) = (&r.created_branch, &r.head) {
                 expect_ref(ctx, created, Some(head)).await?;
             }
@@ -265,6 +304,53 @@ impl CommandHandler for WorktreeAddHandler {
 
 /// `worktree.remove`. Undo re-adds it (fresh checkout) and re-creates a deleted branch.
 pub(crate) struct WorktreeRemoveHandler;
+
+/// The branch that goes with `wt`, checked before its folder does: git would refuse to delete a
+/// branch with commits of its own only after the folder is gone.
+async fn doomed_branch(
+    ctx: &CommandContext,
+    p: &WorktreeRemoveParams,
+    wt: &Worktree,
+) -> Result<Option<DeletedBranch>> {
+    let Some(branch) = wt.branch.as_ref().filter(|_| p.delete_branch) else {
+        return Ok(None);
+    };
+    let Some(found) = find_ref(ctx, branch).await? else {
+        return Ok(None);
+    };
+    if !p.force_delete_branch {
+        let commits = reader(ctx)
+            .lost_commits(ctx.info(), &found.oid, Some(branch), &ctx.call_options())
+            .await?;
+        if commits > 0 {
+            return Err(local_error(
+                ErrorCode::PreconditionFailed,
+                "local.worktree.branchNotMerged",
+                "The branch has commits that no other branch, tag or remote holds.",
+            )
+            .with_detail("name", branch.as_str())
+            .with_detail("commits", i64::from(commits)));
+        }
+    }
+    Ok(Some(DeletedBranch {
+        ref_name: ref_text(branch),
+        oid: found.oid.as_str().to_owned(),
+        upstream: found.upstream.as_ref().map(ref_text),
+    }))
+}
+
+/// Deletes `d` when it still points where it was checked.
+async fn delete_branch(ctx: &CommandContext, d: &DeletedBranch) -> Result<()> {
+    let name = expect_ref(ctx, &d.ref_name, Some(&d.oid)).await?;
+    ctx.engine
+        .branch
+        .delete(
+            ctx.info(),
+            &BranchDeleteOptions { name, force: true },
+            &ctx.call_options(),
+        )
+        .await
+}
 
 async fn unlock_and_remove(ctx: &CommandContext, wt: &Worktree, force: bool) -> Result<()> {
     if wt.locked.is_some() {
@@ -340,6 +426,7 @@ impl CommandHandler for WorktreeRemoveHandler {
                 )
                 .with_detail("path", p.path.as_str()));
             }
+            doomed_branch(ctx, p, &wt).await?;
             Ok(Vec::new())
         })
     }
@@ -351,34 +438,22 @@ impl CommandHandler for WorktreeRemoveHandler {
     ) -> BoxFuture<'a, Result<WorktreeRemoveResult>> {
         Box::pin(async move {
             let wt = linked_worktree(ctx, &p.path).await?;
+            let doomed = doomed_branch(ctx, p, &wt).await?;
             unlock_and_remove(ctx, &wt, p.force).await?;
-            let mut deleted = None;
-            if p.delete_branch
-                && let (Some(branch), Some(head)) = (&wt.branch, &wt.head)
-            {
-                ctx.engine
-                    .branch
-                    .delete(
-                        ctx.info(),
-                        &BranchDeleteOptions {
-                            name: branch.clone(),
-                            force: p.force,
-                        },
-                        &ctx.call_options(),
-                    )
-                    .await?;
-                deleted = Some(DeletedBranch {
-                    ref_name: ref_text(branch),
-                    oid: head.as_str().to_owned(),
-                    upstream: None,
-                });
-            }
+            // The folder is gone: from here on a failure must not fail the command, or it
+            // could not be undone.
+            let (deleted, kept) = match doomed {
+                None => (None, None),
+                Some(d) if delete_branch(ctx, &d).await.is_ok() => (Some(d), None),
+                Some(d) => (None, Some(d.ref_name)),
+            };
             Ok(WorktreeRemoveResult {
                 path: wt.path.as_str().to_owned(),
                 head: wt.head.as_ref().map(|h| h.as_str().to_owned()),
                 branch: wt.branch.as_ref().map(ref_text),
                 locked: wt.locked.map(|l| WorktreeLockInfo { reason: l.reason }),
                 deleted_branch: deleted,
+                kept_branch: kept,
             })
         })
     }
@@ -412,6 +487,9 @@ impl CommandHandler for WorktreeRemoveHandler {
                         &ctx.call_options(),
                     )
                     .await?;
+                if d.upstream.is_some() {
+                    set_upstream(ctx, &d.ref_name, d.upstream.as_deref()).await?;
+                }
             }
             let mut add = WorktreeAddOptions::new(repo_path(&r.path)?);
             if let Some(branch) = &r.branch {
@@ -447,7 +525,7 @@ impl CommandHandler for WorktreeRemoveHandler {
     fn redo<'a>(
         &'a self,
         ctx: &'a CommandContext,
-        p: &'a WorktreeRemoveParams,
+        _p: &'a WorktreeRemoveParams,
         _snap: &'a RepoSnapshot,
         r: &'a WorktreeRemoveResult,
     ) -> BoxFuture<'a, Result<WorktreeRemoveResult>> {
@@ -458,19 +536,22 @@ impl CommandHandler for WorktreeRemoveHandler {
                 }
                 other => other?,
             };
-            unlock_and_remove(ctx, &wt, p.force).await?;
+            if let Some(head) = r.head.as_deref()
+                && wt.head.as_ref().is_some_and(|now| now.as_str() != head)
+            {
+                return Err(worktree_conflict(&r.path));
+            }
+            expect_no_settings(ctx, &r.path).await?;
+            // Never with force: undo made a fresh checkout, so changes in it are new work that
+            // nobody agreed to lose.
+            match unlock_and_remove(ctx, &wt, false).await {
+                Err(e) if e.code() == ErrorCode::UnstagedChanges => {
+                    return Err(undo_conflict("worktreeDirty").with_detail("path", r.path.as_str()));
+                }
+                other => other?,
+            }
             if let Some(d) = &r.deleted_branch {
-                ctx.engine
-                    .branch
-                    .delete(
-                        ctx.info(),
-                        &BranchDeleteOptions {
-                            name: must(RefName::parse(&d.ref_name))?,
-                            force: true,
-                        },
-                        &ctx.call_options(),
-                    )
-                    .await?;
+                delete_branch(ctx, d).await?;
             }
             Ok(r.clone())
         })

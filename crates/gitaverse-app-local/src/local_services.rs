@@ -93,7 +93,7 @@ pub fn create_local_services(deps: &LocalServicesDeps) -> LocalServices {
         tag: TagService::new(base()),
         stash: StashService::new(base()),
         history: HistorySafetyService::new(base()),
-        worktree: WorktreeService::new(base()),
+        worktree: WorktreeService::new(base(), Arc::clone(&deps.fs)),
         submodule: SubmoduleService::new(base()),
         ignore: IgnoreService::new(base()),
         init: Arc::new(InitService::new(InitServiceDeps {

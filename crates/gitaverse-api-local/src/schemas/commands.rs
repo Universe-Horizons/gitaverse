@@ -680,6 +680,9 @@ command_shapes! {
         /// Start from this revision.
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
         commitish: Option<String>,
+        /// Whether the new branch follows the remote branch it starts at.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
+        track: Option<bool>,
         /// Detach HEAD.
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
         detach: Option<bool>,
@@ -703,6 +706,9 @@ command_shapes! {
         /// Delete its branch too.
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
         delete_branch: Option<bool>,
+        /// Delete the branch even when only it holds some commits.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
+        force_delete_branch: Option<bool>,
     }
     validate(i, s, P) {
         i.field("path", |i| abs_path(i, &s.path));

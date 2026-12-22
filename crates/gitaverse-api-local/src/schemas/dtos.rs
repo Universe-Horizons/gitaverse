@@ -10,7 +10,7 @@ use gitaverse_application::{
     CancellationClass, CommandCategory, CommitTemplateSource, EntryStatus, OpOutcome, OutputStream,
     SigningStatusFormat,
 };
-use gitaverse_domain::{SignatureState, SubmoduleState};
+use gitaverse_domain::{RepositoryOperationState, SignatureState, SubmoduleState};
 use gitaverse_ports::GpgValidity;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -397,6 +397,54 @@ pub struct StashListResult {
 pub struct WorktreeListResult {
     /// The worktrees.
     pub worktrees: Vec<WorktreeDto>,
+}
+
+/// `worktree.changes` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeChangesResult {
+    /// Staged, changed, new and conflicted files, each path once.
+    pub changed: u32,
+}
+
+/// `worktree.loss` result: what goes with the folder of a worktree. Paths are relative to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeLossDto {
+    /// Its HEAD commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// Its branch (a full ref name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Locked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<WorktreeFlagDto>,
+    /// The folder is not there: removing the worktree only makes git forget it.
+    pub missing: bool,
+    /// Staged files.
+    pub staged: Vec<String>,
+    /// Changed files.
+    pub unstaged: Vec<String>,
+    /// New files.
+    pub untracked: Vec<String>,
+    /// Files with conflicts.
+    pub conflicted: Vec<String>,
+    /// The operation in progress.
+    pub operation: RepositoryOperationState,
+    /// Commits that no branch, tag or remote holds once the folder is gone.
+    pub commits: u32,
+    /// Commits that nothing else holds once its branch is deleted as well.
+    pub branch_commits: u32,
+    /// Ignored files that look like local settings, keys or data.
+    pub settings: Vec<String>,
+    /// The other ignored files and folders; a folder ends with `/`.
+    pub ignored: Vec<String>,
+    /// Folders inside it that are repositories of their own.
+    pub nested: Vec<String>,
+    /// It has submodules, so git removes it only with force.
+    pub has_submodules: bool,
+    /// The repositories of its submodules are stored with it and go too.
+    pub submodule_data: bool,
 }
 
 /// `submodule.list` result.

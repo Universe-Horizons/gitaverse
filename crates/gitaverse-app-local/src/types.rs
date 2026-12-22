@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use gitaverse_domain::Identity;
+use gitaverse_domain::{Identity, RepositoryOperationState};
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -713,6 +713,10 @@ pub struct WorktreeAddParams {
     /// Start point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commitish: Option<String>,
+    /// Whether the new branch follows the remote branch it starts at; by default git's
+    /// `branch.autoSetupMerge` decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<bool>,
     /// Detached HEAD.
     #[serde(default)]
     pub detach: bool,
@@ -750,6 +754,10 @@ pub struct WorktreeRemoveParams {
     /// Also delete the branch that was checked out there.
     #[serde(default)]
     pub delete_branch: bool,
+    /// Delete the branch even when it has commits that no other branch, tag or remote holds.
+    /// Apart from `force`: giving up changed files is not giving up commits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub force_delete_branch: bool,
 }
 
 /// A worktree lock (TS `{ reason?: string }`).
@@ -778,6 +786,59 @@ pub struct WorktreeRemoveResult {
     /// The deleted branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_branch: Option<DeletedBranch>,
+    /// The branch that was to be deleted and is still there: git refused, or it moved while
+    /// the folder was removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_branch: Option<String>,
+}
+
+/// The changes of a worktree ([`WorktreeService::changes`](crate::WorktreeService::changes)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeChanges {
+    /// Changed files: staged, unstaged, new and conflicted, each path once.
+    pub changed: u32,
+    /// A merge, rebase or other operation in progress.
+    pub operation: RepositoryOperationState,
+}
+
+/// What is lost when a worktree is removed
+/// ([`WorktreeService::loss`](crate::WorktreeService::loss)). Paths are relative to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeLoss {
+    /// The folder.
+    pub path: String,
+    /// Its commit.
+    pub head: Option<String>,
+    /// Its branch, as a full ref name; `None` when detached.
+    pub branch: Option<String>,
+    /// Its lock.
+    pub locked: Option<WorktreeLockInfo>,
+    /// The folder is not there: removing it only makes git forget it.
+    pub missing: bool,
+    /// Staged files. One that was changed again is in `unstaged` too.
+    pub staged: Vec<String>,
+    /// Changed files.
+    pub unstaged: Vec<String>,
+    /// New files; a new repository is one path.
+    pub untracked: Vec<String>,
+    /// Files with conflicts.
+    pub conflicted: Vec<String>,
+    /// The operation in progress.
+    pub operation: RepositoryOperationState,
+    /// Commits that no branch, tag or remote holds once the folder is gone (detached HEAD).
+    pub commits: u32,
+    /// Commits that nothing else holds once its branch is deleted as well.
+    pub branch_commits: u32,
+    /// Ignored files that look like local settings, keys or data.
+    pub settings: Vec<String>,
+    /// The other ignored files and folders; a folder ends with `/`.
+    pub ignored: Vec<String>,
+    /// Folders inside it that are repositories of their own.
+    pub nested: Vec<String>,
+    /// It has submodules, so git removes it only with force.
+    pub has_submodules: bool,
+    /// The repositories of its submodules are stored with it: their own commits go too.
+    pub submodule_data: bool,
 }
 
 /// `worktree.lock`.
@@ -1057,6 +1118,7 @@ mod tests {
                 oid: "c".repeat(40),
                 upstream: None,
             }),
+            kept_branch: None,
         };
         let v = serde_json::to_value(&removed).unwrap();
         assert_eq!(

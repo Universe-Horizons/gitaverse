@@ -34,7 +34,7 @@ use gitaverse_app_local::{
     DiscardInput, DiscardRequest, HooksView, IgnoreFile, LOCAL_COMMAND_KINDS, LocalInitDeps,
     LocalPathList, LocalResetMode, LocalServices, LocalServicesDeps, RevertRequest,
     SelectionOptions, StashPushRequest, SubmoduleAddRequest, SubmoduleUpdateRequest,
-    TagCreateRequest, WorktreeAddRequest, create_local_services,
+    TagCreateRequest, WorktreeAddRequest, WorktreeRemoveRequest, create_local_services,
 };
 use gitaverse_application_testing::local::{
     ModelSession, ScriptedWrite, commit_files, model_session, repo_builder, scripted_write, writes,
@@ -635,7 +635,18 @@ fn stash_worktree_submodule_ignore_hooks() {
                 &ro(),
             )
             .await;
-        let _ = x.worktree.remove(s, "/wt", true, false, &ro()).await;
+        let _ = x
+            .worktree
+            .remove(
+                s,
+                &WorktreeRemoveRequest {
+                    path: "/wt".to_owned(),
+                    force: true,
+                    ..WorktreeRemoveRequest::default()
+                },
+                &ro(),
+            )
+            .await;
         let _ = x.worktree.lock(s, "/wt", None, &ro()).await;
         let _ = x.worktree.lock(s, "/wt", Some("why"), &ro()).await;
         let _ = x.worktree.unlock(s, "/wt", &ro()).await;

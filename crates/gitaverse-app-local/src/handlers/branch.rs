@@ -62,7 +62,11 @@ async fn upstream_of(ctx: &CommandContext, r: &RefName) -> Result<Option<String>
         .map(|u| u.as_str().to_owned()))
 }
 
-async fn set_upstream(ctx: &CommandContext, branch: &str, upstream: Option<&str>) -> Result<()> {
+pub(crate) async fn set_upstream(
+    ctx: &CommandContext,
+    branch: &str,
+    upstream: Option<&str>,
+) -> Result<()> {
     let b = RefName::parse(branch)?;
     let u = upstream.map(RefName::parse).transpose()?;
     ctx.engine

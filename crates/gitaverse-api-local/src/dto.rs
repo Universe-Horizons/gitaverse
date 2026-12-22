@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use gitaverse_api::{JsonValue, MessageDto, TypedArray};
 use gitaverse_application::{
     AllowedSigner, CommandResult, HooksView, JournalEntry, RecordedMessage, SigningStatus,
-    SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey, Warning,
+    SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey, Warning, WorktreeLoss,
 };
 use gitaverse_domain::{SignatureStatus, StashRef, Submodule, Worktree, WorktreeFlag};
 use gitaverse_kernel::{DetailValue, Message, MessageParam, REDACTED, redact, redact_value};
@@ -20,7 +20,7 @@ use crate::schemas::{
     AllowedSignerDto, CommandResultDto, GpgAvailabilityDto, GpgKeyDto, HookInfoDto, HooksViewDto,
     JournalEntryDto, SignatureStatusDto, SigningProblemDto, SigningStatusDto, SshKeyDto,
     SshKeyFileCheckDto, SshKeyFileKindDto, SshKeyFilesDto, StashEntryDto, SubmoduleDto, WarningDto,
-    WorktreeDto, WorktreeFlagDto,
+    WorktreeDto, WorktreeFlagDto, WorktreeLossDto,
 };
 
 /// Deepest nesting [`to_json`] keeps; deeper containers become `"[Truncated]"` (TS
@@ -384,6 +384,28 @@ pub fn worktree(w: &Worktree) -> WorktreeDto {
         is_main: w.is_main,
         locked: w.locked.as_ref().map(flag),
         prunable: w.prunable.as_ref().map(flag),
+    }
+}
+
+/// What removing a worktree would delete.
+pub fn worktree_loss(l: WorktreeLoss) -> WorktreeLossDto {
+    WorktreeLossDto {
+        head: l.head,
+        branch: l.branch,
+        locked: l.locked.map(|f| WorktreeFlagDto { reason: f.reason }),
+        missing: l.missing,
+        staged: l.staged,
+        unstaged: l.unstaged,
+        untracked: l.untracked,
+        conflicted: l.conflicted,
+        operation: l.operation,
+        commits: l.commits,
+        branch_commits: l.branch_commits,
+        settings: l.settings,
+        ignored: l.ignored,
+        nested: l.nested,
+        has_submodules: l.has_submodules,
+        submodule_data: l.submodule_data,
     }
 }
 

@@ -23,6 +23,7 @@ use gitaverse_application::{
     ReadmeChoice, RepositoryRegistry, RepositorySession, RevertRequest, RunOptions,
     SelectionOptions, SigningConfig, SigningService, StashPushRequest, SubmoduleAddRequest,
     SubmoduleUpdateRequest, TagCreateRequest, UndoJournal, WorktreeAddRequest,
+    WorktreeRemoveRequest,
 };
 use gitaverse_domain::{Identity, Oid, RepoId, RepoRelativePath};
 use gitaverse_kernel::{
@@ -45,8 +46,8 @@ use crate::methods::{
     StagingStage, StagingStageHunks, StagingUnstage, StagingUnstageHunks, StashApply,
     StashApplyPaths, StashDrop, StashList, StashPop, StashPush, StashRename, SubmoduleAdd,
     SubmoduleInit, SubmoduleList, SubmoduleRemove, SubmoduleUpdate, TagCreate, TagDelete, TagMove,
-    TagRename, UndoEntries, UndoPrune, UndoRedo, UndoUndo, WorktreeAdd, WorktreeList, WorktreeLock,
-    WorktreePrune, WorktreeRemove, WorktreeUnlock,
+    TagRename, UndoEntries, UndoPrune, UndoRedo, UndoUndo, WorktreeAdd, WorktreeChanges,
+    WorktreeList, WorktreeLock, WorktreeLoss, WorktreePrune, WorktreeRemove, WorktreeUnlock,
 };
 use crate::schemas::{
     CoAuthorParam, CommandDescriptorDto, CommandResultDto, CommandsListResult,
@@ -54,7 +55,7 @@ use crate::schemas::{
     InitTemplatesResult, JournalChangedPayload, LicenceParam, OpFinishedPayload, OpOutputPayload,
     OpProgressPayload, OpStartedPayload, ProgressDto, ReadmeParam, RepoScoped, SelectionParam,
     SigningListGpgKeysResult, SigningListSshKeysResult, SigningSignersListResult, StashListResult,
-    SubmoduleListResult, UndoEntriesResult, WorktreeListResult,
+    SubmoduleListResult, UndoEntriesResult, WorktreeChangesResult, WorktreeListResult,
 };
 
 /// Names of the group's methods, in TS order (TS `localMethodNames`).
@@ -98,6 +99,8 @@ pub const LOCAL_METHOD_NAMES: &[&str] = &[
     "history.reset",
     "history.revert",
     "worktree.list",
+    "worktree.changes",
+    "worktree.loss",
     "worktree.add",
     "worktree.remove",
     "worktree.lock",
@@ -645,23 +648,36 @@ pub fn local_methods(deps: LocalDeps) -> MethodGroup {
             worktrees: list.iter().map(dto::worktree).collect(),
         })
     });
+    b = query::<WorktreeChanges, _, _>(b, &state, |st, s, p, o| async move {
+        let read = st.services.worktree.changes(&s, &p.path, &o.call).await?;
+        Ok(WorktreeChangesResult {
+            changed: read.changed,
+        })
+    });
+    b = query::<WorktreeLoss, _, _>(b, &state, |st, s, p, o| async move {
+        let read = st.services.worktree.loss(&s, &p.path, &o.call).await?;
+        Ok(dto::worktree_loss(read))
+    });
     b = mutation::<WorktreeAdd, _, _, _>(b, &state, |st, s, p, o| async move {
         let req = WorktreeAddRequest {
             path: p.path,
             branch: p.branch,
             new_branch: p.new_branch,
             commitish: p.commitish,
+            track: p.track,
             detach: p.detach.unwrap_or(false),
             force: p.force.unwrap_or(false),
         };
         st.services.worktree.add(&s, &req, &o).await
     });
     b = mutation::<WorktreeRemove, _, _, _>(b, &state, |st, s, p, o| async move {
-        let (force, delete_branch) = (p.force.unwrap_or(false), p.delete_branch.unwrap_or(false));
-        st.services
-            .worktree
-            .remove(&s, &p.path, force, delete_branch, &o)
-            .await
+        let req = WorktreeRemoveRequest {
+            path: p.path,
+            force: p.force.unwrap_or(false),
+            delete_branch: p.delete_branch.unwrap_or(false),
+            force_delete_branch: p.force_delete_branch.unwrap_or(false),
+        };
+        st.services.worktree.remove(&s, &req, &o).await
     });
     b = mutation::<WorktreeLock, _, _, _>(b, &state, |st, s, p, o| async move {
         st.services

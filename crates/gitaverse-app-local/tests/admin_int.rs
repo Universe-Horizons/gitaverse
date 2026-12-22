@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use gitaverse_app_local::{
     CommitRequest, INIT_TEMPLATES, IgnoreAddResult, IgnoreFile, InitOptions, InitService,
     InitServiceDeps, LicenceChoice, LocalPathList, ReadmeChoice, SubmoduleAddRequest,
-    SubmoduleUpdateRequest, WorktreeAddRequest,
+    SubmoduleUpdateRequest, WorktreeAddRequest, WorktreeRemoveRequest,
 };
 use gitaverse_application_testing::commands::real_git_engine;
 use gitaverse_application_testing::local::{
@@ -77,6 +77,20 @@ fn worktree_paths(s: &Stack) -> usize {
 
 fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
+}
+
+fn removal(path: &str) -> WorktreeRemoveRequest {
+    WorktreeRemoveRequest {
+        path: path.to_owned(),
+        ..WorktreeRemoveRequest::default()
+    }
+}
+
+fn forced(path: &str) -> WorktreeRemoveRequest {
+    WorktreeRemoveRequest {
+        force: true,
+        ..removal(path)
+    }
 }
 
 fn exit_code(s: &Stack, args: &[&str]) -> i32 {
@@ -194,7 +208,7 @@ fn shares_the_pipeline_with_a_session_on_the_linked_worktree() {
         expect_err(
             s.services
                 .worktree
-                .remove(&wt, &path_str(&path), false, false, &ro())
+                .remove(&wt, &removal(&path_str(&path)), &ro())
                 .await,
             ErrorCode::PreconditionFailed,
         );
@@ -292,15 +306,21 @@ fn removes_a_worktree_and_its_branch_undo_re_adds_a_fresh_checkout() {
         expect_err(
             s.services
                 .worktree
-                .remove(&s.session, &path, false, false, &ro())
+                .remove(&s.session, &removal(&path), &ro())
                 .await,
             ErrorCode::UnstagedChanges,
         );
         round_trip(
             &s,
-            s.services
-                .worktree
-                .remove(&s.session, &path, true, true, &ro()),
+            s.services.worktree.remove(
+                &s.session,
+                &WorktreeRemoveRequest {
+                    force: true,
+                    delete_branch: true,
+                    ..removal(&path)
+                },
+                &ro(),
+            ),
             RoundTripHooks {
                 after_run: Some(Box::new(|_| assert!(!dir.exists()))),
                 after_undo: Some(Box::new(|| {
@@ -315,14 +335,14 @@ fn removes_a_worktree_and_its_branch_undo_re_adds_a_fresh_checkout() {
         expect_err(
             s.services
                 .worktree
-                .remove(&s.session, &main, true, false, &ro())
+                .remove(&s.session, &forced(&main), &ro())
                 .await,
             ErrorCode::PreconditionFailed,
         );
         expect_err(
             s.services
                 .worktree
-                .remove(&s.session, "/no/such/worktree", true, false, &ro())
+                .remove(&s.session, &forced("/no/such/worktree"), &ro())
                 .await,
             ErrorCode::NotFound,
         );
