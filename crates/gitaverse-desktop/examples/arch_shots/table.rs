@@ -22,11 +22,13 @@ pub(crate) enum Group {
     Decisions,
     /// Wave 5's screens: flows with Claude and curation.
     Flows,
+    /// The worktrees of a repository (F-066).
+    Worktrees,
 }
 
 impl Group {
     /// Every group, in the order of `index.html`.
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Wave3,
         Self::Since,
         Self::Moments,
@@ -36,6 +38,7 @@ impl Group {
         Self::Model,
         Self::Decisions,
         Self::Flows,
+        Self::Worktrees,
     ];
 
     /// The section's heading.
@@ -50,6 +53,7 @@ impl Group {
             Self::Model => "Gitaverse's own model",
             Self::Decisions => "The owner's decisions of 2026-12-17 (D3 to D8)",
             Self::Flows => "Wave 5: flows and curation",
+            Self::Worktrees => "The worktrees of a repository",
         }
     }
 
@@ -111,6 +115,12 @@ impl Group {
                  note, a part hidden (while it leaves, then at rest) and the outline's Hidden \
                  section."
             }
+            Self::Worktrees => {
+                "An invented repository on a fake bridge, with one folder and with five: the \
+                 section of the left panel, its menu, the dialog \"New worktree\", the questions \
+                 before one is removed and before the missing ones are cleaned up, a branch that \
+                 another worktree has, and the tab of a linked worktree."
+            }
         }
     }
 }
@@ -158,17 +168,32 @@ pub(crate) enum Scene {
     FlowsDemo,
     /// Curation on the demo.
     Curation,
+    /// A repository with only its main folder.
+    WorktreesOne,
+    /// A repository with five worktrees.
+    Worktrees,
+    /// The same in a window so narrow that the left panel has its smallest width.
+    WorktreesNarrow,
+    /// The worktrees of the demo repository.
+    WorktreesDemo,
 }
 
 impl Scene {
-    /// A window of a fixed size, whatever `--size` says: 1728 x 1117.
+    /// A window of a fixed size, whatever `--size` says.
     pub(crate) fn fixed_size(self) -> Option<(f32, f32)> {
-        matches!(self, Self::Large | Self::ModelLarge | Self::DecisionsLarge).then_some(LARGE)
+        match self {
+            Self::Large | Self::ModelLarge | Self::DecisionsLarge => Some(LARGE),
+            Self::WorktreesNarrow => Some(NARROW),
+            _ => None,
+        }
     }
 }
 
 /// A 16-inch `MacBook` Pro's screen, which the window fills.
 pub(crate) const LARGE: (f32, f32) = (1728.0, 1117.0);
+
+/// A window in which the left panel has its smallest width.
+pub(crate) const NARROW: (f32, f32) = (940.0, 700.0);
 
 /// Whose zoom a picture has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1099,6 +1124,187 @@ pub(crate) const STATES: &[State] = &[
         "The outline opened by Ctrl+J's action (it starts closed since D3), its Hidden section \
          open with Amazon S3 and Show again (the outline filtered to S3 to bring the section, \
          its last, on screen)",
+    ),
+    // The worktrees of a repository.
+    s(
+        "worktrees-one-folder-dark",
+        G::Worktrees,
+        S::WorktreesOne,
+        "Only the main folder: the quiet line and the + button",
+    ),
+    s(
+        "worktrees-section-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "Five worktrees: this one, one with changes, a locked one on a commit, a missing one and a clean one",
+    ),
+    s(
+        "worktrees-section-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-section-hc",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, high contrast",
+    ),
+    s(
+        "worktrees-tooltip-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The pointer on the locked one: its folder and its state in words",
+    ),
+    s(
+        "worktrees-menu-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of the one with changes",
+    ),
+    s(
+        "worktrees-menu-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-menu-main-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of the folder this tab shows: what is off",
+    ),
+    s(
+        "worktrees-menu-missing-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of the missing one, with Clean up",
+    ),
+    s(
+        "worktrees-branch-menu-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of a branch that another worktree has: Open its worktree",
+    ),
+    s(
+        "worktrees-new-branch-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree with a new branch, the folder filled in",
+    ),
+    s(
+        "worktrees-new-branch-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-new-branch-hc",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, high contrast",
+    ),
+    s(
+        "worktrees-existing-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree with an existing branch: the ones in use say where",
+    ),
+    s(
+        "worktrees-existing-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-error-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree with an error at the name and at the folder",
+    ),
+    s(
+        "worktrees-working-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree while it is being made",
+    ),
+    s(
+        "worktrees-remove-clean-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The question before a clean one is removed",
+    ),
+    s(
+        "worktrees-remove-changes-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The question when changes, commits and local settings are lost",
+    ),
+    s(
+        "worktrees-remove-changes-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-remove-changes-hc",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, high contrast",
+    ),
+    s(
+        "worktrees-remove-again-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "Asked again: the folder changed while the question was open",
+    ),
+    s(
+        "worktrees-remove-unreadable-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "A folder that can't be read is not removed",
+    ),
+    s(
+        "worktrees-clean-up-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The question before the missing ones are cleaned up",
+    ),
+    s(
+        "worktrees-palette-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The command palette's worktrees",
+    ),
+    s(
+        "worktrees-tab-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The tab of a linked worktree, with its small icon",
+    ),
+    s(
+        "worktrees-tab-tooltip-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The pointer on it: which repository it is a worktree of",
+    ),
+    toast(s(
+        "worktrees-held-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "Checking out a branch that another worktree has: the message and its button",
+    )),
+    s(
+        "worktrees-narrow-dark",
+        G::Worktrees,
+        S::WorktreesNarrow,
+        "The section in the smallest left panel: names are cut, marks stay",
+    ),
+    s(
+        "worktrees-demo-dark",
+        G::Worktrees,
+        S::WorktreesDemo,
+        "The demo repository's worktrees",
     ),
 ];
 

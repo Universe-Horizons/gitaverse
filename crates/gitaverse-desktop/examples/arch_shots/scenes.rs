@@ -2,6 +2,9 @@
 //! them in the order of the table. Every state is reached at rest (every glide, transition,
 //! pulse and fade ended on the fake clock) unless it is a moment of an animation.
 
+#[path = "worktrees.rs"]
+mod worktrees;
+
 use std::rc::Rc;
 
 use gitaverse_ui_model::ThemeKind;
@@ -45,6 +48,10 @@ pub(crate) fn run<D: Driver>(run: &Rc<Run>, scene: Scene) {
         Scene::FlowsPolyglot => flows_polyglot::<D>(run),
         Scene::FlowsDemo => flows_demo::<D>(run),
         Scene::Curation => curation::<D>(run),
+        Scene::WorktreesOne => worktrees::one::<D>(run),
+        Scene::Worktrees => worktrees::five::<D>(run),
+        Scene::WorktreesNarrow => worktrees::narrow::<D>(run),
+        Scene::WorktreesDemo => worktrees::demo::<D>(run),
     }
 }
 
