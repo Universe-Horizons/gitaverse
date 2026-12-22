@@ -1,38 +1,41 @@
 //! The left panel (TS `components/panels/LeftPanel.tsx`): a filter box over a tree of
-//! collapsible sections (local branches in folders, remotes, pull requests, tags, stashes and,
-//! in the demo, worktrees and submodules) with hide and solo per branch.
+//! collapsible sections (local branches in folders, remotes, pull requests, tags, stashes,
+//! worktrees and, in the demo, submodules) with hide and solo per branch.
 //!
 //! The tree's content is [`crate::tree`]; this view lays it out as a virtual list (only the
 //! visible rows are built), runs the row actions on the store and keeps the filter input in
 //! step with `AppState::filter`. Keyboard: Tab reaches the filter, every section header, its
 //! action and every row with its tools (folders are skipped, as in TS); Up and Down move between
 //! the headers and rows and scroll the target into view; Enter and Space activate;
-//! double-click checks a branch out.
+//! double-click checks a branch out. A worktree's row opens its tab, and has a menu: its `...`
+//! button, a right click, or Shift+F10 on the focused row.
 
 use std::sync::Arc;
 
+use gitaverse_ui_model::worktrees::NEW_WORKTREE_LEAD;
 use gitaverse_ui_model::{AppStore, RightPanelMode, ToastOptions};
-use gitaverse_ui_theme::metrics::{font, radius, row, space};
+use gitaverse_ui_theme::metrics::{font, icon, radius, row, space};
 use gitaverse_ui_theme::widgets::{
-    FocusRing as _, IconButton, bare_input, filter_box, title_label, tooltip,
+    FocusRing as _, IconButton, bare_input, filter_box, labelled, title_label, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, css_color, fonts, theme};
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, list,
-    prelude::FluentBuilder as _, px,
+    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Pixels,
+    Point, Render, Rgba, Role, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, list, point, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 
 use crate::elements::{VirtualRows, arrow, focusable_item};
+use crate::folder_repos::more_name;
 use crate::sizes;
-use crate::tree::{Row, RowAction, TreeItem, tree_items};
+use crate::tree::{INDENT, Row, RowAction, TreeItem, WorktreeMarks, tree_items};
 
 /// The filter's placeholder.
 pub const FILTER_PLACEHOLDER: &str = "Filter  (Ctrl+Alt+F)";
 /// The filter's accessible name.
-pub const FILTER_LABEL: &str = "Filter branches, tags and stashes";
+pub const FILTER_LABEL: &str = "Filter branches, tags, stashes and worktrees";
 
 /// Runs a row action on the store.
 pub fn run_row_action(store: &AppStore, action: &RowAction) {
@@ -63,6 +66,8 @@ pub fn run_row_action(store: &AppStore, action: &RowAction) {
         RowAction::NewBranchHere => store.new_branch_here(),
         RowAction::Fetch => store.fetch(),
         RowAction::Stash => store.stash(),
+        RowAction::OpenWorktree(path) => store.open_worktree(path),
+        RowAction::NewWorktree => store.open_new_worktree(),
     }
 }
 
@@ -139,6 +144,7 @@ fn section_head(
 ) -> AnyElement {
     let TreeItem::Head {
         title,
+        key,
         count,
         open,
         action,
@@ -149,7 +155,7 @@ fn section_head(
     else {
         return div().into_any_element();
     };
-    let (title, open) = (*title, *open);
+    let (title, key, open) = (*title, *key, *open);
     let toggle = Arc::clone(store);
     let act = Arc::clone(store);
     let on_action = on_action.clone();
@@ -203,7 +209,7 @@ fn section_head(
                         *action_title,
                     )
                     .title(*action_title)
-                    .size(gitaverse_ui_theme::metrics::icon::DEFAULT)
+                    .size(icon::DEFAULT)
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         run_row_action(&act, &on_action);
@@ -211,7 +217,7 @@ fn section_head(
                 )
                 .on_click(move |_, _, _| {
                     toggle.update(|s| {
-                        s.collapsed.insert(title.to_owned(), open);
+                        s.collapsed.insert(key.to_owned(), open);
                         true
                     });
                 }),
@@ -219,7 +225,121 @@ fn section_head(
         .into_any_element()
 }
 
-fn tree_row(r: &Row, focus: Option<&FocusHandle>, t: &Theme, store: &Arc<AppStore>) -> AnyElement {
+/// The quiet line of a section without rows.
+fn section_note(text: &'static str, t: &Theme) -> AnyElement {
+    labelled("left-note", text)
+        .debug_selector(|| "left-note".to_owned())
+        .h(row::TREE)
+        .flex()
+        .items_center()
+        .w_full()
+        .pl(px(f32::from(INDENT)))
+        .pr(space::PX6)
+        .text_size(font::SMALL)
+        .text_color(t.muted)
+        .tooltip(tooltip(NEW_WORKTREE_LEAD))
+        .child(div().min_w_0().truncate().child(text))
+        .into_any_element()
+}
+
+/// The marks of a worktree after its name; the row's tooltip says them in words.
+fn worktree_marks(id: &str, m: &WorktreeMarks, t: &Theme) -> Div {
+    let mark = |name: &str, icon: IconName, color: Rgba| {
+        let selector = format!("{id}-mark-{name}");
+        div()
+            .debug_selector(move || selector)
+            .flex_none()
+            .child(Icon::new(icon).size(icon::SMALL).color(color))
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(space::PX4)
+        .when(m.shown, |d| {
+            d.child(mark("shown", IconName::CheckCircle, t.accent))
+        })
+        .when(m.changes > 0, |d| {
+            let selector = format!("{id}-mark-changes");
+            d.child(
+                div()
+                    .debug_selector(move || selector)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(space::PX3)
+                    .font_family(fonts::MONO)
+                    .font_weight(font::MEDIUM)
+                    .text_size(font::CAPTION)
+                    .text_color(t.warn)
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(sizes::CHANGES_DOT)
+                            .rounded_full()
+                            .bg(t.warn),
+                    )
+                    .child(m.changes.to_string()),
+            )
+        })
+        .when(m.locked, |d| {
+            d.child(mark("locked", IconName::Lock, t.muted))
+        })
+        .when(m.missing, |d| {
+            d.child(mark("missing", IconName::Warning, t.warn))
+        })
+}
+
+/// Opens the menu of the worktree in the folder `path` at `at`.
+fn open_worktree_menu(store: &AppStore, path: &str, at: Point<Pixels>) {
+    store.open_worktree_menu(path, f64::from(f32::from(at.x)), f64::from(f32::from(at.y)));
+}
+
+/// The `...` button, the right click and Shift+F10 of a worktree's row; `below` is where the
+/// menu goes when no pointer says so.
+fn with_worktree_menu(
+    row: Stateful<Div>,
+    r: &Row,
+    below: impl Fn() -> Option<Point<Pixels>> + 'static,
+    t: &Theme,
+    store: &Arc<AppStore>,
+) -> Stateful<Div> {
+    let Some(m) = &r.worktree else { return row };
+    let (by_click, by_key, by_button) = (Arc::clone(store), Arc::clone(store), Arc::clone(store));
+    let (click_path, key_path, path) = (m.path.clone(), m.path.clone(), m.path.clone());
+    row.on_mouse_down(MouseButton::Right, move |event, _, cx| {
+        cx.stop_propagation();
+        open_worktree_menu(&by_click, &click_path, event.position);
+    })
+    .on_key_down(move |event: &KeyDownEvent, _, cx| {
+        let key = &event.keystroke;
+        if key.key == "f10" && key.modifiers.shift {
+            cx.stop_propagation();
+            open_worktree_menu(&by_key, &key_path, below().unwrap_or_default());
+        }
+    })
+    .child(
+        IconButton::new(
+            SharedString::from(format!("{}-menu", tree_row_id(&r.key))),
+            IconName::MoreHoriz,
+            more_name(&r.label),
+        )
+        .title("More actions")
+        .color(t.muted)
+        .on_click(move |event, _, cx| {
+            cx.stop_propagation();
+            open_worktree_menu(&by_button, &path, event.position());
+        }),
+    )
+}
+
+fn tree_row(
+    r: &Row,
+    focus: Option<&FocusHandle>,
+    below: impl Fn() -> Option<Point<Pixels>> + 'static,
+    t: &Theme,
+    store: &Arc<AppStore>,
+) -> AnyElement {
     let id = tree_row_id(&r.key);
     let debug = id.clone();
     let icon_color = css_color(&r.icon_color, t).unwrap_or(t.muted);
@@ -227,6 +347,11 @@ fn tree_row(r: &Row, focus: Option<&FocusHandle>, t: &Theme, store: &Arc<AppStor
     let click = r.on_click.clone();
     let double = r.on_double.clone();
     let on_store = Arc::clone(store);
+    // One click opens a worktree; the second one of a double click has nothing left to do.
+    let once = r.worktree.is_some();
+    let marks = r.worktree.as_ref().map(|m| worktree_marks(&id, m, t));
+    let elsewhere = format!("{id}-elsewhere");
+    let faded = r.dim || r.worktree.as_ref().is_some_and(|m| m.missing);
     let tools: Vec<_> = r
         .tools
         .iter()
@@ -246,7 +371,7 @@ fn tree_row(r: &Row, focus: Option<&FocusHandle>, t: &Theme, store: &Arc<AppStor
             })
         })
         .collect();
-    div()
+    let row = div()
         .id(SharedString::from(id))
         .debug_selector(move || debug)
         .role(Role::TreeItem)
@@ -281,7 +406,9 @@ fn tree_row(r: &Row, focus: Option<&FocusHandle>, t: &Theme, store: &Arc<AppStor
             })
         })
         .on_click(move |event, _, _| {
-            if let Some(action) = &click {
+            if let Some(action) = &click
+                && !(once && event.click_count() > 1)
+            {
                 run_row_action(&on_store, action);
             }
             if event.click_count() == 2
@@ -298,8 +425,9 @@ fn tree_row(r: &Row, focus: Option<&FocusHandle>, t: &Theme, store: &Arc<AppStor
         )
         .child(
             div()
-                .flex_1()
                 .min_w_0()
+                // A worktree's name and branch share the width when both are long.
+                .when(!once, gpui::Styled::flex_1)
                 .truncate()
                 .text_size(font::UI)
                 .font_weight(if r.bold {
@@ -307,20 +435,36 @@ fn tree_row(r: &Row, focus: Option<&FocusHandle>, t: &Theme, store: &Arc<AppStor
                 } else {
                     FontWeight::NORMAL
                 })
+                .when(faded, |d| d.text_color(t.muted))
                 .child(r.label.clone()),
         )
+        .children(marks)
+        .when(once, |d| d.child(div().flex_1()))
+        .when(r.elsewhere, |d| {
+            d.child(
+                div()
+                    .debug_selector(move || elsewhere)
+                    .flex_none()
+                    .child(Icon::new(IconName::Folder).size(icon::SMALL).color(t.muted)),
+            )
+        })
         .child(
             div()
-                .flex_none()
+                .map(|d| {
+                    if once {
+                        d.min_w_0().truncate()
+                    } else {
+                        d.flex_none().whitespace_nowrap()
+                    }
+                })
                 .font_family(fonts::MONO)
                 .font_weight(font::MEDIUM)
                 .text_size(font::CAPTION)
                 .text_color(meta_color)
-                .whitespace_nowrap()
                 .child(r.meta.clone()),
         )
-        .children(tools)
-        .into_any_element()
+        .children(tools);
+    with_worktree_menu(row, r, below, t, store).into_any_element()
 }
 
 /// The focus key of a tree item: section headers and rows are focusable, folders are not.
@@ -328,6 +472,7 @@ fn focus_key(item: &TreeItem) -> Option<String> {
     match item {
         TreeItem::Head { title, .. } => Some(format!("head:{title}")),
         TreeItem::Row(r) => (!r.folder).then(|| format!("row:{}", r.key)),
+        TreeItem::Note(_) => None,
     }
 }
 
@@ -340,12 +485,21 @@ impl Render for LeftPanel {
         self.rows.set(tree_items(&s), focus_key, cx);
         let items = self.rows.items();
         let focus = self.rows.focus_handles();
+        let state = self.rows.state();
         let tree = list(self.rows.state(), move |ix, _, cx| {
             let t = *theme(cx);
             let handle = focus.get(ix).and_then(Option::as_ref);
             let item = match items.get(ix) {
                 Some(item @ TreeItem::Head { .. }) => section_head(item, handle, &t, &store),
-                Some(TreeItem::Row(r)) => tree_row(r, handle, &t, &store),
+                Some(TreeItem::Row(r)) => {
+                    let state = state.clone();
+                    let below = move || {
+                        let bounds = state.bounds_for_item(ix)?;
+                        Some(bounds.origin + point(space::PX24, row::TREE))
+                    };
+                    tree_row(r, handle, below, &t, &store)
+                }
+                Some(TreeItem::Note(text)) => section_note(text, &t),
                 None => div().into_any_element(),
             };
             // TS `padding: 0 6px 12px` on the scrolling tree: the bottom padding follows the

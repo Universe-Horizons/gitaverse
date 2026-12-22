@@ -1,5 +1,5 @@
 //! The demo's pull request #42 (TS `PullRequestPanel`): state, title and branches, Checkout,
-//! Checkout in worktree, Squash and merge; checks; reviewers; the conversation and a reply box.
+//! Open its worktree, Squash and merge; checks; reviewers; the conversation and a reply box.
 
 use std::sync::Arc;
 
@@ -10,6 +10,7 @@ use gitaverse_ui_theme::widgets::{
     Button, IconButton, eyebrow_heading, field, labelled, scroll_area, static_text,
 };
 use gitaverse_ui_theme::{Avatar, Icon, IconName, Theme, css_color, fonts};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, relative,
 };
@@ -51,6 +52,9 @@ pub(super) fn render(
     );
     let reply_state = reply.clone();
 
+    let elsewhere = src
+        .and_then(|l| s.worktree_of_branch(&l.name))
+        .map(|w| w.path.clone());
     let src_name = src.map(|l| l.name.clone()).unwrap_or_default();
     let header = block(t)
         .id("pr-header")
@@ -147,14 +151,12 @@ pub(super) fn render(
                     Button::new("pr-checkout", "Checkout")
                         .on_click(move |_, _, _| checkout.checkout(lane::OAUTH)),
                 )
-                .child(Button::new("pr-worktree", "Checkout in worktree").on_click(
-                    move |_, _, _| {
-                        worktree.toast(
-                            "Created worktree ../gitaverse-demo-pr-42 and opened it in a new tab",
-                            ToastOptions::default(),
-                        );
-                    },
-                ))
+                .when_some(elsewhere, |d, path| {
+                    d.child(
+                        Button::new("pr-worktree", "Open its worktree")
+                            .on_click(move |_, _, _| worktree.open_worktree(&path)),
+                    )
+                })
                 .child(
                     Button::new("pr-merge", "Squash and merge")
                         .primary()

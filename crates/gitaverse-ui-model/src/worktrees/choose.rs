@@ -56,8 +56,8 @@ pub fn chosen_after_filter(shown: &[&BranchChoice], chosen: &str) -> String {
 impl AppState {
     /// The demo repository's tab is in front.
     pub(crate) fn in_demo(&self) -> bool {
-        self.active_tab()
-            .is_some_and(|t| t.kind == TabKind::Repo && t.path.is_none())
+        let tab = self.active_tab();
+        self.repo.is_none() && tab.is_some_and(|t| t.kind == TabKind::Repo && t.path.is_none())
     }
 
     /// What the "New worktree" dialog knows about the repository in front: a real one's names,

@@ -450,8 +450,8 @@ fn section_actions_run_without_collapsing(cx: &mut TestAppContext) {
     assert_eq!(f.state().collapsed.get("Remote"), None);
     click(window, "sec-Local");
     click(window, "sec-Remote");
-    click(window, "sec-Worktrees");
-    assert!(shown(window, "tree-row-wt"));
+    click(window, "sec-Submodules");
+    assert!(shown(window, "tree-row-sm"));
 }
 
 #[gpui::test]
@@ -707,9 +707,11 @@ fn the_pull_request_panel_closes_and_checks_the_branch_out(cx: &mut TestAppConte
     let (f, _view, window) = demo(cx);
     click(window, "tree-row-pr42");
     click(window, "button-pr-worktree");
-    assert!(f.toasts().contains(
-        &"Created worktree ../gitaverse-demo-pr-42 and opened it in a new tab".to_owned()
-    ));
+    assert!(
+        f.toasts().contains(
+            &"Worktrees need a real repository — this is the demo repository.".to_owned()
+        )
+    );
     click(window, "icon-button-close-pr");
     assert_eq!(f.state().rp, RightPanelMode::Auto);
     assert!(shown(window, "working-changes"));

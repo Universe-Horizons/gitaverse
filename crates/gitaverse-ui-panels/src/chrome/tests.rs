@@ -26,6 +26,12 @@ fn tabs_show_their_path_their_shortcut_and_a_close_label() {
     let s = demo();
     assert_eq!(tab_title(&s.tabs[0]), "~/code/gitaverse-demo");
     assert_eq!(tab_title(&s.tabs[1]), "linux");
+    let mut tab = s.tabs[0].clone();
+    tab.path = Some("/code/shop-login".to_owned());
+    assert_eq!(
+        worktree_tab_title(&tab, "shop"),
+        "/code/shop-login\nworktree of shop"
+    );
     assert_eq!(tab_key(0), "Ctrl 1");
     assert_eq!(tab_key(8), "Ctrl 9");
     assert_eq!(tab_key(9), "");

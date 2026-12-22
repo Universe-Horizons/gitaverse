@@ -48,10 +48,10 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::folder_repos::{
     FILTER_PLACEHOLDER, FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepos, HeaderText,
-    ListMove, RowChip, RowText, SCAN_AGAIN, SCAN_DEEPER, SCAN_FOR_REPOSITORIES, STATE_DOT, STOP,
-    ScanStatus, ServicesLine, ServicesState, TRY_AGAIN, TooltipOn, check_note, header_text,
-    kind_chips, list_name, open_button, row_aria, row_text, selectable, selected_paths,
-    visible_rows,
+    ListMove, MENU_COPY_PATH, MENU_OPEN, MENU_REVEAL, MENU_TERMINAL, RowChip, RowText, SCAN_AGAIN,
+    SCAN_DEEPER, SCAN_FOR_REPOSITORIES, STATE_DOT, STOP, ScanStatus, ServicesLine, ServicesState,
+    TRY_AGAIN, TooltipOn, check_note, header_text, kind_chips, list_name, open_button, row_aria,
+    row_text, selectable, selected_paths, visible_rows,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, icon, radius, row, space};
@@ -76,16 +76,8 @@ use crate::sizes;
 pub const HEADING: &str = "Repositories";
 /// The filter's accessible name.
 pub const FILTER_LABEL: &str = "Filter repositories";
-/// The row menu's entry that opens the repository.
-pub const MENU_OPEN: &str = "Open";
 /// The row menu's entry that opens the repository and shows its Architecture.
 pub const MENU_ARCHITECTURE: &str = "Architecture";
-/// The row menu's entry that opens a terminal in the repository's folder.
-pub const MENU_TERMINAL: &str = "Open in terminal";
-/// The row menu's entry that shows the folder in the system's file browser.
-pub const MENU_REVEAL: &str = "Reveal in file browser";
-/// The row menu's entry that copies the repository's path.
-pub const MENU_COPY_PATH: &str = "Copy path";
 /// Between the groups of a row's services line, before its source and before its drift.
 const SERVICES_SEPARATOR: &str = " · ";
 /// Above this many visible rows the list is virtualised.

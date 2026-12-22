@@ -22,6 +22,18 @@ pub fn tab_title(tab: &Tab) -> String {
     }
 }
 
+/// The tooltip of a tab that shows a linked worktree of `repository` (Rust addition): its
+/// folder, and which repository it belongs to.
+pub fn worktree_tab_title(tab: &Tab, repository: &str) -> String {
+    let folder = tab.path.as_deref().unwrap_or(&tab.name);
+    format!("{folder}\n{}", worktree_of(repository))
+}
+
+/// What a tab says of a linked worktree.
+pub fn worktree_of(repository: &str) -> String {
+    format!("worktree of {repository}")
+}
+
 /// The shortcut hint of the tab at `index` (`Ctrl 1` to `Ctrl 9`, nothing after the ninth).
 pub fn tab_key(index: usize) -> String {
     if index < 9 {

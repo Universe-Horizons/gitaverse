@@ -1,4 +1,7 @@
+use std::sync::Arc;
+
 use gitaverse_ui_model::test_support::oid;
+use gitaverse_ui_model::{Worktree, Worktrees};
 
 use super::*;
 use crate::test_util::{demo, shop};
@@ -184,23 +187,15 @@ fn the_demo_remotes_pull_requests_tags_and_stashes() {
         Some(RowAction::Select(s.stashes[0].base.clone()))
     );
     assert_eq!(stashes.on_action, RowAction::Stash);
-    let wt = section(&secs, "Worktrees");
-    assert_eq!(
-        wt.rows[0].on_double,
-        Some(RowAction::Toast {
-            msg: "Opened worktree in a new tab".to_owned(),
-            icon: None
-        })
-    );
     assert_eq!(section(&secs, "Submodules").rows[0].meta, "a41c2e0");
 }
 
 #[test]
-fn worktrees_and_submodules_start_collapsed() {
+fn only_submodules_start_collapsed() {
     let s = demo();
     let secs = demo_sections(&s);
     let open: Vec<_> = secs.iter().map(|sec| sec.is_open(&s)).collect();
-    assert_eq!(open, [true, true, true, true, true, false, false]);
+    assert_eq!(open, [true, true, true, true, true, true, false]);
 }
 
 #[test]
@@ -232,23 +227,24 @@ fn tree_items_show_headers_and_the_rows_of_open_sections() {
             TreeItem::Head {
                 title, count, open, ..
             } => Some((*title, *count, *open)),
-            TreeItem::Row(_) => None,
+            TreeItem::Row(_) | TreeItem::Note(_) => None,
         })
         .collect();
     assert_eq!(heads.len(), 7);
     assert_eq!(heads[0], ("Local", 6, true));
-    assert_eq!(heads[5], ("Worktrees", 1, false));
+    assert_eq!(heads[5], ("Worktrees", 3, true));
     let rows = |items: &[TreeItem]| {
         items
             .iter()
             .filter_map(|i| match i {
                 TreeItem::Row(r) => Some(r.label.clone()),
-                TreeItem::Head { .. } => None,
+                TreeItem::Head { .. } | TreeItem::Note(_) => None,
             })
             .collect::<Vec<_>>()
     };
     assert!(rows(&items).contains(&"v0.2.0".to_owned()));
-    assert!(!rows(&items).contains(&"../gitaverse-demo-oauth".to_owned()));
+    assert!(rows(&items).contains(&"gitaverse-demo-oauth".to_owned()));
+    assert!(!rows(&items).contains(&"vendor/git-fixtures".to_owned()));
     s.collapsed.insert("Tags".to_owned(), true);
     assert!(!rows(&tree_items(&s)).contains(&"v0.2.0".to_owned()));
     s.filter = "oauth".to_owned();
@@ -269,7 +265,14 @@ fn a_real_repository_lists_its_branches_remotes_tags_and_stashes() {
     let secs = sections(&s);
     assert_eq!(
         titles(&secs),
-        ["Local", "Remote", "Pull requests", "Tags", "Stashes"]
+        [
+            "Local",
+            "Remote",
+            "Pull requests",
+            "Tags",
+            "Stashes",
+            "Worktrees"
+        ]
     );
     let local = section(&secs, "Local");
     let main = &local.rows[0];
@@ -375,4 +378,103 @@ fn tags_sort_newest_version_first() {
     assert_eq!(locale_cmp("b", "B"), Ordering::Less);
     assert_eq!(numeric_cmp("x2", "x10"), Ordering::Less);
     assert_eq!(numeric_cmp("same", "same"), Ordering::Equal);
+}
+
+/// The shop repository with `others` beside its main folder.
+fn with_worktrees(others: Vec<Worktree>) -> AppState {
+    let mut s = (*shop(None).state()).clone();
+    let id = s.active_tab().unwrap().repo_id.clone().unwrap();
+    let main = Worktree {
+        path: "/code/shop".to_owned(),
+        branch: Some("main".to_owned()),
+        is_main: true,
+        is_current: true,
+        ..Worktree::default()
+    };
+    let list = std::iter::once(main).chain(others).collect();
+    s.worktrees.insert(id, Arc::new(Worktrees::new(list)));
+    s
+}
+
+#[test]
+fn a_worktree_shows_its_branch_and_marks_and_opens() {
+    let s = with_worktrees(vec![
+        Worktree {
+            path: "/code/shop-gone".to_owned(),
+            head: Some(oid(9)),
+            missing: Some("gone".to_owned()),
+            locked: true,
+            ..Worktree::default()
+        },
+        Worktree {
+            path: "/code/shop-login".to_owned(),
+            branch: Some("feature/login".to_owned()),
+            changes: Some(3),
+            ..Worktree::default()
+        },
+    ]);
+    let secs = sections(&s);
+    let sec = section(&secs, "Worktrees");
+    assert_eq!(sec.count(), 3);
+    assert_eq!(sec.on_action, RowAction::NewWorktree);
+    let [main, gone, login] = sec.rows.as_slice() else {
+        panic!("three rows");
+    };
+    assert!(main.bold && main.worktree.as_ref().unwrap().shown);
+    assert_eq!(main.meta, "main");
+    assert_eq!(gone.meta, gitaverse_ui_model::demo::short_sha(&oid(9)));
+    let marks = gone.worktree.as_ref().unwrap();
+    assert!(marks.locked && marks.missing && !marks.shown);
+    assert_eq!(login.label, "shop-login");
+    assert_eq!(login.meta, "feature/login");
+    assert_eq!(login.worktree.as_ref().unwrap().changes, 3);
+    assert_eq!(
+        login.tooltip(),
+        "/code/shop-login\nbranch feature/login · 3 changed files"
+    );
+    assert_eq!(
+        login.on_click,
+        Some(RowAction::OpenWorktree("/code/shop-login".to_owned()))
+    );
+    // The filter finds a worktree by its folder or its branch.
+    assert_eq!(labels_of(&sec.visible_rows("shop-lo")), ["shop-login"]);
+    assert_eq!(labels_of(&sec.visible_rows("feature")), ["shop-login"]);
+}
+
+#[test]
+fn with_the_main_folder_only_a_line_says_what_worktrees_are_for() {
+    let mut s = with_worktrees(Vec::new());
+    let note = |s: &AppState| tree_items(s).contains(&TreeItem::Note(NO_WORKTREES));
+    assert!(note(&s));
+    assert_eq!(section(&sections(&s), "Worktrees").count(), 0);
+    s.filter = "x".to_owned();
+    assert!(!note(&s), "the filter shows only what it finds");
+    s.filter.clear();
+    s.worktrees.clear();
+    assert!(!note(&s), "nothing is said before the list is read");
+}
+
+#[test]
+fn a_branch_of_another_worktree_has_a_mark() {
+    let mut s = with_worktrees(vec![Worktree {
+        path: "/code/shop-x".to_owned(),
+        ..Worktree::default()
+    }]);
+    let branch = "topic".to_owned();
+    let branches = &mut s.repo.as_mut().unwrap().branches;
+    let mut topic = branches[0].clone();
+    topic.name.clone_from(&branch);
+    branches.push(topic);
+    let id = s.active_tab().unwrap().repo_id.clone().unwrap();
+    let list = Arc::make_mut(s.worktrees.get_mut(&id).unwrap());
+    list.list[1].branch = Some(branch.clone());
+    let secs = sections(&s);
+    let marked: Vec<&Row> = section(&secs, "Local")
+        .rows
+        .iter()
+        .filter(|r| r.elsewhere)
+        .collect();
+    assert_eq!(marked.len(), 1);
+    assert_eq!(marked[0].key, format!("b:{branch}"));
+    assert!(marked[0].tooltip().ends_with("\nChecked out in shop-x"));
 }

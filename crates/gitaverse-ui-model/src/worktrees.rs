@@ -28,6 +28,9 @@ use crate::state::{RepoMeta, folder_name};
 pub const WORKTREES_SECTION: &str = "worktrees";
 /// The "New worktree" dialog's title.
 pub const NEW_WORKTREE_TITLE: &str = "New worktree";
+/// The dialog's first sentence: what a worktree is.
+pub const NEW_WORKTREE_LEAD: &str = "A second folder of this repository with another branch, so \
+                                     you can work on both at the same time.";
 /// Why the worktree of the tab in front can't be removed.
 pub const REMOVE_CURRENT: &str = "Open another folder of this repository to remove this one";
 /// Why the main folder can't be removed.

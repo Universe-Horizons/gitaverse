@@ -31,6 +31,8 @@ pub(crate) const STATUS_GAP: Pixels = px(16.0);
 pub(crate) const BANNER_GAP: Pixels = px(14.0);
 /// `LeftPanel.tsx` `TreeRow`: the row glyph (`size={15}`).
 pub(crate) const TREE_ICON: Pixels = px(15.0);
+/// The dot before a worktree's number of changed files (Rust addition).
+pub(crate) const CHANGES_DOT: Pixels = px(6.0);
 /// `LeftPanel.tsx`: a hidden lane's row (`opacity: 0.45`).
 pub(crate) const DIM_OPACITY: f32 = 0.45;
 /// `RightPanel.tsx`: the lane dot in the commit header (`width: 8, height: 8`).
