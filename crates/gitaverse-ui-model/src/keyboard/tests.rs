@@ -165,11 +165,11 @@ fn escape_blurs_inputs_then_closes_the_merge_tool() {
     assert_eq!(k.st().bottom, BottomPane::Diff);
 }
 
-/// Ctrl+L is the bottom pane, also while typing; L alone steps through time.
+/// Ctrl+L is the bottom pane, also while typing; L alone goes to the lane on the right.
 #[test]
-fn ctrl_l_hides_the_bottom_pane_and_l_still_steps_through_time() {
+fn ctrl_l_hides_the_bottom_pane_and_l_still_moves_through_the_graph() {
     let k = keys();
-    k.set(|s| s.sel = Selection::Commit("c10".to_owned()));
+    k.set(|s| s.sel = Selection::Commit("c12".to_owned()));
     let sel = k.st().sel.clone();
     assert!(k.key(&KeyInput::new("l").ctrl()).prevent_default);
     assert!(!k.st().bottom_open);
@@ -258,18 +258,60 @@ fn enter_starts_the_rebase() {
 
 // ---------------------------------------------------------------- graph navigation
 
+/// Every move, by its arrow and by its letter: from, to.
 #[test]
-fn h_l_j_k_and_arrows_move_the_selection() {
+fn arrows_and_hjkl_follow_the_picture() {
+    let k = keys();
+    for (from, arrow, letter, to) in [
+        // The row below and above, whatever its branch.
+        ("c22", "ArrowDown", "j", "c21"),
+        ("c21", "ArrowUp", "k", "c22"),
+        // The lane beside it, at the commit nearest in time.
+        ("c22", "ArrowLeft", "h", "c24"),
+        ("c24", "ArrowRight", "l", "c22"),
+    ] {
+        for key in [arrow, letter] {
+            k.store.select(from);
+            assert!(k.press(key).prevent_default);
+            assert_eq!(k.st().sel, Selection::Commit(to.to_owned()), "{key}");
+        }
+    }
+    // With Shift the older and the newer commit of the same branch.
+    for (from, arrow, letter, to) in [
+        ("c22", "ArrowDown", "J", "c17"),
+        ("c17", "ArrowUp", "K", "c22"),
+    ] {
+        for key in [arrow, letter] {
+            k.store.select(from);
+            assert!(k.key(&KeyInput::new(key).shift()).prevent_default);
+            assert_eq!(k.st().sel, Selection::Commit(to.to_owned()), "Shift {key}");
+        }
+    }
+}
+
+#[test]
+fn up_from_the_newest_commit_goes_to_the_working_changes() {
+    let k = keys();
+    k.store.select("c26");
+    k.press("ArrowUp");
+    assert_eq!(k.st().sel, Selection::Wip);
+    k.press("ArrowUp");
+    assert_eq!(k.st().sel, Selection::Wip);
+    k.press("ArrowDown");
+    assert_eq!(k.st().sel, Selection::Commit("c26".to_owned()));
+    k.store.select("c0");
+    k.press("ArrowDown");
+    assert_eq!(k.st().sel, Selection::Commit("c0".to_owned()));
+}
+
+#[test]
+fn shift_h_and_shift_l_do_nothing() {
     let k = keys();
     k.store.select("c17");
-    k.press("l");
-    assert_eq!(k.st().sel, Selection::Commit("c22".to_owned()));
-    k.press("ArrowLeft");
-    assert_eq!(k.st().sel, Selection::Commit("c17".to_owned()));
-    k.press("j");
-    assert_eq!(k.sel_lane(), Some(lane::MINIMAP));
-    k.press("ArrowUp");
-    assert_eq!(k.sel_lane(), Some(lane::DEVELOP));
+    for key in ["H", "L", "ArrowLeft", "ArrowRight"] {
+        assert!(!k.key(&KeyInput::new(key).shift()).prevent_default, "{key}");
+        assert_eq!(k.st().sel, Selection::Commit("c17".to_owned()));
+    }
 }
 
 #[test]
@@ -408,97 +450,91 @@ fn the_palette_opens_imagination() {
 // ---------------------------------------------------------------- moving between branches
 
 #[test]
-fn j_and_k_only_visit_lanes_the_graph_shows() {
+fn the_moves_only_visit_lanes_the_graph_shows() {
     let k = keys();
     // Focus HEAD: develop (HEAD) and main (the trunk).
     k.set(|s| s.focus_head = true);
-    k.store.select("c17");
+    k.store.select("c22");
+    k.press("j");
+    assert_eq!(k.st().sel, Selection::Commit("c19".to_owned()));
     k.press("k");
-    assert_eq!(k.sel_lane(), Some(lane::MAIN));
     k.press("k");
+    assert_eq!(k.st().sel, Selection::Commit("c24".to_owned()));
+    k.press("h");
     assert_eq!(
         k.sel_lane(),
         Some(lane::MAIN),
         "main is the first shown lane"
     );
-    k.press("j");
+    k.press("l");
     assert_eq!(k.sel_lane(), Some(lane::DEVELOP));
-    k.press("j");
-    assert_eq!(
-        k.sel_lane(),
-        Some(lane::DEVELOP),
-        "nothing shown below develop"
-    );
-    // Solo: J does nothing.
+    k.press("l");
+    assert_eq!(k.sel_lane(), Some(lane::DEVELOP), "nothing shown beside it");
+    // Solo: L does nothing.
     k.set(|s| {
         s.focus_head = false;
         s.solo = Some(lane::DEVELOP);
     });
-    k.press("j");
+    k.press("l");
     assert_eq!(k.sel_lane(), Some(lane::DEVELOP));
     // A hidden lane is skipped.
     k.set(|s| {
         s.solo = None;
-        s.hidden.insert(lane::MINIMAP, true);
+        s.hidden.insert(lane::CRLF, true);
     });
-    k.press("j");
+    k.press("l");
     assert_eq!(k.sel_lane(), Some(lane::OAUTH));
 }
 
 #[test]
-fn j_from_a_hidden_lane_goes_to_the_first_shown() {
+fn from_a_hidden_lane_the_moves_go_to_what_is_shown() {
     let k = keys();
-    k.store.select("c23");
-    assert_eq!(k.sel_lane(), Some(lane::MINIMAP));
     k.set(|s| s.focus_head = true);
-    k.press("j");
-    assert_eq!(k.sel_lane(), Some(lane::MAIN));
-    k.store.select("c23");
-    k.press("k");
-    assert_eq!(k.sel_lane(), Some(lane::DEVELOP));
+    for (key, to) in [("j", "c22"), ("k", "c24"), ("l", "c24"), ("h", "c22")] {
+        k.store.select("c23");
+        assert_eq!(k.sel_lane(), Some(lane::MINIMAP));
+        k.press(key);
+        assert_eq!(k.st().sel, Selection::Commit(to.to_owned()), "{key}");
+    }
 }
 
 #[test]
-fn end_and_home_go_to_the_branch_tip_and_first_commit() {
+fn home_and_end_go_to_the_branch_tip_and_first_commit() {
     let k = keys();
     let s = k.st();
     let list = crate::graph::lane_commits(&s.commits, lane::DEVELOP);
     let (first, last) = (list[0].id.clone(), list[list.len() - 1].id.clone());
     k.store.select("c17");
-    assert!(k.press("End").prevent_default);
-    assert_eq!(k.st().sel, Selection::Commit(last.clone()));
-    k.press("Home");
-    assert_eq!(k.st().sel, Selection::Commit(first.clone()));
-    k.key(&KeyInput::new("L").shift());
+    assert!(k.press("Home").prevent_default);
     assert_eq!(k.st().sel, Selection::Commit(last));
-    k.key(&KeyInput::new("H").shift());
-    assert_eq!(k.st().sel, Selection::Commit(first.clone()));
-    // On the working changes: End stays, Home goes to the oldest commit of HEAD's lane.
-    k.store.select_wip();
     k.press("End");
-    assert_eq!(k.st().sel, Selection::Wip);
+    assert_eq!(k.st().sel, Selection::Commit(first.clone()));
+    // On the working changes: Home stays, End goes to the oldest commit of HEAD's lane.
+    k.store.select_wip();
     k.press("Home");
+    assert_eq!(k.st().sel, Selection::Wip);
+    k.press("End");
     assert_eq!(k.st().sel, Selection::Commit(first));
     // Not while typing.
     k.store.select("c17");
-    k.key(&KeyInput::new("End").typing());
+    k.key(&KeyInput::new("Home").typing());
     assert_eq!(k.st().sel, Selection::Commit("c17".to_owned()));
 }
 
 #[test]
-fn ctrl_end_and_ctrl_home_go_to_the_newest_and_oldest_commit() {
+fn ctrl_home_and_ctrl_end_go_to_the_newest_and_oldest_commit() {
     let k = keys();
     k.store.select("c17");
     let s = k.st();
     let newest = s.commits.iter().max_by_key(|c| c.col).unwrap().id.clone();
     let oldest = s.commits.iter().min_by_key(|c| c.col).unwrap().id.clone();
-    k.key(&KeyInput::new("End").ctrl());
-    assert_eq!(k.st().sel, Selection::Commit(newest));
     k.key(&KeyInput::new("Home").ctrl());
+    assert_eq!(k.st().sel, Selection::Commit(newest));
+    k.key(&KeyInput::new("End").ctrl());
     assert_eq!(k.st().sel, Selection::Commit(oldest));
     // Only through the lanes the graph shows.
     k.set(|s| s.solo = Some(lane::MINIMAP));
-    k.key(&KeyInput::new("Home").ctrl());
+    k.key(&KeyInput::new("End").ctrl());
     assert_eq!(k.sel_lane(), Some(lane::MINIMAP));
 }
 

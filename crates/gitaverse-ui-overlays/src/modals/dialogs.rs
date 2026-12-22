@@ -31,10 +31,11 @@ pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
     (
         "Navigate",
         &[
-            ("H / L", "Back / forward in time"),
-            ("J / K", "Lane below / above"),
-            ("Home / End, Shift H / L", "Branch's first / newest commit"),
-            ("Ctrl Home / End", "Oldest / newest commit"),
+            ("J / K", "Next older / newer commit"),
+            ("Shift J / K", "The same on its branch"),
+            ("H / L", "Lane on the left / right"),
+            ("Home / End", "Branch's newest / oldest commit"),
+            ("Ctrl Home / End", "Newest / oldest commit"),
             ("Ctrl G", "Go to branch"),
             ("Wheel / Shift wheel", "Branches / time"),
             ("Ctrl F", "Search commits"),

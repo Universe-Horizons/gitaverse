@@ -58,6 +58,7 @@ mod branches;
 mod changes;
 mod folder_repos;
 mod folders;
+mod history;
 mod layout;
 mod live;
 mod merged;
@@ -201,6 +202,8 @@ struct Inner {
     /// One-shot timers by id, kept until they fire (dropping one cancels it).
     timers: HashMap<u64, Release>,
     view: (u64, ViewHooks),
+    /// The last computed history ([`AppStore::history`]).
+    history: Option<history::HistoryMemo>,
     /// Saved state of the tabs that are not active, by tab id.
     slices: HashMap<String, slice::Slice>,
     /// Snapshot bookkeeping of each real repository: changes not shown yet (a background tab's
@@ -1065,16 +1068,6 @@ impl AppStore {
     /// Runs a repository operation and forgets the result (TS `void this.run(..)`).
     fn run_detached(&self, op: RepoOp, o: RunOptions) {
         self.spawn(self.run(op, o));
-    }
-
-    /// The lane HEAD is on: the rebased lane during the scripted rebase (TS `headLane`).
-    fn head_lane(&self) -> usize {
-        let s = self.state();
-        if s.rebase.is_some() {
-            crate::demo::lane::CRLF
-        } else {
-            s.head
-        }
     }
 }
 

@@ -8,10 +8,12 @@
 //! [`KeyOutcome::blur`].
 //!
 //! Rust additions for moving around the graph from anywhere in the window (not while typing,
-//! nor with a dialog or the palette open): J/K and the arrows only visit the lanes the graph
-//! shows; End or Shift+L and Home or Shift+H go to the selected branch's newest and oldest
-//! loaded commit; Ctrl+End and Ctrl+Home to the graph's; Ctrl+G opens Go to branch (also while
-//! typing, like Ctrl+P), and Ctrl+P while it is open switches the palette to commands.
+//! nor with a dialog or the palette open), following the vertical history: Down and Up or J and
+//! K go to the row below and above, whatever its branch, and with Shift to the older and newer
+//! commit of the same branch; Left and Right or H and L go to the lane beside it, at its commit
+//! nearest in time; Home and End go to the selected branch's newest and oldest loaded commit,
+//! Ctrl+Home and Ctrl+End to the graph's; Ctrl+G opens Go to branch (also while typing, like
+//! Ctrl+P), and Ctrl+P while it is open switches the palette to commands.
 //!
 //! Rust addition: on an Imagination tab only the window-wide shortcuts act (the palette, the
 //! sheet, tabs, opening and cloning); the repository's keys would act on a repository the tab
@@ -22,8 +24,8 @@
 //! tab. While it is shown no repository key acts, as on a folder tab, and Ctrl+J and Ctrl+K hide
 //! and show its outline and details, also on a folder tab.
 //!
-//! Rust addition: Ctrl+L hides and shows the bottom pane, also while typing; L alone steps
-//! through time. The three panel keys do nothing on a tab without the panel
+//! Rust addition: Ctrl+L hides and shows the bottom pane, also while typing; L alone goes to
+//! the lane on the right. The three panel keys do nothing on a tab without the panel
 //! ([`AppState::panel_open`](crate::state::AppState::panel_open)).
 
 pub mod imagination;
@@ -351,25 +353,27 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         return KeyOutcome::IGNORED;
     }
 
-    // The graph's ends first: Ctrl+Home/End, then the branch's (Home/End, Shift+H/L).
+    // The graph's ends first (Ctrl+Home/End), then the branch's.
     if mods && (k == "Home" || k == "End") {
-        store.step_graph_end(k == "End");
+        store.step_graph_end(k == "Home");
         return KeyOutcome::HANDLED;
     }
-    if !mods && (k == "End" || (kl == "l" && e.shift_key)) {
-        store.step_branch_end(true);
+    if k == "Home" || k == "End" {
+        store.step_branch_end(k == "Home");
         return KeyOutcome::HANDLED;
     }
-    if !mods && (k == "Home" || (kl == "h" && e.shift_key)) {
-        store.step_branch_end(false);
+    let down = kl == "j" || k == "ArrowDown";
+    if down || kl == "k" || k == "ArrowUp" {
+        if e.shift_key {
+            store.step_branch(down);
+        } else {
+            store.step_row(down);
+        }
         return KeyOutcome::HANDLED;
     }
-    if kl == "l" || k == "ArrowRight" || kl == "h" || k == "ArrowLeft" {
-        store.step_time(kl == "l" || k == "ArrowRight");
-        return KeyOutcome::HANDLED;
-    }
-    if kl == "j" || k == "ArrowDown" || kl == "k" || k == "ArrowUp" {
-        store.step_lane(kl == "j" || k == "ArrowDown");
+    let right = kl == "l" || k == "ArrowRight";
+    if (right || kl == "h" || k == "ArrowLeft") && !e.shift_key {
+        store.step_lane(right);
         return KeyOutcome::HANDLED;
     }
     if (kl == "s" || kl == "u")

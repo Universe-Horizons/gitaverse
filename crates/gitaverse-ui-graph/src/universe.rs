@@ -1165,7 +1165,7 @@ impl Universe {
             .aria_label("Commit graph")
             .aria_size_of_set(commit_count)
             .aria_description(
-                "Time flows to the right. Arrow keys move between commits and lanes, Home and End go to the branch's first and newest commit, Ctrl+G goes to a branch, Shift+F10 opens the commit menu.",
+                "Time flows to the right. Down and Up go to the next older and newer commit, with Shift on the same branch, Left and Right to the lane beside it, Home and End to the branch's newest and oldest commit, Ctrl+G goes to a branch, Shift+F10 opens the commit menu.",
             )
             .relative()
             .flex_1()

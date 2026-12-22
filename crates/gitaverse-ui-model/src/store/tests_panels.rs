@@ -244,7 +244,8 @@ fn moving_around_the_graph_leaves_a_hidden_bottom_pane_hidden() {
     assert!(w.st().sel_file.is_some(), "the app chose its first file");
     w.stays_hidden("the working changes", AppStore::select_wip);
     w.stays_hidden("a branch", |store| store.go_to_lane(1));
-    w.stays_hidden("a step through time", |store| store.step_time(false));
+    w.stays_hidden("the next row", |store| store.step_row(true));
+    w.stays_hidden("the lane beside it", |store| store.step_lane(false));
     w.stays_hidden("a branch's newest commit", |store| {
         store.step_branch_end(true);
     });

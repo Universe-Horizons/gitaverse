@@ -234,27 +234,34 @@ fn selects_working_changes() {
 }
 
 #[test]
-fn h_l_walks_a_lane_through_time_and_steps_onto_working_changes_at_the_end() {
+fn shift_down_and_up_walk_a_branch_and_step_onto_the_working_changes_at_its_top() {
     let d = demo();
     d.store.select("c17");
-    d.store.step_time(true);
+    d.store.step_branch(false);
     assert_eq!(d.st().sel, Selection::Commit("c22".to_owned()));
-    d.store.step_time(true);
+    d.store.step_branch(false);
     assert_eq!(d.st().sel, Selection::Wip);
-    d.store.step_time(false);
+    d.store.step_branch(true);
     assert_eq!(d.st().sel, Selection::Commit("c22".to_owned()));
 }
 
 #[test]
-fn j_k_moves_to_the_nearest_commit_on_the_neighbouring_visible_lane() {
+fn left_and_right_move_to_the_nearest_commit_on_the_neighbouring_visible_lane() {
     let d = demo();
     d.store.select("c22");
+    d.store.step_lane(false);
+    assert_eq!(d.lane_of_sel(), Some(lane::MAIN));
+    d.store.step_lane(false);
+    assert_eq!(d.lane_of_sel(), Some(lane::MAIN), "the first lane");
     d.store.step_lane(true);
-    assert_eq!(d.lane_of_sel(), Some(lane::MINIMAP));
+    assert_eq!(d.lane_of_sel(), Some(lane::DEVELOP));
+    // The topics stand in the order of their newest commits.
+    for topic in [lane::CRLF, lane::OAUTH, lane::MINIMAP] {
+        d.store.step_lane(true);
+        assert_eq!(d.lane_of_sel(), Some(topic));
+    }
     d.store.toggle_hidden(lane::OAUTH);
-    d.store.step_lane(true);
-    assert_eq!(d.lane_of_sel(), Some(lane::CRLF));
-    d.store.step_lane(true);
+    d.store.step_lane(false);
     assert_eq!(d.lane_of_sel(), Some(lane::CRLF));
 }
 

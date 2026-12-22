@@ -1,12 +1,11 @@
-//! Dialogs, menus, panels, the command palette and keyboard navigation (TS store sections
-//! "layout and misc", "command palette" and "keyboard navigation"). Rust additions: Go to
-//! branch (the palette's branches mode), going to a lane or a commit that a hidden lane holds,
-//! and the branch's or the graph's first and newest commit (Home/End, Ctrl+Home/End).
+//! Dialogs, menus, panels and the command palette (TS store sections "layout and misc" and
+//! "command palette"). Rust additions: Go to branch (the palette's branches mode), and going to a
+//! lane or a commit that a hidden lane holds.
 
 use super::AppStore;
 use crate::bridge::CheckoutPolicy;
 use crate::demo::lane;
-use crate::graph::{head_of, lane_commits, next_col};
+use crate::graph::head_of;
 use crate::panels::Panel;
 use crate::state::{
     BottomPane, Callback, Confirm, Modal, PaletteMode, PullMode, Selection, TabKind, ThemeKind,
@@ -775,106 +774,5 @@ impl AppStore {
         };
         self.reveal_lane(li);
         self.select(id);
-    }
-
-    // ------------------------------------------------------------------ keyboard navigation
-
-    /// Moves the selection through time along its lane (TS `stepTime`, keys H/L): right past
-    /// the newest commit of HEAD's lane selects the working changes.
-    pub fn step_time(&self, right: bool) {
-        let s = self.state();
-        let Some((cur_lane, cur_col)) = self.cursor() else {
-            return;
-        };
-        let list = lane_commits(&s.commits, cur_lane);
-        let next = if right {
-            list.iter().find(|c| c.col > cur_col)
-        } else {
-            list.iter().rev().find(|c| c.col < cur_col)
-        };
-        if let Some(next) = next {
-            self.select(&next.id);
-        } else if right && cur_lane == self.head_lane() && s.sel != Selection::Wip {
-            self.select_wip();
-        }
-    }
-
-    /// Moves the selection to the nearest commit on the visible lane below or above (TS
-    /// `stepLane`, keys J/K).
-    pub fn step_lane(&self, down: bool) {
-        let s = self.state();
-        let Some((cur_lane, cur_col)) = self.cursor() else {
-            return;
-        };
-        // Only the lanes the graph shows (Hide, Solo and Focus HEAD).
-        let vis = s.visible_lanes();
-        let li = match vis.iter().position(|l| *l == cur_lane) {
-            Some(i) if down => vis.get(i + 1),
-            Some(i) => i.checked_sub(1).and_then(|j| vis.get(j)),
-            // From a lane the graph does not show: the first shown lane (down) or the last.
-            None if down => vis.first(),
-            None => vis.last(),
-        };
-        let Some(li) = li else {
-            return;
-        };
-        let list = lane_commits(&s.commits, *li);
-        let Some(first) = list.first() else {
-            return;
-        };
-        let distance = |c: u32| (i64::from(c) - i64::from(cur_col)).abs();
-        let best = list.iter().fold(*first, |a, b| {
-            if distance(b.col) < distance(a.col) {
-                b
-            } else {
-                a
-            }
-        });
-        self.select(&best.id);
-    }
-
-    /// Goes to the newest (`End`, Shift+L) or oldest loaded (`Home`, Shift+H) commit of the
-    /// selected branch. On the working changes, newest does nothing and oldest goes to the
-    /// oldest commit of HEAD's lane.
-    pub fn step_branch_end(&self, newest: bool) {
-        let s = self.state();
-        if s.sel == Selection::Wip && newest {
-            return;
-        }
-        let Some((lane, _)) = self.cursor() else {
-            return;
-        };
-        let list = lane_commits(&s.commits, lane);
-        let target = if newest { list.last() } else { list.first() };
-        if let Some(c) = target {
-            let id = c.id.clone();
-            self.select(&id);
-        }
-    }
-
-    /// Goes to the newest (Ctrl+End) or oldest loaded (Ctrl+Home) commit the graph shows.
-    pub fn step_graph_end(&self, newest: bool) {
-        let s = self.state();
-        let vis = s.visible_lanes();
-        let shown = s.commits.iter().filter(|c| vis.contains(&c.lane));
-        let target = if newest {
-            shown.max_by_key(|c| c.col)
-        } else {
-            shown.min_by_key(|c| c.col)
-        };
-        if let Some(c) = target {
-            let id = c.id.clone();
-            self.select(&id);
-        }
-    }
-
-    /// The lane and column of the selection (TS `cursor`): the working changes sit after the
-    /// last commit on HEAD's lane.
-    fn cursor(&self) -> Option<(usize, u32)> {
-        let s = self.state();
-        match &s.sel {
-            Selection::Wip => Some((self.head_lane(), next_col(&s.commits))),
-            Selection::Commit(id) => s.commit(id).map(|c| (c.lane, c.col)),
-        }
     }
 }

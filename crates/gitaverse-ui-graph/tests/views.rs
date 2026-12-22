@@ -591,9 +591,10 @@ fn selecting_a_commit_off_screen_centres_its_lane(cx: &mut TestAppContext) {
     let row = ui.must(&format!("lane-row-{crlf}"));
     let canvas = ui.must("graph-canvas");
     assert!(row.center().y > canvas.origin.y && row.center().y < canvas.bottom());
-    // The next lane up is on screen too: K leaves the rows where they are.
+    // The next lane up is on screen too: a commit on it leaves the rows where they are.
     let y = ui.scroll_y();
-    handle_key(&ui.store, &KeyInput::new("k"));
+    let above = head_of(&ui.st().commits, crlf - 1).unwrap().id.clone();
+    ui.store.select(&above);
     ui.settle();
     assert_eq!(ui.scroll_y(), y);
 }
@@ -835,7 +836,7 @@ fn walking_a_hundred_thousand_commits_with_the_keyboard_keeps_the_selection_buil
     ui.store.select("s99999");
     ui.settle();
     for step in 1..=60_u32 {
-        handle_key(&ui.store, &KeyInput::new("ArrowLeft"));
+        handle_key(&ui.store, &KeyInput::new("ArrowDown").shift());
         ui.settle();
         let id = format!("s{}", 99_999 - 6 * step);
         assert_eq!(ui.st().sel, Selection::Commit(id.clone()), "step {step}");
@@ -847,7 +848,7 @@ fn walking_a_hundred_thousand_commits_with_the_keyboard_keeps_the_selection_buil
     // 360 columns to the left: the first viewport's stars are gone.
     assert!(ui.bounds("star-s99999").is_none());
 
-    handle_key(&ui.store, &KeyInput::new("ArrowUp"));
+    handle_key(&ui.store, &KeyInput::new("ArrowLeft"));
     ui.settle();
     let Selection::Commit(id) = ui.st().sel.clone() else {
         panic!("a commit stays selected");

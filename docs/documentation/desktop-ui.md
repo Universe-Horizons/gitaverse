@@ -351,7 +351,7 @@ In the demo (no core) **Init new** only says what it would do.
 
 `gitaverse-ui-repo` (`layout.rs`, the port of `electron/repo/layout.ts`) turns the core's commits (`commits.search` over all refs except Gitaverse's own, notes and `git maintenance` prefetch refs, newest 600 first, then 1,000 more per "Load older"), refs and status into the view model:
 
-- **Lanes.** Each branch claims its first-parent chain from its tip. Primary branches (`main`, `master`, `trunk`, `develop`, `dev`) claim first, so the trunk keeps its history whatever is checked out. Then come the checked-out branch, other local branches by recency (up to 16) and remote-only branches (up to 8). Branches past the budget share up to four rows of their own ("more branches" rows, after the remote-only lanes), named after their branches without the folder they share (`pkg-1, pkg-2, pkg-3` for `origin/dependabot/pkg-1`, ...; past three `a, b, c +2`), in the colour of the first, second line "3 more remote branches", with a pill on each tip; they are never folded, merged or not.
+- **Lanes.** Each branch claims its first-parent chain from its tip. Primary branches (`main`, `master`, `trunk`, `develop`, `dev`) claim first, so the trunk keeps its history whatever is checked out. Then come the checked-out branch, other local branches by recency (up to 48 local lanes) and remote-only branches (up to 24). Branches past the budget share up to four rows of their own ("more branches" rows, after the remote-only lanes), named after their branches without the folder they share (`pkg-1, pkg-2, pkg-3` for `origin/dependabot/pkg-1`, ...; past three `a, b, c +2`), in the colour of the first, second line "3 more remote branches", with a pill on each tip; they are never folded, merged or not.
 - **Pills.** A branch whose tip another lane already owns appears as a pill on that commit.
 - **The checked-out branch always has a lane,** because it carries the working-changes node. Detached HEAD gets its own lane too.
 - **Merged work.** Commits that no branch reaches by first parents belong to branches that were merged (and whose branch is gone), or to history that only a tag or a stash keeps. Merged work is folded into the merge commit that brought it in (`gitaverse_ui_model::fold`, once per snapshot in the layout): it leaves the graph and the columns close up, so no gap remains. The merge shows a chip with the branch name recovered from its message, the number of commits and, once known, the lines the merge changed, for example `feature/x · 3 commits · +120 −14`. The name is read from the messages git and the hosting services write (first line only):
@@ -416,13 +416,18 @@ From anywhere in the window (not while typing in a field, nor with a dialog, a m
 
 | Keys | Does |
 |---|---|
-| J / K, ↓ / ↑ | Lane below / above, only through the lanes the graph shows |
-| H / L, ← / → | Back / forward in time along the lane |
-| End, Shift+L | The selected branch's newest commit |
-| Home, Shift+H | The selected branch's oldest loaded commit |
-| Ctrl+End / Ctrl+Home | The newest / oldest loaded commit of the graph |
+| J / K, ↓ / ↑ | The next older / newer commit, whatever its branch; above the newest one are the working changes |
+| Shift+J / Shift+K, Shift+↓ / Shift+↑ | The next older / newer commit of the same branch; above HEAD's newest commit are the working changes |
+| H / L, ← / → | The lane on the left / right, at its commit nearest in time |
+| Home / End | The selected branch's newest / oldest loaded commit |
+| Ctrl+Home / Ctrl+End | The newest / oldest loaded commit of the graph |
 | Ctrl+G | **Go to branch…** (also while typing in a field) |
 | Enter on a lane row | Its newest commit, as a click (it never commits the working changes) |
+
+Every key visits only the lanes the graph shows, and steps over a stash. The keys follow the vertical history: `History` in `gitaverse-ui-model` (`history.rs`), which has one row per commit, the newest on top, and one vertical lane per branch. It is computed once per change of the commits, the folds, the stashes or the hidden lanes (`AppStore::history`), and answers for the rows on screen without walking the history.
+
+- **The place of a lane.** A lane takes a column from its top (its newest commit, or the working changes) down to the row of the commit it left from; below that the column is free for another lane. The main lines stand at the far left, then HEAD's lane, then the others by the row of their newest commit, each in the leftmost column that is free. Loading older commits never moves a column that is drawn; a `main` or `develop` whose newest commit only comes with older commits is placed like any other branch. A merge that brings in a commit below newer ones of its branch gets a column for its line alone. A line to a commit on a hidden lane ends where that commit would stand.
+- **The days.** The rows follow the committer's time, which a rebase renews and the author's does not. `History::time_label` says what a row shows: the time of day, or on the first row of a day the day ("Mon 21" within the last six days, "Dec 14", "Dec 14 2025" in another year), in the local time of that day.
 
 With the mouse: while the branches do not all fit, the wheel over the graph scrolls them (the bar follows) and Shift+wheel or a sideways scroll moves through time; when they all fit the wheel moves through time. The graph header's hint says which. Dragging the graph pans both ways like a map, the vertical scrollbar at the graph's right edge can be dragged, and a click on a lane row selects its newest commit and scrolls to it. Selecting a commit moves the graph vertically only when its lane is off screen (then it is centred); horizontally it still centres the commit.
 
@@ -500,7 +505,7 @@ Feature by feature the Rust app does what the tables above say, on the demo and 
 - **Cancellation.** Superseded diff, details and churn loads are cancelled, and closing a tab cancels its work (TS let them finish and dropped the result).
 - **Graph.** Painted by one custom GPUI element that draws only what is on screen (TS rendered every commit as DOM), so long histories stay smooth. Lane nebulae are not drawn, which matches what the prototype actually showed (its SVG filter region was empty). A star's glow is a soft disc where CSS drew a faint ring.
 - **Accessibility.** AccessKit instead of ARIA: interactive elements have roles and names, and static text (commit details, the status bar, section headings, dialog bodies) is exposed through the theme's text helpers. The graph is a list with one item per visible commit; commits outside the viewport have no node.
-- **Keyboard.** Keys reach the window wherever focus is, as in TS. Ctrl+Alt+F focuses the left panel's filter. Home/End, Ctrl+Home/End and Ctrl+G (Go to branch) are additions, see "Moving around the graph"; J/K skip the lanes the graph hides. While a dialog, a menu or the command palette is open, Tab and Shift+Tab move only between its own controls and wrap around at its ends; they never reach the title bar or the panels behind it. While the start or loading screen is shown, nothing behind it takes focus, so Tab goes straight from the title bar into the screen.
+- **Keyboard.** Keys reach the window wherever focus is, as in TS. Ctrl+Alt+F focuses the left panel's filter. Home/End, Ctrl+Home/End and Ctrl+G (Go to branch) are additions, see "Moving around the graph"; the arrows and H/J/K/L follow the vertical history and skip the lanes the graph hides. While a dialog, a menu or the command palette is open, Tab and Shift+Tab move only between its own controls and wrap around at its ends; they never reach the title bar or the panels behind it. While the start or loading screen is shown, nothing behind it takes focus, so Tab goes straight from the title bar into the screen.
 - **Drops.** Folders can be dropped anywhere, including on the start screen and over dialogs.
 - **Icons and fonts.** The about 70 Material Symbols glyphs the app uses are embedded as SVGs (no 5.4 MB icon font); Geist and Geist Mono are embedded in the binary.
 - **Dates.** Real repositories use the local time zone from `TZ` or `/etc/localtime`; Windows shows UTC until a Windows time-zone source is added.

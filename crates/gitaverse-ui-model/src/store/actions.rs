@@ -151,7 +151,7 @@ impl AppStore {
             };
             s.sel_lines.clear();
         });
-        self.scroll_to(next_col(&s.commits), self.head_lane());
+        self.scroll_to(next_col(&s.commits), s.wip_lane());
         self.analysis_selection_changed();
         self.spawn(self.load_diff());
         // Changes made while a commit was shown were not counted: count again.
