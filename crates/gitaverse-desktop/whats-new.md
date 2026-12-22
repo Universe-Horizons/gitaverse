@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### New: Work on two branches at once with worktrees
+<!-- id: worktrees; icon: account_tree -->
+To keep two branches open, each in its own folder and its own tab, press **+** next to **Worktrees** in the left panel. Right-click a worktree there to open it in a terminal, lock it or remove it; before its folder goes, Gitaverse says exactly what you would lose.
+
 ### Improved: A branch that is open in another folder
 <!-- id: branch-in-worktree; icon: account_tree -->
 Git lets a repository have several folders, called worktrees, each on its own branch. When you check out or delete a branch that another folder has, Gitaverse now says which folder and **Open it** takes you there.

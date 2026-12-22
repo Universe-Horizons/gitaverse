@@ -107,7 +107,7 @@ Duplicate entries are merged into one, which keeps the highest priority. Last up
 | ID | Feature | Description | Prio | Target version | Status |
 |---|---|---|---|---|---|
 | F-065 | Git hooks | Run .git/hooks, core.hooksPath or a per-repo path (pre-commit, commit-msg, post-commit, pre-push, post-merge, post-rewrite); non-zero exit blocks. | P0 | 0.2.0 | Planned |
-| F-066 | Worktrees | Create, open (also in new tab), lock/unlock, remove (optionally with branch); WIP node per worktree, grouped tabs, inherited hide/solo. | P1 | 0.2.0 | In progress |
+| F-066 | Worktrees | Create, open (also in new tab), lock/unlock, remove (optionally with branch); WIP node per worktree, grouped tabs, inherited hide/solo. Wired so far: the left panel's section, the dialog, the menus and the palette list, open, create, lock, unlock, remove and clean up worktrees ([desktop-ui.md](desktop-ui.md#worktrees-of-a-repository)). The WIP nodes, grouped tabs and inherited hide/solo are pending. | P1 | 0.2.0 | In progress |
 | F-067 | Submodules | List (alphabetical), add, init, update, open as repo, delete; auto-update preference and init prompt on clone. Gitaverse adds a proper removal flow. | P1 | 0.2.0 | Planned |
 | F-068 | Git LFS | Init, track patterns, LFS badges, pull/prune, auto-pull after clone; batched commands with real progress; lock UI. | P1 | 0.3.0 | Planned |
 | F-069 | Gitflow | Init with branch names/prefixes, Gitflow panel, start/finish feature/release/hotfix, tag prefix and message. | P2 | 0.4.0 | Planned |
