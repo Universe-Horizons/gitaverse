@@ -15,6 +15,7 @@ use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
 use crate::driver::{Driver, Open, card_selector, part_in, titles};
 use crate::fixtures::{self, ExportCase};
 use crate::measure;
+use crate::rows;
 use crate::run::{Mode, Run};
 use crate::table::Scene;
 
@@ -45,6 +46,8 @@ pub(crate) fn run<D: Driver>(run: &Rc<Run>, scene: Scene) {
         Scene::FlowsPolyglot => flows_polyglot::<D>(run),
         Scene::FlowsDemo => flows_demo::<D>(run),
         Scene::Curation => curation::<D>(run),
+        Scene::Rows => rows_laptop::<D>(run),
+        Scene::RowsLarge => rows_large::<D>(run),
     }
 }
 
@@ -841,4 +844,55 @@ fn curation<D: Driver>(run: &Rc<Run>) {
     d.store().set_arch_filter("S3");
     d.rest();
     d.shot("curation-outline-hidden-dark");
+}
+
+/// The graph over the invented repository of thirty rows, at 100 %.
+fn rows_window<D: Driver>(run: &Rc<Run>, scene: Scene) -> D {
+    let mut d = window::<D>(run, scene);
+    rows::show(d.store());
+    d.settle();
+    d.rest();
+    d
+}
+
+/// Sets the graph's zoom, the newest commits staying in view.
+fn rows_zoom<D: Driver>(d: &mut D, zoom: f64) {
+    d.store().update(|s| {
+        s.zoom = zoom;
+        true
+    });
+    d.settle();
+    d.rest();
+}
+
+fn rows_laptop<D: Driver>(run: &Rc<Run>) {
+    let mut d = rows_window::<D>(run, Scene::Rows);
+    d.shot("rows-100-dark");
+    for (zoom, name) in [(0.5, "rows-050-dark"), (2.0, "rows-200-dark")] {
+        rows_zoom(&mut d, zoom);
+        d.shot(name);
+    }
+    rows_zoom(&mut d, 1.0);
+    for (kind, tag) in THEMES {
+        d.theme(kind);
+        d.shot(&format!("rows-100-{tag}"));
+    }
+    d.theme(ThemeKind::Dark);
+    // Going to a commit scrolls the graph, so these are the last.
+    for (lane, back, name) in [
+        (rows::DEVELOP, 4, "rows-100-selected-dark"),
+        (rows::DEVELOP, 1, "rows-100-lines-dark"),
+        (rows::BIG, 0, "rows-100-lower-dark"),
+    ] {
+        let id = rows::commit_on(&d.st(), lane, back);
+        d.store().go_to_commit(&id);
+        d.settle();
+        d.rest();
+        d.shot(name);
+    }
+}
+
+fn rows_large<D: Driver>(run: &Rc<Run>) {
+    let mut d = rows_window::<D>(run, Scene::RowsLarge);
+    d.shot("rows-large-dark");
 }

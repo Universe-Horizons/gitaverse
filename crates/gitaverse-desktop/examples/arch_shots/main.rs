@@ -1,6 +1,6 @@
-//! The capture harness of the Architecture view: pictures of the desktop window drawn off
-//! screen, one PNG per state, and `index.html` beside them (a review aid; it judges nothing
-//! unless `--check`).
+//! The capture harness of the Architecture view and of the commit graph's rows: pictures of the
+//! desktop window drawn off screen, one PNG per state, and `index.html` beside them (a review
+//! aid; it judges nothing unless `--check`).
 //!
 //! ```text
 //! cargo run -p gitaverse-desktop --example arch_shots -- --out <folder> [--model <architecture.json>]
@@ -68,6 +68,8 @@ mod fixtures;
 mod index;
 #[cfg(target_os = "macos")]
 mod measure;
+#[cfg(target_os = "macos")]
+mod rows;
 #[cfg(target_os = "macos")]
 mod run;
 #[cfg(target_os = "macos")]

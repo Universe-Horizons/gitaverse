@@ -22,11 +22,13 @@ pub(crate) enum Group {
     Decisions,
     /// Wave 5's screens: flows with Claude and curation.
     Flows,
+    /// The rows of the commit graph.
+    Rows,
 }
 
 impl Group {
     /// Every group, in the order of `index.html`.
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Wave3,
         Self::Since,
         Self::Moments,
@@ -36,6 +38,7 @@ impl Group {
         Self::Model,
         Self::Decisions,
         Self::Flows,
+        Self::Rows,
     ];
 
     /// The section's heading.
@@ -50,6 +53,7 @@ impl Group {
             Self::Model => "Gitaverse's own model",
             Self::Decisions => "The owner's decisions of 2026-12-17 (D3 to D8)",
             Self::Flows => "Wave 5: flows and curation",
+            Self::Rows => "The rows of the commit graph",
         }
     }
 
@@ -111,6 +115,12 @@ impl Group {
                  note, a part hidden (while it leaves, then at rest) and the outline's Hidden \
                  section."
             }
+            Self::Rows => {
+                "The commit graph over an invented repository with thirty rows (rows.rs): long \
+                 names, HEAD with working changes, branches ahead, behind and only local, two \
+                 pull requests, a conflict, remote branches, merges with folded work side by \
+                 side, tags and stashes. The window has 1512 x 945 points, and 1728 x 1117 once."
+            }
         }
     }
 }
@@ -158,17 +168,28 @@ pub(crate) enum Scene {
     FlowsDemo,
     /// Curation on the demo.
     Curation,
+    /// The graph's rows over the invented repository.
+    Rows,
+    /// The same at 1728 x 1117.
+    RowsLarge,
 }
 
 impl Scene {
-    /// A window of a fixed size, whatever `--size` says: 1728 x 1117.
+    /// A window of a fixed size, whatever `--size` says.
     pub(crate) fn fixed_size(self) -> Option<(f32, f32)> {
-        matches!(self, Self::Large | Self::ModelLarge | Self::DecisionsLarge).then_some(LARGE)
+        match self {
+            Self::Large | Self::ModelLarge | Self::DecisionsLarge | Self::RowsLarge => Some(LARGE),
+            Self::Rows => Some(LAPTOP),
+            _ => None,
+        }
     }
 }
 
 /// A 16-inch `MacBook` Pro's screen, which the window fills.
 pub(crate) const LARGE: (f32, f32) = (1728.0, 1117.0);
+
+/// A 14-inch `MacBook` Pro's screen, less the menu bar.
+pub(crate) const LAPTOP: (f32, f32) = (1512.0, 945.0);
 
 /// Whose zoom a picture has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1099,6 +1120,65 @@ pub(crate) const STATES: &[State] = &[
         "The outline opened by Ctrl+J's action (it starts closed since D3), its Hidden section \
          open with Amazon S3 and Show again (the outline filtered to S3 to bring the section, \
          its last, on screen)",
+    ),
+    // The rows of the commit graph.
+    zoomed(
+        s(
+            "rows-100-dark",
+            G::Rows,
+            S::Rows,
+            "The top rows and the newest commits, the working changes selected",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "rows-100-selected-dark",
+            G::Rows,
+            S::Rows,
+            "The first of three merges with folded work side by side selected on develop",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "rows-100-lines-dark",
+            G::Rows,
+            S::Rows,
+            "Where many branches start: their lines run down across the rows",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "rows-100-lower-dark",
+            G::Rows,
+            S::Rows,
+            "The rows below, scrolled to a big commit with a stash",
+        ),
+        100,
+    ),
+    zoomed(
+        s("rows-050-dark", G::Rows, S::Rows, "The smallest zoom"),
+        50,
+    ),
+    zoomed(s("rows-200-dark", G::Rows, S::Rows, "Twice as large"), 200),
+    zoomed(
+        s("rows-100-light", G::Rows, S::Rows, "The light theme"),
+        100,
+    ),
+    zoomed(
+        s("rows-100-hc", G::Rows, S::Rows, "The high-contrast theme"),
+        100,
+    ),
+    zoomed(
+        s(
+            "rows-large-dark",
+            G::Rows,
+            S::RowsLarge,
+            "The same rows at 1728 x 1117",
+        ),
+        100,
     ),
 ];
 
