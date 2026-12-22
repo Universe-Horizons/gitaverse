@@ -1,4 +1,4 @@
-//! The right-click menus on commits and branch lanes and the menu after dropping one lane on
+//! The right-click menus on commits, branch lanes and worktrees and the menu after dropping one lane on
 //! another (TS `components/overlays/Menus.tsx`). The pull options menu of `Toolbar.tsx` is drawn
 //! by `gitaverse-ui-panels`' toolbar.
 //!
@@ -10,11 +10,15 @@
 //! Enter or Space run the focused one, Escape closes it (the window's keyboard map) and focus
 //! goes back where it was. A context or drop menu also closes on a press outside it.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use gitaverse_ui_model::demo::{lane, short_sha};
 use gitaverse_ui_model::graph::lane_commits;
-use gitaverse_ui_model::{AppState, AppStore, Callback, Confirm, LaneKind, ToastOptions};
+use gitaverse_ui_model::{
+    AppState, AppStore, Callback, Confirm, LaneKind, ToastOptions, Worktree, WorktreeAction,
+    folder_name,
+};
 use gitaverse_ui_theme::metrics::{font, radius};
 use gitaverse_ui_theme::widgets::{
     ContextMenu as MenuSurface, MenuItem, RichMenuItem, key_label, menu, menu_separator, menu_title,
@@ -97,6 +101,18 @@ pub enum MenuAction {
     /// Go to a commit, showing its lane if it is hidden (Rust addition: a branch on a row of
     /// branches without a lane of their own).
     GoToCommit(String),
+    /// Open "New worktree" for a new branch that starts at a branch or commit (Rust addition,
+    /// F-066).
+    NewWorktreeAt(String),
+    /// Open "New worktree" for an existing branch (`origin/x` for a remote one).
+    NewWorktreeFor(String),
+    /// Do something with the worktree in a folder.
+    Worktree {
+        /// What.
+        action: WorktreeAction,
+        /// Its folder.
+        path: String,
+    },
     /// A demo entry that only says what it would do (a toast).
     Toast {
         /// The message.
@@ -130,6 +146,8 @@ pub enum MenuEntry {
         keys: &'static str,
         /// What it does.
         action: MenuAction,
+        /// Why it is off (shown, but it can't be pressed); `None` when it can be used.
+        off: Option<&'static str>,
     },
     /// A separator.
     Separator,
@@ -141,7 +159,16 @@ impl MenuEntry {
             label: label.into(),
             keys,
             action,
+            off: None,
         }
+    }
+
+    /// This item, off for the reason `why`.
+    fn off_because(mut self, why: Option<&'static str>) -> Self {
+        if let Self::Item { off, .. } = &mut self {
+            *off = why;
+        }
+        self
     }
 
     /// The label of an item, `None` for a separator.
@@ -152,11 +179,91 @@ impl MenuEntry {
         }
     }
 
-    /// Destructive entries are red (TS `/Drop|Delete|Reset/.test(label)`).
+    /// Destructive entries are red (TS `/Drop|Delete|Reset/.test(label)`), "Remove…" of a
+    /// worktree too.
     pub fn danger(&self) -> bool {
-        self.label()
-            .is_some_and(|l| l.contains("Drop") || l.contains("Delete") || l.contains("Reset"))
+        self.label().is_some_and(|l| {
+            ["Drop", "Delete", "Reset", "Remove"]
+                .iter()
+                .any(|word| l.contains(word))
+        })
     }
+}
+
+/// "New worktree from here…": a new branch that starts at `start`.
+fn new_worktree_from(start: impl Into<String>) -> MenuEntry {
+    MenuEntry::item(
+        "New worktree from here…",
+        "",
+        MenuAction::NewWorktreeAt(start.into()),
+    )
+}
+
+/// The worktree entry of the branch menu of lane `li` (Rust addition, F-066): from the
+/// checked-out branch a new one starts, a branch that another worktree has opens that one, and
+/// any other branch can get a worktree. A row that is not one branch has none.
+fn branch_worktree_entry(s: &AppState, li: usize) -> Option<MenuEntry> {
+    let l = s.lanes.get(li)?;
+    if matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow)) {
+        return None;
+    }
+    let detached = l.kind == Some(LaneKind::Detached);
+    if li == s.head {
+        return Some(new_worktree_from(if detached { "HEAD" } else { &l.name }));
+    }
+    if detached {
+        return None;
+    }
+    // A remote branch that has a local one already stands for it.
+    let local = l
+        .name
+        .split_once('/')
+        .map(|(_, rest)| rest)
+        .filter(|_| l.kind == Some(LaneKind::Remote))
+        .filter(|short| {
+            s.repo
+                .as_ref()
+                .is_some_and(|r| r.branches.iter().any(|b| b.name == *short))
+        });
+    let name = local.unwrap_or(&l.name);
+    Some(match s.worktree_of_branch(name) {
+        Some(w) => MenuEntry::item(
+            "Open its worktree",
+            "",
+            MenuAction::Worktree {
+                action: WorktreeAction::Open,
+                path: w.path.clone(),
+            },
+        )
+        .off_because(w.why_not_open()),
+        None => MenuEntry::item(
+            "Open in a new worktree…",
+            "",
+            MenuAction::NewWorktreeFor(name.to_owned()),
+        ),
+    })
+}
+
+/// The menu of the worktree in the folder `path` (Rust addition, F-066).
+pub fn worktree_menu(s: &AppState, path: &str) -> Vec<MenuEntry> {
+    let groups = s
+        .worktree_rows()
+        .and_then(|rows| rows.at(path).map(Worktree::menu))
+        .unwrap_or_default();
+    let mut entries = Vec::new();
+    for group in groups {
+        if !entries.is_empty() {
+            entries.push(MenuEntry::Separator);
+        }
+        entries.extend(group.into_iter().map(|e| {
+            let action = MenuAction::Worktree {
+                action: e.action,
+                path: path.to_owned(),
+            };
+            MenuEntry::item(e.action.label(), "", action).off_because(e.off)
+        }));
+    }
+    entries
 }
 
 /// The commit menu of the demo (TS `commitMenu`); empty when the commit is unknown.
@@ -177,6 +284,7 @@ pub fn commit_menu(s: &AppState, id: &str) -> Vec<MenuEntry> {
             "Ctrl B",
             MenuAction::BranchAt(id.clone()),
         ),
+        new_worktree_from(id.clone()),
         MenuEntry::item(
             "Create tag here",
             "",
@@ -238,6 +346,7 @@ pub fn real_commit_menu(s: &AppState, id: &str) -> Vec<MenuEntry> {
             "Ctrl B",
             MenuAction::BranchAt(id.clone()),
         ),
+        new_worktree_from(id.clone()),
         MenuEntry::Separator,
         MenuEntry::item(
             format!("Cherry-pick onto {head}"),
@@ -284,6 +393,7 @@ pub fn real_branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
             "",
             MenuAction::Checkout(li),
         ));
+        entries.extend(branch_worktree_entry(s, li));
         entries.push(MenuEntry::item(
             format!("Merge {} into {head}", l.name),
             "",
@@ -302,6 +412,7 @@ pub fn real_branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
         ));
     }
     if is_head {
+        entries.extend(branch_worktree_entry(s, li));
         entries.push(MenuEntry::Separator);
         entries.push(MenuEntry::item("Push", "", MenuAction::Push));
         entries.push(MenuEntry::item("Pull", "", MenuAction::Pull));
@@ -389,8 +500,13 @@ pub fn branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
         return Vec::new();
     };
     let head = s.lane_name(s.head);
-    vec![
-        MenuEntry::item(format!("Checkout {}", l.name), "", MenuAction::Checkout(li)),
+    let mut entries = vec![MenuEntry::item(
+        format!("Checkout {}", l.name),
+        "",
+        MenuAction::Checkout(li),
+    )];
+    entries.extend(branch_worktree_entry(s, li));
+    entries.extend([
         MenuEntry::item(
             format!("Merge into {head}"),
             "",
@@ -455,14 +571,19 @@ pub fn branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
             "",
             MenuAction::ConfirmDeleteDemo(l.name.clone()),
         ),
-    ]
+    ]);
+    entries
 }
 
 /// The entries of the open context menu (TS `ContextMenu`): the commit menu for a commit, the
-/// branch menu for a lane, demo or real (a lane of merged history has the real one's entries).
+/// branch menu for a lane, demo or real (a lane of merged history has the real one's entries),
+/// or a worktree's.
 pub fn context_entries(s: &AppState) -> Vec<MenuEntry> {
     let Some(ctx) = &s.ctx else {
-        return Vec::new();
+        return s
+            .worktree_menu
+            .as_ref()
+            .map_or_else(Vec::new, |m| worktree_menu(s, &m.path));
     };
     let real = s.repo.is_some();
     match (&ctx.id, ctx.lane) {
@@ -483,10 +604,13 @@ fn merged_lane(s: &AppState, li: usize) -> bool {
 }
 
 /// The title (and accessible name) of the open context menu: `abc1234 · message` for a commit,
-/// the branch name for a lane.
+/// the branch name for a lane, the folder's name for a worktree.
 pub fn context_title(s: &AppState) -> String {
     let Some(ctx) = &s.ctx else {
-        return String::new();
+        return s
+            .worktree_menu
+            .as_ref()
+            .map_or_else(String::new, |m| folder_name(&m.path).to_owned());
     };
     if let Some(c) = ctx.id.as_deref().and_then(|id| s.commit(id)) {
         return format!("{} · {}", short_sha(&c.id), c.msg);
@@ -494,6 +618,32 @@ pub fn context_title(s: &AppState) -> String {
     ctx.lane
         .map(|li| s.lane_name(li).to_owned())
         .unwrap_or_default()
+}
+
+/// Where the open context menu goes, in window pixels, and what tells it from another one.
+fn context_place(s: &AppState) -> Option<(f64, f64, String)> {
+    if let Some(c) = &s.ctx {
+        let id = c.id.as_deref().unwrap_or("");
+        let lane = c.lane.map_or(String::new(), |l| l.to_string());
+        return Some((c.x, c.y, format!("{id}:{lane}:{}:{}", c.x, c.y)));
+    }
+    let m = s.worktree_menu.as_ref()?;
+    Some((m.x, m.y, format!("{}:{}:{}", m.path, m.x, m.y)))
+}
+
+/// Runs the pressed entry: [`run_menu_action`], and what only the window can do.
+fn run_entry(store: &Arc<AppStore>, action: &MenuAction, cx: &App) {
+    match action {
+        MenuAction::Worktree {
+            action: WorktreeAction::Reveal,
+            path,
+        } => {
+            if store.run_worktree_action(WorktreeAction::Reveal, path) {
+                cx.open_with_system(Path::new(path));
+            }
+        }
+        _ => run_menu_action(store, action),
+    }
 }
 
 /// Runs a menu action on the store (the bodies of the TS menu closures).
@@ -545,6 +695,11 @@ pub fn run_menu_action(store: &Arc<AppStore>, action: &MenuAction) {
             });
         }
         MenuAction::DeleteBranch(name) => store.delete_branch(name),
+        MenuAction::NewWorktreeAt(start) => store.open_new_worktree_at(start),
+        MenuAction::NewWorktreeFor(branch) => store.open_new_worktree_for(branch),
+        MenuAction::Worktree { action, path } => {
+            store.run_worktree_action(*action, path);
+        }
         MenuAction::ToggleMergedWork => store.toggle_merged_work(),
         MenuAction::GoToCommit(id) => store.go_to_commit(id),
         MenuAction::Toast { msg, icon, undo } => store.toast(
@@ -647,7 +802,8 @@ fn menu_keys(
     }
 }
 
-/// The right-click menu on a commit or a branch lane (TS `ContextMenu`), at the pointer.
+/// The right-click menu on a commit, a branch lane (TS `ContextMenu`) or a worktree, at the
+/// pointer.
 pub struct ContextMenu {
     store: Entity<StoreHandle>,
     focus: FocusHandle,
@@ -655,7 +811,8 @@ pub struct ContextMenu {
 }
 
 impl ContextMenu {
-    /// The menu over the store; it shows while `AppState::ctx` is set.
+    /// The menu over the store; it shows while `AppState::ctx` or `AppState::worktree_menu` is
+    /// set.
     pub fn new(store: Entity<StoreHandle>, cx: &mut Context<'_, Self>) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         Self {
@@ -685,17 +842,10 @@ impl Render for ContextMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let s = self.store.read(cx).state();
         let store = Arc::clone(self.store.read(cx).store());
-        let key = s.ctx.as_ref().map(|c| {
-            format!(
-                "{}:{}:{}:{}",
-                c.id.as_deref().unwrap_or(""),
-                c.lane.map_or(String::new(), |l| l.to_string()),
-                c.x,
-                c.y
-            )
-        });
-        self.keeper.sync(key.as_deref(), &self.focus, window, cx);
-        let Some(ctx) = &s.ctx else {
+        let place = context_place(&s);
+        let key = place.as_ref().map(|(_, _, key)| key.as_str());
+        self.keeper.sync(key, &self.focus, window, cx);
+        let Some((x, y, _)) = place else {
             return div().into_any_element();
         };
         let t = *theme(cx);
@@ -712,6 +862,7 @@ impl Render for ContextMenu {
                     ref label,
                     keys,
                     ref action,
+                    off,
                 } => {
                     let danger = entry.danger();
                     let label = label.clone();
@@ -720,13 +871,15 @@ impl Render for ContextMenu {
                     MenuItem::new(ElementId::Name(format!("ctx-{label}").into()), label)
                         .hint(key_label(keys))
                         .danger(danger)
+                        .off_because(off)
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
                             store.update(|s| {
                                 s.ctx = None;
+                                s.worktree_menu = None;
                                 true
                             });
-                            run_menu_action(&store, &action);
+                            run_entry(&store, &action, cx);
                         })
                         .into_any_element()
                 }
@@ -735,27 +888,23 @@ impl Render for ContextMenu {
         let focus = self.focus.clone();
         let keys_store = Arc::clone(&store);
         let out_store = Arc::clone(&store);
-        MenuSurface::new(
-            "context-menu",
-            title.clone(),
-            point(pixels(ctx.x), pixels(ctx.y)),
-        )
-        .child(trap_tab(
-            div()
-                .id("context-menu-items")
-                .track_focus(&self.focus)
-                .flex()
-                .flex_col()
-                .on_key_down(move |event, window, cx| {
-                    menu_keys(&keys_store, &focus, event, window, cx);
-                })
-                .on_mouse_down_out(move |_, _, _| out_store.close_menus())
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .child(menu_title(title, &t))
-                .children(items),
-            &self.focus,
-        ))
-        .into_any_element()
+        MenuSurface::new("context-menu", title.clone(), point(pixels(x), pixels(y)))
+            .child(trap_tab(
+                div()
+                    .id("context-menu-items")
+                    .track_focus(&self.focus)
+                    .flex()
+                    .flex_col()
+                    .on_key_down(move |event, window, cx| {
+                        menu_keys(&keys_store, &focus, event, window, cx);
+                    })
+                    .on_mouse_down_out(move |_, _, _| out_store.close_menus())
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(menu_title(title, &t))
+                    .children(items),
+                &self.focus,
+            ))
+            .into_any_element()
     }
 }
 

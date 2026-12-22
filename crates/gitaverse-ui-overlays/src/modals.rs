@@ -3,10 +3,11 @@
 //! local changes, create branch, the keyboard shortcut sheet, clone, create pull request, the
 //! credential prompt, the analysis dialogs (one consent dialog for "Analyse with Claude" and
 //! flows), the profile editor, "Initialize git repository",
-//! "What's new in Gitaverse" and "Export architecture diagrams".
+//! "What's new in Gitaverse", "Export architecture diagrams", "New worktree" and the question
+//! before a worktree is removed.
 //!
 //! A dialog is announced as a dialog named by its title, takes focus when it opens (its first
-//! field, else the dialog), keeps Tab inside itself, closes on Escape (the window's keyboard
+//! field, else the dialog; Cancel when its other button can't be undone), keeps Tab inside itself, closes on Escape (the window's keyboard
 //! map, which declines a credential prompt) or a click on the backdrop, and gives focus back
 //! when it closes. Fields bound to the store write through on every change (the TS controlled
 //! inputs); what TS kept in component state (the credential fields, the PR description) and the
@@ -23,6 +24,7 @@ mod pull_request;
 mod rebase;
 mod reset;
 mod whats_new;
+mod worktrees;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,7 +32,7 @@ use std::sync::Arc;
 use gitaverse_ui_model::consent::ConsentPurpose;
 use gitaverse_ui_model::demo::short_sha;
 use gitaverse_ui_model::worktrees::NEW_WORKTREE_TITLE;
-use gitaverse_ui_model::{AppState, CredentialKind, Modal};
+use gitaverse_ui_model::{AppState, CredentialKind, Modal, RemoveStage};
 use gitaverse_ui_theme::metrics::overlay;
 use gitaverse_ui_theme::metrics::radius;
 use gitaverse_ui_theme::{StoreHandle, fonts, palette as colors, theme};
@@ -67,6 +69,10 @@ pub use self::reset::reset_modes;
 pub use self::whats_new::{
     NO_NOTES_TEXT, WHATS_NEW_LIST, note_runs_for, show_me_name, whats_new_item_name,
     whats_new_subtitle,
+};
+pub use self::worktrees::{
+    BRANCH_FILTER_LABEL, BRANCHES_LABEL, CREATE_LABEL, CREATING_TEXT, FOLDER_LABEL, NAME_LABEL,
+    START_LABEL,
 };
 
 use crate::focus::{FocusKeeper, trap_tab};
@@ -200,6 +206,14 @@ fn dialog_key(s: &AppState) -> Option<String> {
             "profile:{}",
             s.profile.view.as_ref().map_or("loading", |v| v.id.as_str())
         ),
+        // Asked again after a yes, it moves the focus back to Cancel.
+        Dialog::Modal(Modal::RemoveWorktree) => {
+            let busy = s
+                .remove_worktree
+                .as_ref()
+                .is_some_and(|q| q.stage == RemoveStage::Removing);
+            format!("remove-worktree:{busy}")
+        }
         other @ Dialog::Modal(_) => other.name().to_owned(),
     })
 }
@@ -219,6 +233,7 @@ struct Forms {
     profile: Option<profile::ProfileForm>,
     init: Option<init::InitInputs>,
     arch_export: architecture::ArchExportForm,
+    worktree: Option<worktrees::WorktreeInputs>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -246,6 +261,7 @@ impl Forms {
             inputs.push(&i.branch);
         }
         inputs.extend(self.arch_export.path.iter());
+        inputs.extend(self.worktree.iter().flat_map(|w| w.inputs()));
         let mut handles: Vec<FocusHandle> = inputs
             .into_iter()
             .map(|i| i.read(cx).focus_handle(cx))
@@ -259,6 +275,8 @@ impl Forms {
 pub struct Modals {
     store: Entity<StoreHandle>,
     focus: FocusHandle,
+    /// Cancel of a dialog whose other button can't be undone.
+    cancel_focus: FocusHandle,
     keeper: FocusKeeper,
     forms: Forms,
     forms_key: Option<String>,
@@ -284,6 +302,7 @@ impl Modals {
         Self {
             store,
             focus: cx.focus_handle(),
+            cancel_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             keeper: FocusKeeper::new(),
             forms: Forms::default(),
             forms_key: None,
@@ -301,7 +320,8 @@ impl Modals {
     /// `branch`, `push-branch`, `clone-url`, `clone-dest`, `pr-title`, `reword:<commit id>`, or
     /// the profile editor's `profile-name`, `profile-git-name`, `profile-git-email`,
     /// `profile-signing-key` (the GPG key id), `profile-ssh-private` and `profile-ssh-public`,
-    /// or the init dialog's `init-branch`, or the Export dialog's `arch-path`.
+    /// or the init dialog's `init-branch`, or the Export dialog's `arch-path`, or the new
+    /// worktree's `worktree-name`, `worktree-filter` and `worktree-folder`.
     pub fn text_field(&self, name: &str) -> Option<Entity<InputState>> {
         let f = &self.forms;
         match name {
@@ -320,6 +340,9 @@ impl Modals {
             "profile-ssh-public" => f.profile.as_ref().map(|p| p.ssh_public.clone()),
             "init-branch" => f.init.as_ref().map(|i| i.branch.clone()),
             "arch-path" => f.arch_export.path.clone(),
+            "worktree-name" => f.worktree.as_ref().map(|w| w.name.clone()),
+            "worktree-filter" => f.worktree.as_ref().map(|w| w.filter.clone()),
+            "worktree-folder" => f.worktree.as_ref().map(|w| w.folder.clone()),
             other => other
                 .strip_prefix("reword:")
                 .and_then(|id| f.reword.get(id).cloned()),
@@ -372,6 +395,7 @@ impl Modals {
             Some(Dialog::Modal(Modal::Profile)) => self.profile_form(s, window, cx),
             Some(Dialog::Modal(Modal::Init)) => self.init_form(s, window, cx),
             Some(Dialog::Modal(Modal::ArchExport)) => self.arch_export_form(s, window, cx),
+            Some(Dialog::Modal(Modal::NewWorktree)) => self.worktree_form(window, cx),
             Some(Dialog::Modal(Modal::PullRequest)) => {
                 self.forms.pr_title = Some(
                     self.bound_input(window, cx, None, |s, v| replace(&mut s.pr_form.title, v)),
@@ -434,8 +458,19 @@ impl Modals {
     }
 
     /// The handle that takes focus when the dialog opens: its first field (TS `autoFocus`),
-    /// else the dialog itself.
-    fn autofocus(&self, cx: &App) -> FocusHandle {
+    /// Cancel when the other button can't be undone, else the dialog itself.
+    fn autofocus(&self, s: &AppState, cx: &App) -> FocusHandle {
+        let cancel = match Dialog::of(s) {
+            Some(Dialog::Confirm) => s.confirm.as_ref().is_some_and(|c| !c.undoable),
+            Some(Dialog::Modal(Modal::RemoveWorktree)) => s
+                .remove_worktree
+                .as_ref()
+                .is_some_and(|q| q.stage != RemoveStage::Removing),
+            _ => false,
+        };
+        if cancel {
+            return self.cancel_focus.clone();
+        }
         let first = self
             .forms
             .credential
@@ -446,6 +481,7 @@ impl Modals {
             .map(|i| i.read(cx).focus_handle(cx))
             .or_else(|| self.profile_autofocus(cx))
             .or_else(|| self.init_autofocus(cx))
+            .or_else(|| self.worktree_autofocus(s, cx))
             .unwrap_or_else(|| self.focus.clone())
     }
 }
@@ -490,13 +526,13 @@ impl Render for Modals {
             self.whats_new_entry_bounds.borrow_mut().clear();
             self.forms_key.clone_from(&key);
         }
-        let target = self.autofocus(cx);
+        let target = self.autofocus(&s, cx);
         self.keeper.sync(key.as_deref(), &target, window, cx);
         let (Some(dialog), Some(title)) = (Dialog::of(&s), dialog_title(&s)) else {
             return div().into_any_element();
         };
         let content = match dialog {
-            Dialog::Confirm => Self::confirm_dialog(&s, &store, cx),
+            Dialog::Confirm => self.confirm_dialog(&s, &store, cx),
             Dialog::Modal(m) => match m {
                 Modal::InteractiveRebase => self.interactive_rebase_dialog(&s, &store, window, cx),
                 Modal::ForcePush => Self::force_push_dialog(&s, &store, cx),
@@ -519,8 +555,8 @@ impl Render for Modals {
                 Modal::Init => self.init_dialog(&s, &store, window, cx),
                 Modal::WhatsNew => self.whats_new_dialog(&s, &store, window, cx),
                 Modal::ArchExport => self.arch_export_dialog(&s, &store, cx),
-                // Nothing opens these two yet: their dialogs come with the worktrees section.
-                Modal::NewWorktree | Modal::RemoveWorktree => div().into_any_element(),
+                Modal::NewWorktree => self.new_worktree_dialog(&s, &store, window, cx),
+                Modal::RemoveWorktree => self.remove_worktree_dialog(&s, &store, cx),
             },
         };
         let t = *theme(cx);

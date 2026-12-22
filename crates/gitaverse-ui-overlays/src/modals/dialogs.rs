@@ -117,7 +117,12 @@ pub(super) fn close_x(store: &Arc<AppStore>, label: &str, muted: gpui::Rgba) -> 
 
 impl Modals {
     /// TS `ConfirmDialog`.
-    pub(super) fn confirm_dialog(s: &AppState, store: &Arc<AppStore>, cx: &App) -> AnyElement {
+    pub(super) fn confirm_dialog(
+        &self,
+        s: &AppState,
+        store: &Arc<AppStore>,
+        cx: &App,
+    ) -> AnyElement {
         let Some(cf) = &s.confirm else {
             return div().into_any_element();
         };
@@ -134,7 +139,7 @@ impl Modals {
             })
             .child(
                 modal_actions()
-                    .child(cancel_button(store))
+                    .child(cancel_button(store).track_focus(&self.cancel_focus))
                     .child(if cf.danger {
                         button.danger()
                     } else {
