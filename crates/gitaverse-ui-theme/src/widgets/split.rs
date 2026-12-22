@@ -5,12 +5,12 @@
 
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    RenderOnce, Styled as _, Window, div,
+    RenderOnce, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 
 use gitaverse_ui_model::panels::Panel;
 
-use super::divider::{BORDER, Divider, DividerState, Limits, Pane, end_drag, live_size};
+use super::divider::{Divider, DividerState, Limits, Pane, end_drag, live_size, over_main};
 use crate::metrics::layout;
 use crate::theme::theme;
 
@@ -128,8 +128,11 @@ impl RenderOnce for SplitPane {
                     .max(own.limits.min),
             },
         };
-        let side = |content: AnyElement, width: Pixels| {
+        let side = |content: AnyElement, tab_group: Option<isize>, width: Pixels| {
             div()
+                .when_some(tab_group, |d, index| {
+                    d.tab_index(index).tab_group().tab_stop(false)
+                })
                 .relative()
                 .flex()
                 .flex_col()
@@ -141,29 +144,25 @@ impl RenderOnce for SplitPane {
                 .border_color(t.line)
                 .child(content)
         };
-        // The grip is centred on the line, half of it over the main column.
-        let beside = |width: Pixels| width - (layout::DIVIDER_GRIP + BORDER) / 2.0;
+        // Where the grip begins, from the edge its panel is at.
+        let beside = |panel: Panel, width: Pixels| width + over_main(panel) - layout::DIVIDER_GRIP;
 
-        let mut row = div()
-            .id(self.id)
+        let mut row = end_drag(div().id(self.id), &state)
             .relative()
             .flex()
             .size_full()
             .min_h_0()
             .overflow_hidden();
-        if let Some(pane) = self.start.as_ref().or(self.end.as_ref()) {
-            row = end_drag(row, &state, &pane.store);
-        }
         let mut grips = Vec::new();
         if let Some(pane) = self.start {
             let d = divider(&pane, start_width, start, end);
             row = d.follow(row).child(
-                side(pane.content, start_width)
+                side(pane.content, pane.tab_group, start_width)
                     .border_r_1()
                     .debug_selector(|| "split-start".to_owned())
                     .child(d.line(cx)),
             );
-            grips.push(d.grip(cx).left(beside(start_width)));
+            grips.push(d.grip(cx).left(beside(Panel::Left, start_width)));
         }
         row = row.child(
             div()
@@ -179,12 +178,12 @@ impl RenderOnce for SplitPane {
         if let Some(pane) = self.end {
             let d = divider(&pane, end_width, end, start);
             row = d.follow(row).child(
-                side(pane.content, end_width)
+                side(pane.content, pane.tab_group, end_width)
                     .border_l_1()
                     .debug_selector(|| "split-end".to_owned())
                     .child(d.line(cx)),
             );
-            grips.push(d.grip(cx).right(beside(end_width)));
+            grips.push(d.grip(cx).right(beside(Panel::Right, end_width)));
         }
         row.children(grips)
     }

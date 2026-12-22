@@ -10,7 +10,7 @@ use gitaverse_kernel::Release;
 use gitaverse_testing::FakeClock;
 use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::{AppState, AppStore, StoreDeps, ThemeKind};
-use gitaverse_ui_theme::metrics::{frame, layout};
+use gitaverse_ui_theme::metrics::{frame, layout, scrollbar};
 use gitaverse_ui_theme::widgets::{Button, Pane, SplitPane, StackPane, hide_panel_button};
 use gitaverse_ui_theme::{StoreHandle, set_theme, theme};
 use gpui::{
@@ -441,11 +441,11 @@ fn the_grip_lies_over_the_line_and_takes_no_room(cx: &mut TestAppContext) {
     let grip = win.bounds("divider-grip-left");
     assert_eq!(grip.size.width, layout::DIVIDER_GRIP);
     assert_eq!(grip.center().x, start.right() - px(0.5), "on the line");
-    let end = win.bounds("split-end");
-    assert_eq!(
-        win.bounds("divider-grip-right").center().x,
-        end.left() + px(0.5)
-    );
+    // The graph's scrollbar is at the right divider: its thumb stays free.
+    let (end, grip) = (win.bounds("split-end"), win.bounds("divider-grip-right"));
+    assert_eq!(grip.size.width, layout::DIVIDER_GRIP);
+    assert!(grip.left() < end.left() && grip.right() > end.left() + px(1.0));
+    assert!(end.left() - grip.left() < scrollbar::THUMB_INSET);
     let below = win.bounds("stack-below");
     assert_eq!(
         win.bounds("divider-grip-bottom").center().y,
@@ -465,24 +465,47 @@ fn a_press_on_a_divider_leaves_the_focus_alone(cx: &mut TestAppContext) {
     assert_eq!(win.cx.update(|window, cx| window.focused(cx)), before);
 }
 
-/// A panel hidden while its divider is dragged: the release still ends the drag.
+/// A panel hidden while its divider is dragged: the release still ends the drag, also when no
+/// other panel of the split is open.
 #[gpui::test]
 fn hiding_the_panel_during_a_drag_ends_cleanly(cx: &mut TestAppContext) {
     let mut win = open(cx);
-    let from = win.bounds("divider-grip-left").center();
-    win.down(from, 1);
-    win.move_to(from + point(px(40.0), px(0.0)));
-    win.store.update(|s| {
-        s.left_open = false;
-        true
-    });
-    win.cx.run_until_parked();
-    win.up(from, 1);
-    assert_eq!(win.chosen(Panel::Left), Some(296.0));
-    win.store.update(|s| {
-        s.left_open = true;
-        true
-    });
-    win.cx.run_until_parked();
-    assert_eq!(win.width("split-start"), 296.0);
+    for (right_open, panel, grip, by) in [
+        (true, Panel::Left, "divider-grip-left", (40.0, 0.0)),
+        (false, Panel::Left, "divider-grip-left", (40.0, 0.0)),
+        (true, Panel::Bottom, "divider-grip-bottom", (0.0, -40.0)),
+    ] {
+        let show = |win: &mut Win<'_>, open: bool| {
+            win.store.update(|s| {
+                match panel {
+                    Panel::Bottom => s.bottom_open = open,
+                    Panel::Left | Panel::Right => s.left_open = open,
+                }
+                s.right_open = right_open;
+                true
+            });
+            win.cx.run_until_parked();
+        };
+        let drawn = |win: &mut Win<'_>| match panel {
+            Panel::Bottom => win.height("stack-below"),
+            Panel::Left | Panel::Right => win.width("split-start"),
+        };
+        win.store.set_panel_size(panel, None);
+        show(&mut win, true);
+        let start = drawn(&mut win);
+        let from = win.bounds(grip).center();
+        win.down(from, 1);
+        win.move_to(from + point(px(by.0), px(by.1)));
+        show(&mut win, false);
+        win.up(from, 1);
+        let chosen = win.chosen(panel).expect("the size of the drag");
+        assert!(near(chosen, start + 40.0), "{grip}: {chosen}");
+        show(&mut win, true);
+        assert!(near(drawn(&mut win), chosen), "{grip}");
+        // The drag is over: a click elsewhere changes nothing.
+        let elsewhere = win.bounds("graph-area").center();
+        win.down(elsewhere, 1);
+        win.up(elsewhere, 1);
+        assert_eq!(win.chosen(panel), Some(chosen), "{grip}");
+    }
 }

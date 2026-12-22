@@ -234,6 +234,9 @@ pub mod layout {
     pub const GRAPH_MIN_WIDTH: Pixels = px(360.0);
     /// The area of a divider that reacts to the pointer, over the line (Rust addition).
     pub const DIVIDER_GRIP: Pixels = px(9.0);
+    /// How much of the right panel's grip lies over the graph: it leaves the thumb of the
+    /// graph's scrollbar free ([`scrollbar::THUMB_INSET`](super::scrollbar::THUMB_INSET)).
+    pub const DIVIDER_OVER_SCROLLBAR: Pixels = px(2.0);
     /// A divider's line while it is pointed at, dragged or focused (Rust addition).
     pub const DIVIDER_ACTIVE: Pixels = px(2.0);
     /// How far an arrow key moves a divider, and with Shift (Rust addition).

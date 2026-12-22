@@ -1437,22 +1437,12 @@ impl Render for ArchitectureView {
         // The outline is the view's own (closed as Architecture opens, Ctrl+J opens it: the
         // owner's decision D3 of 2026-12-17); the repository's left panel is left alone.
         if v.outline_open {
-            split = split.start(Pane::new(
-                &store,
-                Panel::Left,
-                tab_group(4)
-                    .size_full()
-                    .child(self.outline.clone().cached(cached())),
-            ));
+            let outline = self.outline.clone().cached(cached());
+            split = split.start(Pane::new(&store, Panel::Left, outline).tab_group(4));
         }
         if s.right_open {
-            split = split.end(Pane::new(
-                &store,
-                Panel::Right,
-                tab_group(5)
-                    .size_full()
-                    .child(self.details.clone().cached(cached())),
-            ));
+            let details = self.details.clone().cached(cached());
+            split = split.end(Pane::new(&store, Panel::Right, details).tab_group(5));
         }
         root.child(split).into_any_element()
     }

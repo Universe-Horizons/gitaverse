@@ -30,6 +30,8 @@ pub struct Pane {
     /// `None` for the automatic size.
     pub(super) chosen: Option<Pixels>,
     pub(super) store: Arc<AppStore>,
+    /// Its place in the Tab order of a view that orders its parts in groups.
+    pub(super) tab_group: Option<isize>,
 }
 
 impl Pane {
@@ -41,8 +43,26 @@ impl Pane {
             content: content.into_any_element(),
             chosen: store.state().panel_size(panel).map(px),
             store: Arc::clone(store),
+            tab_group: None,
         }
     }
+
+    /// Puts the panel and its divider in tab group `index`, for a view that orders its parts
+    /// with such groups: a divider outside them would come before every part.
+    #[must_use]
+    pub fn tab_group(mut self, index: isize) -> Self {
+        self.tab_group = Some(index);
+        self
+    }
+}
+
+/// The press that may begin a drag of a divider.
+struct Press {
+    at: Point<Pixels>,
+    /// The size the panel had then.
+    size: Pixels,
+    /// Hears of the new size, also when the panel was hidden during the drag.
+    store: Arc<AppStore>,
 }
 
 /// The value of a divider's drag: whose divider it is.
@@ -52,8 +72,7 @@ struct DividerDrag(Panel);
 /// What the dividers of one split keep between frames.
 #[derive(Default)]
 pub(super) struct DividerState {
-    /// Where the button went down, and the size the panel had then.
-    pressed: Option<(Point<Pixels>, Pixels)>,
+    pressed: Option<Press>,
     /// The size under the pointer while a divider is dragged.
     live: Option<(Panel, Pixels)>,
     /// The panel resized last: it keeps its size while the other one gives way.
@@ -205,14 +224,14 @@ impl Divider {
     }
 
     /// The area for the pointer over the line. The caller places it; it is
-    /// [`layout::DIVIDER_GRIP`] wide and takes no room.
+    /// [`layout::DIVIDER_GRIP`] wide, takes no room and reaches [`over_main`] over the graph.
     pub(super) fn grip(&self, cx: &App) -> gpui::Stateful<gpui::Div> {
         let t = *theme(cx);
         let id = self.key();
         let group = format!("divider-grip-{id}");
         let dragged = live_size(&self.state, self.panel, cx).is_some();
         let over = layout::DIVIDER_ACTIVE;
-        let gap = (layout::DIVIDER_GRIP - BORDER) / 2.0;
+        let gap = over_main(self.panel);
         // Over the border and the pixel of the panel beside it, as the focused line.
         let mark = div()
             .debug_selector(move || format!("divider-mark-{id}"))
@@ -240,7 +259,11 @@ impl Divider {
                 window.prevent_default();
                 cx.stop_propagation();
                 press.state.update(cx, |s, _| {
-                    s.pressed = Some((ev.position, press.size));
+                    s.pressed = Some(Press {
+                        at: ev.position,
+                        size: press.size,
+                        store: Arc::clone(&press.store),
+                    });
                     s.live = None;
                 });
             })
@@ -265,10 +288,10 @@ impl Divider {
     /// Gives the panel the size for the pointer at `position`.
     fn drag_to(&self, position: Point<Pixels>, cx: &mut App) {
         self.state.update(cx, |s, cx| {
-            let Some((from, start)) = s.pressed else {
+            let Some(press) = &s.pressed else {
                 return;
             };
-            let size = dragged_size(self.panel, start, position - from);
+            let size = dragged_size(self.panel, press.size, position - press.at);
             let live = Some((self.panel, self.limits.clamp(size)));
             if s.live != live {
                 s.live = live;
@@ -292,27 +315,30 @@ impl Divider {
 /// The width of a panel's own line.
 pub(super) const BORDER: Pixels = px(1.0);
 
-/// Ends a drag of one of `container`'s dividers: the size goes to the store, once.
+/// How far the grip of `panel` reaches over the graph: half of it, but less beside the right
+/// panel, where the graph's scrollbar is.
+pub(super) fn over_main(panel: Panel) -> Pixels {
+    match panel {
+        Panel::Left | Panel::Bottom => (layout::DIVIDER_GRIP - BORDER) / 2.0,
+        Panel::Right => layout::DIVIDER_OVER_SCROLLBAR,
+    }
+}
+
+/// Ends a drag of one of `container`'s dividers: the size goes to the store, once. A container
+/// without a panel needs it too: the panel may be hidden during the drag.
 pub(super) fn end_drag(
     container: gpui::Stateful<gpui::Div>,
     state: &Entity<DividerState>,
-    store: &Arc<AppStore>,
 ) -> gpui::Stateful<gpui::Div> {
-    let end = |state: Entity<DividerState>, store: Arc<AppStore>| {
+    let end = |state: Entity<DividerState>| {
         move |cx: &mut App| {
-            let live = state.update(cx, |s, _| {
-                s.pressed = None;
-                s.live.take()
-            });
-            if let Some((panel, size)) = live {
-                choose(&store, &state, panel, Some(size), cx);
+            let (pressed, live) = state.update(cx, |s, _| (s.pressed.take(), s.live.take()));
+            if let Some((press, (panel, size))) = pressed.zip(live) {
+                choose(&press.store, &state, panel, Some(size), cx);
             }
         }
     };
-    let (inside, outside) = (
-        end(state.clone(), Arc::clone(store)),
-        end(state.clone(), Arc::clone(store)),
-    );
+    let (inside, outside) = (end(state.clone()), end(state.clone()));
     container
         .capture_any_mouse_up(move |_, _, cx| inside(cx))
         .on_mouse_up_out(MouseButton::Left, move |_, _, cx| outside(cx))

@@ -8,7 +8,7 @@ use gpui::{
     Pixels, RenderOnce, Styled as _, Window, canvas, div, prelude::FluentBuilder as _, relative,
 };
 
-use super::divider::{BORDER, Divider, DividerState, Limits, Pane, end_drag, live_size};
+use super::divider::{BORDER, Divider, DividerState, Limits, Pane, end_drag, live_size, over_main};
 use crate::metrics::{frame, layout};
 use crate::theme::theme;
 
@@ -95,8 +95,7 @@ impl RenderOnce for StackPane {
             (m.column, m.pane)
         };
         let name = self.id.to_string();
-        let stack = div()
-            .id(self.id)
+        let stack = end_drag(div().id(self.id), &state)
             .debug_selector(move || name)
             .relative()
             .flex()
@@ -163,13 +162,10 @@ impl RenderOnce for StackPane {
                     .child(pane.content),
             )
             .child(divider.line(cx))
-            // The grip is centred on the line, half of it over the graph.
-            .child(
-                divider
-                    .grip(cx)
-                    .top(-(layout::DIVIDER_GRIP + BORDER) / 2.0),
-            );
-        end_drag(divider.follow(stack), &state, &pane.store)
+            // From the inside of the pane's border.
+            .child(divider.grip(cx).top(-(over_main(pane.panel) + BORDER)));
+        divider
+            .follow(stack)
             .child(main.child(self.main))
             .child(below)
     }
