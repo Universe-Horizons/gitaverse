@@ -644,9 +644,12 @@ pub fn local_methods(deps: LocalDeps) -> MethodGroup {
     // --- worktree -------------------------------------------------------------------------
     b = query::<WorktreeList, _, _>(b, &state, |st, s, _p, o| async move {
         let list = st.services.worktree.list(&s, &o.call).await?;
-        Ok(WorktreeListResult {
-            worktrees: list.iter().map(dto::worktree).collect(),
-        })
+        let mut worktrees = Vec::with_capacity(list.len());
+        for w in &list {
+            let facts = st.services.worktree.facts(&s, w, &o.call).await;
+            worktrees.push(dto::worktree(w, &facts));
+        }
+        Ok(WorktreeListResult { worktrees })
     });
     b = query::<WorktreeChanges, _, _>(b, &state, |st, s, p, o| async move {
         let read = st.services.worktree.changes(&s, &p.path, &o.call).await?;
@@ -667,6 +670,7 @@ pub fn local_methods(deps: LocalDeps) -> MethodGroup {
             track: p.track,
             detach: p.detach.unwrap_or(false),
             force: p.force.unwrap_or(false),
+            outside: p.outside.unwrap_or(false),
         };
         st.services.worktree.add(&s, &req, &o).await
     });
@@ -676,6 +680,7 @@ pub fn local_methods(deps: LocalDeps) -> MethodGroup {
             force: p.force.unwrap_or(false),
             delete_branch: p.delete_branch.unwrap_or(false),
             force_delete_branch: p.force_delete_branch.unwrap_or(false),
+            agreed: p.agreed,
         };
         st.services.worktree.remove(&s, &req, &o).await
     });

@@ -168,9 +168,10 @@ fn staged_changed_new_and_ignored_files_are_named_apart() {
         let mut settings = l.settings.clone();
         settings.sort();
         assert_eq!(settings, [".env", "notes/.env"]);
-        let mut ignored = l.ignored.clone();
-        ignored.sort();
-        assert_eq!(ignored, ["run.log", "target/"]);
+        let mut build = l.build.clone();
+        build.sort();
+        assert_eq!(build, ["run.log", "target/"]);
+        assert!(l.ignored.is_empty());
         let changes = s
             .services
             .worktree
@@ -457,6 +458,659 @@ fn redo_of_a_forced_removal_does_not_force_again() {
         std::fs::remove_file(wt.join("later.txt")).unwrap();
         redo(&s).await.unwrap();
         assert!(!wt.exists());
+        s.dispose().await;
+    });
+}
+
+// ---- what a review found: work that went without a word --------------------------------------
+
+/// A removal that was agreed to after `seen` was read.
+fn agreed(path: &Path, seen: &WorktreeLoss) -> WorktreeRemoveRequest {
+    WorktreeRemoveRequest {
+        force: true,
+        agreed: Some(seen.fingerprint.clone()),
+        ..removal(path)
+    }
+}
+
+/// Writes a hook of the repository.
+fn hook(s: &Stack, name: &str, script: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = s.repo.path().join(".git/hooks").join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn has_branch(s: &Stack, name: &str) -> bool {
+    !s.git(&["branch", "--list", name]).trim().is_empty()
+}
+
+/// Leaves a rebase of the last commit of the worktree at `path` in progress.
+fn stop_a_rebase(s: &Stack, path: &Path) {
+    let at = text(path);
+    let stopped = s
+        .repo
+        .git_with(
+            &["-C", &at, "rebase", "-x", "false", "HEAD~1"],
+            &GitCallOptions::expect_fail(),
+        )
+        .unwrap();
+    assert_ne!(stopped.code, 0);
+}
+
+/// The words of a refused undo or redo.
+fn why(r: gitaverse_kernel::Result<()>) -> String {
+    let e = r.unwrap_err();
+    assert_eq!(e.code(), ErrorCode::UndoConflict);
+    e.message().fallback.to_string()
+}
+
+fn clone_into(s: &Stack, at: &Path) {
+    std::fs::create_dir_all(at).unwrap();
+    s.git(&["init", "-q", &text(at)]);
+    commit(s, at, "own.txt");
+}
+
+#[test]
+fn a_removal_that_waited_does_not_delete_what_came_meanwhile() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("agent");
+        add_branch(&s, &wt, "agent").await;
+        std::fs::write(wt.join("seen.txt"), "1\n").unwrap();
+        let seen = loss(&s, &wt).await;
+        // A checkout holds the write lock for a while.
+        hook(&s, "post-checkout", "sleep 2");
+        let slow = async {
+            s.services
+                .branch
+                .checkout(
+                    &s.session,
+                    "feature",
+                    &gitaverse_app_local::CheckoutRequest::default(),
+                    &ro(),
+                )
+                .await
+        };
+        let late = wt.join("late.txt");
+        let remove = async {
+            smol::Timer::after(std::time::Duration::from_millis(300)).await;
+            let request = agreed(&wt, &seen);
+            let run = ro();
+            let removal = s.services.worktree.remove(&s.session, &request, &run);
+            let write = async {
+                smol::Timer::after(std::time::Duration::from_millis(700)).await;
+                std::fs::write(&late, "hours of work\n").unwrap();
+            };
+            smol::future::zip(removal, write).await.0
+        };
+        let (switched, removed) = smol::future::zip(slow, remove).await;
+        expect_ok(switched);
+        expect_err(removed, ErrorCode::Stale);
+        assert!(late.exists());
+        // What is there now can be agreed to.
+        let now = loss(&s, &wt).await;
+        assert_ne!(now.fingerprint, seen.fingerprint);
+        expect_ok(
+            s.services
+                .worktree
+                .remove(&s.session, &agreed(&wt, &now), &ro())
+                .await,
+        );
+        assert!(!wt.exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn an_agreed_removal_never_opens_a_lock() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("agent");
+        add_branch(&s, &wt, "agent").await;
+        std::fs::write(wt.join("new.txt"), "1\n").unwrap();
+        let seen = loss(&s, &wt).await;
+        s.git(&["worktree", "lock", "--reason", "agent at work", &text(&wt)]);
+        expect_err(
+            s.services
+                .worktree
+                .remove(&s.session, &agreed(&wt, &seen), &ro())
+                .await,
+            ErrorCode::PreconditionFailed,
+        );
+        assert!(wt.join("new.txt").exists());
+        assert!(loss(&s, &wt).await.locked.is_some());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn an_agreed_removal_stops_for_ignored_files_and_an_operation_too() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("quiet");
+        add_branch(&s, &wt, "quiet").await;
+        let seen = loss(&s, &wt).await;
+        // Build output comes and goes.
+        std::fs::create_dir_all(wt.join("target/debug")).unwrap();
+        assert_eq!(loss(&s, &wt).await.fingerprint, seen.fingerprint);
+        std::fs::write(wt.join(".env"), "KEY=1\n").unwrap();
+        // Git itself would delete it: there is nothing it protects.
+        let request = WorktreeRemoveRequest {
+            force: false,
+            ..agreed(&wt, &seen)
+        };
+        expect_err(
+            s.services
+                .worktree
+                .remove(&s.session, &request, &ro())
+                .await,
+            ErrorCode::Stale,
+        );
+        assert!(wt.join(".env").exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn ignored_folders_are_looked_into() {
+    block(async {
+        let (s, dir) = open().await;
+        std::fs::write(
+            s.repo.path().join(".gitignore"),
+            "vendor/\n.claude/\nzz/\ntarget/\n",
+        )
+        .unwrap();
+        s.git(&["commit", "-qam", "ignore"]);
+        let wt = dir.join("deep");
+        add_branch(&s, &wt, "deep").await;
+        for folder in [".claude", "zz", "target/debug"] {
+            std::fs::create_dir_all(wt.join(folder)).unwrap();
+        }
+        std::fs::write(wt.join(".claude/settings.local.json"), "{}\n").unwrap();
+        std::fs::write(wt.join("zz/.env"), "KEY=1\n").unwrap();
+        clone_into(&s, &wt.join("vendor/org/lib"));
+        let mut l = loss(&s, &wt).await;
+        l.settings.sort();
+        l.ignored.sort();
+        assert_eq!(l.settings, [".claude/settings.local.json", "zz/.env"]);
+        assert_eq!(l.nested, ["vendor/org/lib"]);
+        assert_eq!(l.ignored, [".claude/", "vendor/", "zz/"]);
+        assert_eq!(l.build, ["target/"]);
+        assert!(l.unread.is_empty());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn an_ignored_folder_that_is_too_large_to_read_says_so() {
+    block(async {
+        let (s, dir) = open().await;
+        std::fs::write(s.repo.path().join(".gitignore"), "photos/\nzz/\n").unwrap();
+        s.git(&["commit", "-qam", "ignore"]);
+        let wt = dir.join("large");
+        add_branch(&s, &wt, "large").await;
+        std::fs::create_dir_all(wt.join("photos")).unwrap();
+        std::fs::create_dir_all(wt.join("zz")).unwrap();
+        for i in 0..20_001 {
+            std::fs::File::create(wt.join(format!("photos/{i}"))).unwrap();
+        }
+        std::fs::write(wt.join("zz/.env"), "KEY=1\n").unwrap();
+        let l = loss(&s, &wt).await;
+        assert_eq!(l.unread, ["photos/"]);
+        // One large folder hides nothing of the others.
+        assert_eq!(l.settings, ["zz/.env"]);
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn a_worktree_inside_another_keeps_it() {
+    block(async {
+        let (s, dir) = open().await;
+        std::fs::write(s.repo.path().join(".gitignore"), ".claude/\n").unwrap();
+        s.git(&["commit", "-qam", "ignore"]);
+        let wt = dir.join("shop-login");
+        add_branch(&s, &wt, "login").await;
+        let seen = loss(&s, &wt).await;
+        // An agent makes it while the question is open.
+        let inner = wt.join(".claude/worktrees/agent-1");
+        s.git(&["worktree", "add", "-q", "-b", "agent-1", &text(&inner)]);
+        std::fs::write(inner.join("work.txt"), "1\n").unwrap();
+        assert_eq!(loss(&s, &wt).await.worktrees, [".claude/worktrees/agent-1"]);
+        for request in [agreed(&wt, &seen), removal(&wt)] {
+            expect_err(
+                s.services
+                    .worktree
+                    .remove(&s.session, &request, &ro())
+                    .await,
+                ErrorCode::PreconditionFailed,
+            );
+        }
+        assert!(why(undo(&s).await).contains("holds the worktree .claude/worktrees/agent-1"));
+        assert!(inner.join("work.txt").exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn new_files_are_protected_whatever_the_settings_say() {
+    block(async {
+        let (s, dir) = open().await;
+        s.git(&["config", "status.showUntrackedFiles", "no"]);
+        let wt = dir.join("topic");
+        add_branch(&s, &wt, "topic").await;
+        std::fs::write(wt.join("new.txt"), "1\n").unwrap();
+        assert_eq!(loss(&s, &wt).await.untracked, ["new.txt"]);
+        expect_err(
+            s.services
+                .worktree
+                .remove(&s.session, &removal(&wt), &ro())
+                .await,
+            ErrorCode::UnstagedChanges,
+        );
+        assert!(wt.join("new.txt").exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn changes_that_git_was_told_not_to_look_at_are_named() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("topic");
+        add_branch(&s, &wt, "topic").await;
+        git(&s, &wt, &["update-index", "--skip-worktree", "README.md"]);
+        assert!(loss(&s, &wt).await.unwatched.is_empty());
+        std::fs::write(wt.join("README.md"), "my own settings\n").unwrap();
+        assert_eq!(loss(&s, &wt).await.unwatched, ["README.md"]);
+        assert!(why(undo(&s).await).contains("has changed files"));
+        assert!(wt.join("README.md").exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn undo_of_an_add_keeps_whatever_is_not_build_output() {
+    block(async {
+        let (s, dir) = open().await;
+        std::fs::write(
+            s.repo.path().join(".gitignore"),
+            "vendor/\n.claude/\nnotes.txt\ntarget/\n",
+        )
+        .unwrap();
+        s.git(&["commit", "-qam", "ignore"]);
+        let wt = dir.join("shop-login");
+        add_branch(&s, &wt, "login").await;
+
+        clone_into(&s, &wt.join("vendor/lib"));
+        let said = why(undo(&s).await);
+        assert_eq!(
+            said,
+            "shop-login holds the repository vendor/lib, so Undo keeps it. Choose “Remove…” in \
+             its menu to see what would be lost."
+        );
+        assert!(wt.join("vendor/lib/own.txt").exists());
+        std::fs::remove_dir_all(wt.join("vendor")).unwrap();
+
+        std::fs::create_dir_all(wt.join(".claude")).unwrap();
+        let settings = wt.join(".claude/settings.local.json");
+        std::fs::write(&settings, "{}\n").unwrap();
+        assert!(why(undo(&s).await).contains(".claude/settings.local.json, which Git ignores"));
+        std::fs::remove_dir_all(wt.join(".claude")).unwrap();
+
+        std::fs::write(wt.join("notes.txt"), "ideas\n").unwrap();
+        assert!(why(undo(&s).await).contains("notes.txt, which Git ignores"));
+        std::fs::remove_file(wt.join("notes.txt")).unwrap();
+
+        std::fs::write(wt.join("new.txt"), "1\n").unwrap();
+        assert!(why(undo(&s).await).contains("has changed files"));
+        std::fs::remove_file(wt.join("new.txt")).unwrap();
+
+        commit(&s, &wt, "one.txt");
+        assert!(why(undo(&s).await).contains("has new commits"));
+        git(&s, &wt, &["reset", "-q", "--hard", "HEAD~1"]);
+
+        git(&s, &wt, &["worktree", "lock", &text(&wt)]);
+        assert!(why(undo(&s).await).contains("is locked"));
+        git(&s, &wt, &["worktree", "unlock", &text(&wt)]);
+
+        std::fs::create_dir_all(wt.join("target/debug")).unwrap();
+        undo(&s).await.unwrap();
+        assert!(!wt.exists() && !has_branch(&s, "login"));
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn undo_of_an_add_keeps_a_rebase_that_stopped() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("rebase");
+        add(
+            &s,
+            WorktreeAddRequest {
+                path: text(&wt),
+                branch: Some("feature".to_owned()),
+                ..WorktreeAddRequest::default()
+            },
+        )
+        .await;
+        commit(&s, &wt, "one.txt");
+        stop_a_rebase(&s, &wt);
+        assert!(why(undo(&s).await).contains("has a rebase in progress"));
+        assert!(wt.join("one.txt").exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn redo_of_a_removal_keeps_what_was_put_there_since() {
+    block(async {
+        let (s, dir) = open().await;
+        std::fs::write(s.repo.path().join(".gitignore"), "vendor/\n").unwrap();
+        s.git(&["commit", "-qam", "ignore"]);
+        let wt = dir.join("topic");
+        add_branch(&s, &wt, "topic").await;
+        expect_ok(
+            s.services
+                .worktree
+                .remove(&s.session, &removal(&wt), &ro())
+                .await,
+        );
+        undo(&s).await.unwrap();
+        clone_into(&s, &wt.join("vendor/lib"));
+        assert!(why(redo(&s).await).contains("so Redo keeps it"));
+        assert!(wt.join("vendor/lib/own.txt").exists());
+        std::fs::remove_dir_all(wt.join("vendor")).unwrap();
+        redo(&s).await.unwrap();
+        assert!(!wt.exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn an_add_that_fails_leaves_no_branch_and_can_be_tried_again() {
+    use std::os::unix::fs::PermissionsExt as _;
+    block(async {
+        let (s, dir) = open().await;
+        let closed = dir.join("closed");
+        std::fs::create_dir_all(&closed).unwrap();
+        let mode = |m| std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(m));
+        mode(0o500).unwrap();
+        let request = WorktreeAddRequest {
+            path: text(&closed.join("wt")),
+            new_branch: Some("topic".to_owned()),
+            commitish: Some("feature".to_owned()),
+            ..WorktreeAddRequest::default()
+        };
+        let e = s
+            .services
+            .worktree
+            .add(&s.session, &request, &ro())
+            .await
+            .unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Io);
+        assert!(e.message().fallback.contains("no permission to write"));
+        assert!(!has_branch(&s, "topic"));
+        // A folder below a file.
+        let below = WorktreeAddRequest {
+            path: text(&s.repo.path().join("README.md/x")),
+            ..request.clone()
+        };
+        let e = s
+            .services
+            .worktree
+            .add(&s.session, &below, &ro())
+            .await
+            .unwrap_err();
+        assert!(e.message().fallback.contains("is a file, not a folder"));
+        assert!(!has_branch(&s, "topic"));
+        mode(0o700).unwrap();
+        add(&s, request.clone()).await;
+        assert!(has_branch(&s, "topic"));
+        // A branch that was there before stays.
+        let taken = WorktreeAddRequest {
+            path: text(&dir.join("other")),
+            ..request
+        };
+        s.services
+            .worktree
+            .add(&s.session, &taken, &ro())
+            .await
+            .unwrap_err();
+        assert!(has_branch(&s, "topic"));
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn a_failing_hook_leaves_a_worktree_that_counts_as_made() {
+    block(async {
+        let (s, dir) = open().await;
+        hook(&s, "post-checkout", "echo 'npm: not found' >&2\nexit 1");
+        let wt = dir.join("topic");
+        let made = expect_ok(
+            s.services
+                .worktree
+                .add(
+                    &s.session,
+                    &WorktreeAddRequest {
+                        path: text(&wt),
+                        new_branch: Some("topic".to_owned()),
+                        ..WorktreeAddRequest::default()
+                    },
+                    &ro(),
+                )
+                .await,
+        );
+        assert_eq!(made.value.problem.as_deref(), Some("npm: not found"));
+        assert_eq!(made.value.branch.as_deref(), Some("refs/heads/topic"));
+        assert!(wt.join("README.md").exists());
+        // It is in the history of changes like any other.
+        undo(&s).await.unwrap();
+        assert!(!wt.exists() && !has_branch(&s, "topic"));
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn worktrees_come_and_go_while_the_main_folder_merges() {
+    block(async {
+        let (s, dir) = open().await;
+        s.git(&["checkout", "-q", "feature"]);
+        commit(&s, s.repo.path(), "both.txt");
+        s.git(&["checkout", "-q", "main"]);
+        std::fs::write(s.repo.path().join("both.txt"), "other\n").unwrap();
+        s.git(&["add", "both.txt"]);
+        s.git(&["commit", "-qm", "other"]);
+        for start in [&["merge", "feature"], &["rebase", "feature"]] {
+            let stopped = s
+                .repo
+                .git_with(start, &GitCallOptions::expect_fail())
+                .unwrap();
+            assert_ne!(stopped.code, 0);
+            let wt = dir.join("urgent");
+            add_branch(&s, &wt, "urgent").await;
+            expect_ok(
+                s.services
+                    .worktree
+                    .remove(
+                        &s.session,
+                        &WorktreeRemoveRequest {
+                            delete_branch: true,
+                            ..removal(&wt)
+                        },
+                        &ro(),
+                    )
+                    .await,
+            );
+            s.git(&[start[0], "--abort"]);
+        }
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn an_undo_that_could_not_put_a_worktree_back_can_be_tried_again() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("topic");
+        add_branch(&s, &wt, "topic").await;
+        expect_ok(
+            s.services
+                .worktree
+                .remove(
+                    &s.session,
+                    &WorktreeRemoveRequest {
+                        delete_branch: true,
+                        ..removal(&wt)
+                    },
+                    &ro(),
+                )
+                .await,
+        );
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(wt.join("in the way.txt"), "1\n").unwrap();
+        undo(&s).await.unwrap_err();
+        assert!(!has_branch(&s, "topic"));
+        std::fs::remove_dir_all(&wt).unwrap();
+        undo(&s).await.unwrap();
+        assert!(has_branch(&s, "topic") && wt.join("README.md").exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn a_folder_replaced_by_a_link_is_never_taken_for_the_other_worktree() {
+    block(async {
+        let (s, dir) = open().await;
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        add_branch(&s, &a, "login").await;
+        add_branch(&s, &b, "other").await;
+        std::fs::write(b.join("work.txt"), "1\n").unwrap();
+        std::fs::remove_dir_all(&a).unwrap();
+        std::os::unix::fs::symlink(&b, &a).unwrap();
+        let o = CallOptions::default();
+        let listed = s.services.worktree.list(&s.session, &o).await.unwrap();
+        let row = |p: &Path| {
+            let path = text(p);
+            let mut found = listed.iter().filter(|w| w.path.as_str() == path);
+            let branch = found.next().unwrap().branch.clone().unwrap();
+            assert!(found.next().is_none());
+            branch.as_str().to_owned()
+        };
+        assert_eq!(
+            (row(&a), row(&b)),
+            ("refs/heads/login".into(), "refs/heads/other".into())
+        );
+        let read = s.services.worktree.loss(&s.session, &text(&a), &o).await;
+        assert_eq!(read.unwrap_err().code(), ErrorCode::PreconditionFailed);
+        let forced = WorktreeRemoveRequest {
+            force: true,
+            ..removal(&a)
+        };
+        s.services
+            .worktree
+            .remove(&s.session, &forced, &ro())
+            .await
+            .unwrap_err();
+        assert!(b.join("work.txt").exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn a_folder_inside_the_repository_is_refused_unless_it_is_ignored() {
+    block(async {
+        let (s, _) = open().await;
+        let request = |folder: &str| WorktreeAddRequest {
+            path: text(&s.repo.path().join(folder)),
+            detach: true,
+            outside: true,
+            ..WorktreeAddRequest::default()
+        };
+        let e = s
+            .services
+            .worktree
+            .add(&s.session, &request("inner"), &ro())
+            .await
+            .unwrap_err();
+        assert_eq!(e.code(), ErrorCode::PreconditionFailed);
+        assert!(e.message().fallback.starts_with("This is inside "));
+        assert!(!s.repo.path().join("inner").exists());
+        // `clones/` is ignored, and only as a folder.
+        add(&s, request("clones")).await;
+        let deeper = request("clones/deeper");
+        s.services
+            .worktree
+            .add(&s.session, &deeper, &ro())
+            .await
+            .unwrap_err();
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn a_rebase_or_bisect_still_holds_its_branch() {
+    block(async {
+        let (s, dir) = open().await;
+        let o = CallOptions::default();
+        let wt = dir.join("busy");
+        add_branch(&s, &wt, "topic").await;
+        commit(&s, &wt, "one.txt");
+        commit(&s, &wt, "two.txt");
+        let held = async || {
+            let listed = s.services.worktree.list(&s.session, &o).await.unwrap();
+            let row = listed
+                .iter()
+                .find(|w| w.path.as_str() == text(&wt))
+                .unwrap()
+                .clone();
+            let facts = s.services.worktree.facts(&s.session, &row, &o).await;
+            (
+                row.branch.is_some(),
+                facts.held_branch.map(|b| b.as_str().to_owned()),
+            )
+        };
+        assert_eq!(held().await, (true, None));
+        stop_a_rebase(&s, &wt);
+        let topic = Some("refs/heads/topic".to_owned());
+        assert_eq!(held().await, (false, topic.clone()));
+        git(&s, &wt, &["rebase", "--abort"]);
+        git(&s, &wt, &["bisect", "start", "HEAD", "HEAD~2"]);
+        assert_eq!(held().await, (false, topic));
+        git(&s, &wt, &["bisect", "reset"]);
+        git(&s, &wt, &["checkout", "-q", "--detach"]);
+        assert_eq!(held().await, (false, None));
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn commits_that_a_missing_worktree_alone_holds_are_counted() {
+    block(async {
+        let (s, dir) = open().await;
+        let o = CallOptions::default();
+        for name in ["gone", "unlinked"] {
+            let wt = dir.join(name);
+            add_detached(&s, &wt).await;
+            commit(&s, &wt, &format!("{name}.txt"));
+        }
+        let counts = async || {
+            let mut out = Vec::new();
+            for w in s.services.worktree.list(&s.session, &o).await.unwrap() {
+                let facts = s.services.worktree.facts(&s.session, &w, &o).await;
+                out.push(facts.loose_commits);
+            }
+            out
+        };
+        // Removing one that is there reads all of its loss.
+        assert_eq!(counts().await, [None, None, None]);
+        std::fs::remove_dir_all(dir.join("gone")).unwrap();
+        std::fs::remove_file(dir.join("unlinked/.git")).unwrap();
+        assert_eq!(counts().await, [None, Some(1), Some(1)]);
         s.dispose().await;
     });
 }

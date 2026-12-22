@@ -1,8 +1,11 @@
 //! What removing a worktree would delete (F-066). `git worktree remove` protects changed and new
 //! files only: ignored files, an operation in progress, commits of a detached HEAD and
 //! repositories below an ignored folder go without a word. The interface reads all of it before
-//! it asks, and undo and redo read it before they remove a folder again. Rust addition.
+//! it asks, the removal reads it once more right before it deletes the folder, and undo and redo
+//! read it before they remove one again. Rust addition.
 
+use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use gitaverse_domain::{
@@ -17,6 +20,44 @@ use gitaverse_ports::{
 use crate::handlers::worktree::same_path;
 use crate::support::local_error;
 use crate::types::{WorktreeChanges, WorktreeLockInfo, WorktreeLoss};
+
+/// Entries of ignored folders that are looked at, so that a folder of photos can't hold up the
+/// question: a folder that is not read to its end is told as such.
+const LOOKED_AT: usize = 20_000;
+
+/// Folders that a tool fills with what it can make again.
+const BUILD_FOLDERS: [&str; 30] = [
+    ".angular",
+    ".build",
+    ".cache",
+    ".dart_tool",
+    ".expo",
+    ".gradle",
+    ".mypy_cache",
+    ".next",
+    ".nuxt",
+    ".nyc_output",
+    ".output",
+    ".parcel-cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".svelte-kit",
+    ".tox",
+    ".turbo",
+    ".venv",
+    "__pycache__",
+    "bower_components",
+    "build",
+    "coverage",
+    "deriveddata",
+    "dist",
+    "node_modules",
+    "obj",
+    "out",
+    "pods",
+    "target",
+    "venv",
+];
 
 /// The ports a worktree is read with. They belong to the repository; `info` below is the
 /// worktree's own.
@@ -81,12 +122,26 @@ impl WorktreeReader<'_> {
         self.log.count_unreferenced(info, oid, without, o).await
     }
 
-    /// Everything that goes with `wt`. `info` is the repository of the caller, which also
-    /// answers for a worktree whose folder is missing.
+    /// Everything that goes with `wt`, one of `listed`. `info` is the repository of the caller,
+    /// which also answers for a worktree whose folder is missing.
     pub(crate) async fn loss(
         &self,
         fs: &dyn FileSystemPort,
         info: &RepositoryInfo,
+        listed: &[Worktree],
+        wt: &Worktree,
+        o: &CallOptions,
+    ) -> Result<WorktreeLoss> {
+        let mut loss = self.read_loss(fs, info, listed, wt, o).await?;
+        loss.fingerprint = loss.mark();
+        Ok(loss)
+    }
+
+    async fn read_loss(
+        &self,
+        fs: &dyn FileSystemPort,
+        info: &RepositoryInfo,
+        listed: &[Worktree],
         wt: &Worktree,
         o: &CallOptions,
     ) -> Result<WorktreeLoss> {
@@ -105,27 +160,69 @@ impl WorktreeReader<'_> {
         if loss.missing {
             return Ok(loss);
         }
+        // A folder that was replaced by a link to another worktree: what is in it is not its own.
+        let real = fs.realpath(Path::new(path), o).await?;
+        let real = real.to_string_lossy();
+        if !same_path(&real, path) && listed.iter().any(|w| same_path(w.path.as_str(), &real)) {
+            return Err(unlinked(path));
+        }
         let own = self.info(path, o).await?;
         let status = self.read_status(&own, o).await?;
         for entry in status.entries {
             loss.add(&entry);
         }
         loss.operation = status.operation;
-        let (settings, ignored) = self
-            .status
-            .ignored_entries(&own, o)
-            .await?
-            .into_iter()
-            .partition(|p| looks_like_local_settings(p));
-        loss.settings = settings;
-        loss.ignored = ignored;
-        loss.nested = nested_repositories(fs, path, &loss, o).await?;
+        loss.unwatched = self.status.unwatched_changes(&own, o).await?;
+        for entry in self.status.ignored_entries(&own, o).await? {
+            if looks_like_local_settings(&entry) {
+                loss.settings.push(entry);
+            } else if is_build_output(&entry) {
+                loss.build.push(entry);
+            } else {
+                loss.ignored.push(entry);
+            }
+        }
+        loss.worktrees = worktrees_inside(listed, wt);
+        look_inside(fs, path, &mut loss, o).await?;
         loss.has_submodules = fs.exists(&Path::new(path).join(".gitmodules"), o).await;
         loss.submodule_data = fs
             .exists(&Path::new(own.git_dir.as_str()).join("modules"), o)
             .await;
         Ok(loss)
     }
+}
+
+/// The branch that a rebase or a bisect in the detached `wt` goes back to, from the files git
+/// keeps for it; `None` when there is none or they can't be read.
+pub(crate) async fn held_branch(
+    fs: &dyn FileSystemPort,
+    wt: &Worktree,
+    o: &CallOptions,
+) -> Option<RefName> {
+    if !wt.is_detached || wt.prunable.is_some() {
+        return None;
+    }
+    let root = Path::new(wt.path.as_str());
+    let dot_git = root.join(".git");
+    // A linked worktree has a file there that names its git directory, from the worktree when
+    // the path is relative.
+    let dir = match fs.read_text(&dot_git, o).await {
+        Ok(text) => root.join(text.strip_prefix("gitdir:")?.trim()),
+        Err(_) => dot_git,
+    };
+    for file in ["rebase-merge/head-name", "rebase-apply/head-name"] {
+        if let Ok(text) = fs.read_text(&dir.join(file), o).await {
+            // "detached HEAD" when it did not start at a branch.
+            return RefName::parse(text.trim()).ok();
+        }
+    }
+    let start = fs.read_text(&dir.join("BISECT_START"), o).await.ok()?;
+    let start = start.trim();
+    let short = start.strip_prefix("refs/heads/").unwrap_or(start);
+    if short.is_empty() || Oid::parse(short).is_ok() {
+        return None;
+    }
+    RefName::parse(&format!("refs/heads/{short}")).ok()
 }
 
 impl WorktreeLoss {
@@ -142,15 +239,66 @@ impl WorktreeLoss {
             unstaged: Vec::new(),
             untracked: Vec::new(),
             conflicted: Vec::new(),
+            unwatched: Vec::new(),
             operation: gitaverse_domain::RepositoryOperationState::None,
             commits: 0,
             branch_commits: 0,
             settings: Vec::new(),
             ignored: Vec::new(),
+            unread: Vec::new(),
+            build: Vec::new(),
             nested: Vec::new(),
+            worktrees: Vec::new(),
             has_submodules: false,
             submodule_data: false,
+            fingerprint: String::new(),
         }
+    }
+
+    /// The changed, staged, new and conflicted files.
+    pub(crate) fn files(&self) -> impl Iterator<Item = &String> {
+        [
+            &self.staged,
+            &self.unstaged,
+            &self.untracked,
+            &self.conflicted,
+            &self.unwatched,
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// A short mark of everything this names, build output apart (it comes and goes and can be
+    /// made again): two reads with the same mark lose the same things. It is compared within
+    /// one run of the program and never stored.
+    fn mark(&self) -> String {
+        let mut h = DefaultHasher::new();
+        (&self.path, &self.branch, self.missing).hash(&mut h);
+        self.locked.is_some().hash(&mut h);
+        for list in [
+            &self.staged,
+            &self.unstaged,
+            &self.untracked,
+            &self.conflicted,
+            &self.unwatched,
+            &self.settings,
+            &self.ignored,
+            &self.unread,
+            &self.nested,
+            &self.worktrees,
+        ] {
+            let mut sorted: Vec<&String> = list.iter().collect();
+            sorted.sort_unstable();
+            sorted.hash(&mut h);
+        }
+        std::mem::discriminant(&self.operation).hash(&mut h);
+        (self.commits, self.branch_commits).hash(&mut h);
+        // Which commits, only when some would be lost: the branch keeps the others.
+        if self.commits > 0 || self.branch_commits > 0 {
+            self.head.hash(&mut h);
+        }
+        (self.has_submodules, self.submodule_data).hash(&mut h);
+        format!("{:016x}", h.finish())
     }
 
     /// Files a path under each kind of change it has: a file can be staged and changed again.
@@ -174,36 +322,139 @@ impl WorktreeLoss {
     }
 }
 
-/// Repositories inside the worktree that git does not look into: a new or ignored folder with a
-/// `.git` of its own, or one directly below such a folder (a folder of clones).
-async fn nested_repositories(
+/// The folder `inner` is inside `outer`.
+fn is_inside(outer: &str, inner: &str) -> bool {
+    inner
+        .strip_prefix(outer.trim_end_matches(['/', '\\']))
+        .is_some_and(|rest| rest.starts_with(['/', '\\']))
+}
+
+/// The other worktrees whose folder is inside the folder of `wt`, relative to it: they would be
+/// deleted with it. One whose folder is gone is not there to lose.
+pub(crate) fn worktrees_inside(listed: &[Worktree], wt: &Worktree) -> Vec<String> {
+    let outer = wt.path.as_str().trim_end_matches(['/', '\\']);
+    listed
+        .iter()
+        .filter(|w| w.prunable.is_none() && is_inside(outer, w.path.as_str()))
+        .map(|w| {
+            w.path.as_str()[outer.len()..]
+                .trim_start_matches(['/', '\\'])
+                .to_owned()
+        })
+        .collect()
+}
+
+/// An ignored folder to look into.
+struct Visit {
+    /// The ignored entry of git's list it belongs to.
+    top: String,
+    /// Its path, relative to the worktree.
+    path: String,
+    /// Build output: only the folders right below it are looked at (a folder of clones).
+    build: bool,
+}
+
+/// Looks for what git does not name: repositories below new and ignored folders, and settings
+/// files below ignored ones. The folders are read level by level, [`LOOKED_AT`] entries in all;
+/// one that is not read to its end goes to `unread`.
+async fn look_inside(
     fs: &dyn FileSystemPort,
     root: &str,
-    loss: &WorktreeLoss,
+    loss: &mut WorktreeLoss,
     o: &CallOptions,
-) -> Result<Vec<String>> {
-    let mut found = Vec::new();
+) -> Result<()> {
+    let root = Path::new(root);
+    let worktrees = loss.worktrees.clone();
+    let is_worktree = |path: &str| worktrees.iter().any(|w| w == path);
     // Git lists every new file, and a new repository as one path.
     for path in &loss.untracked {
-        if fs.exists(&Path::new(root).join(path).join(".git"), o).await {
-            found.push(path.clone());
+        if !is_worktree(path) && fs.exists(&root.join(path).join(".git"), o).await {
+            loss.nested.push(path.clone());
         }
     }
-    for folder in loss.ignored.iter().filter_map(|p| p.strip_suffix('/')) {
-        let path = Path::new(root).join(folder);
-        if fs.exists(&path.join(".git"), o).await {
-            found.push(folder.to_owned());
+    let folders = |list: &[String], build: bool| -> Vec<Visit> {
+        list.iter()
+            .filter_map(|p| p.strip_suffix('/'))
+            .map(|p| Visit {
+                top: format!("{p}/"),
+                path: p.to_owned(),
+                build,
+            })
+            .collect()
+    };
+    let mut queue = VecDeque::from(folders(&loss.ignored, false));
+    queue.extend(folders(&loss.build, true));
+    let mut left = LOOKED_AT;
+    while let Some(visit) = queue.pop_front() {
+        if loss.unread.contains(&visit.top) {
             continue;
         }
-        for child in fs.read_dir(&path, o).await? {
-            if child.kind == FileKind::Directory
-                && fs.exists(&path.join(&child.name).join(".git"), o).await
-            {
-                found.push(format!("{folder}/{}", child.name.to_string_lossy()));
+        let entries = match fs.read_dir(&root.join(&visit.path), o).await {
+            Ok(entries) if entries.len() <= left => entries,
+            Err(e) if matches!(e.code(), ErrorCode::Cancelled | ErrorCode::Timeout) => {
+                return Err(e);
+            }
+            // It went away since git named it.
+            Err(e) if e.code() == ErrorCode::NotFound => continue,
+            Ok(_) | Err(_) => {
+                // Nobody expects work of their own in build output.
+                if !visit.build {
+                    loss.unread.push(visit.top);
+                }
+                continue;
+            }
+        };
+        left -= entries.len();
+        if entries.iter().any(|e| e.name == ".git") {
+            if !is_worktree(&visit.path) {
+                loss.nested.push(visit.path);
+            }
+            continue;
+        }
+        for entry in entries {
+            let path = format!("{}/{}", visit.path, entry.name.to_string_lossy());
+            if entry.kind != FileKind::Directory {
+                if looks_like_local_settings(&path) {
+                    loss.settings.push(path);
+                }
+            } else if visit.build {
+                if !is_worktree(&path) && fs.exists(&root.join(&path).join(".git"), o).await {
+                    loss.nested.push(path);
+                }
+            } else if !is_build_folder(&entry.name.to_string_lossy()) {
+                queue.push_back(Visit {
+                    top: visit.top.clone(),
+                    path,
+                    build: false,
+                });
             }
         }
     }
-    Ok(found)
+    Ok(())
+}
+
+fn is_build_folder(name: &str) -> bool {
+    BUILD_FOLDERS.contains(&name.to_lowercase().as_str())
+}
+
+/// Whether an ignored entry is what a build, a package manager or the system can make again: it
+/// is in a folder known for that (`target/`, `node_modules/`), or a log or cache file.
+pub(crate) fn is_build_output(entry: &str) -> bool {
+    const NAMES: [&str; 4] = [".ds_store", "thumbs.db", ".eslintcache", "npm-debug.log"];
+    const ENDINGS: [&str; 7] = [
+        ".log",
+        ".o",
+        ".obj",
+        ".pyc",
+        ".class",
+        ".tsbuildinfo",
+        ".tmp",
+    ];
+    let (folders, name) = entry.rsplit_once('/').unwrap_or(("", entry));
+    let name = name.to_lowercase();
+    folders.split('/').any(is_build_folder)
+        || NAMES.contains(&name.as_str())
+        || ENDINGS.iter().any(|e| name.ends_with(e))
 }
 
 /// Whether an ignored file is one that nobody can build again: local settings, keys and small
@@ -245,7 +496,31 @@ pub(crate) fn looks_like_local_settings(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::looks_like_local_settings;
+    use super::{is_build_output, is_inside, looks_like_local_settings};
+
+    #[test]
+    fn build_output_is_told_from_other_ignored_folders() {
+        for p in [
+            "target/",
+            "apps/web/node_modules/",
+            "dist/main.js",
+            "run.log",
+            "src/.DS_Store",
+        ] {
+            assert!(is_build_output(p), "{p}");
+        }
+        for p in ["vendor/", ".claude/", "notes.txt", "targets/", "build.txt"] {
+            assert!(!is_build_output(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn a_folder_is_inside_another_only_below_it() {
+        assert!(is_inside("/code/shop", "/code/shop/.claude/one"));
+        assert!(is_inside("C:\\code\\", "C:\\code\\shop"));
+        assert!(!is_inside("/code/shop", "/code/shop-login"));
+        assert!(!is_inside("/code/shop", "/code/shop"));
+    }
 
     #[test]
     fn local_settings_keys_and_databases_are_told_from_build_output() {

@@ -167,7 +167,7 @@ pub fn local_handlers(deps: &LocalHandlerDeps) -> Vec<Arc<dyn AnyCommandHandler>
     out.extend(stash::handlers());
     out.push(Arc::new(history::ResetHandler { published }));
     out.push(Arc::new(history::RevertHandler));
-    out.extend(worktree::handlers());
+    out.extend(worktree::handlers(&deps.fs));
     out.extend(submodule::handlers());
     out.push(Arc::new(ignore::IgnoreAddHandler {
         fs: Arc::clone(&deps.fs),

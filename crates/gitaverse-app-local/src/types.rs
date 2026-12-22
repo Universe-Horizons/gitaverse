@@ -723,6 +723,10 @@ pub struct WorktreeAddParams {
     /// Force.
     #[serde(default)]
     pub force: bool,
+    /// Refuse a folder inside a worktree of this repository where nothing ignores it: it would
+    /// show up there as a new file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
 }
 
 /// Result of `worktree.add`.
@@ -740,6 +744,9 @@ pub struct WorktreeAddResult {
     /// The branch the command created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_branch: Option<String>,
+    /// What git said when it failed after the worktree was complete (a `post-checkout` hook).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// `worktree.remove`.
@@ -758,6 +765,11 @@ pub struct WorktreeRemoveParams {
     /// Apart from `force`: giving up changed files is not giving up commits.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub force_delete_branch: bool,
+    /// The [`fingerprint`](WorktreeLoss::fingerprint) of the loss that was agreed to. It is read
+    /// again right before the folder is deleted: with another one, or a lock, nothing is
+    /// removed. Without it `force` gives up whatever is there, a lock included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<String>,
 }
 
 /// A worktree lock (TS `{ reason?: string }`).
@@ -801,6 +813,18 @@ pub struct WorktreeChanges {
     pub operation: RepositoryOperationState,
 }
 
+/// What `git worktree list` does not say about a worktree
+/// ([`WorktreeService::facts`](crate::WorktreeService::facts)).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorktreeFacts {
+    /// The branch that a rebase or a bisect in it goes back to when it is done. Git lists such a
+    /// worktree as detached, but refuses to check that branch out or delete it elsewhere.
+    pub held_branch: Option<gitaverse_domain::RefName>,
+    /// For a worktree on no branch whose folder is gone: the commits that nothing else holds,
+    /// which go when git forgets it.
+    pub loose_commits: Option<u32>,
+}
+
 /// What is lost when a worktree is removed
 /// ([`WorktreeService::loss`](crate::WorktreeService::loss)). Paths are relative to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -823,22 +847,35 @@ pub struct WorktreeLoss {
     pub untracked: Vec<String>,
     /// Files with conflicts.
     pub conflicted: Vec<String>,
+    /// Changed files that git was told not to look at.
+    pub unwatched: Vec<String>,
     /// The operation in progress.
     pub operation: RepositoryOperationState,
     /// Commits that no branch, tag or remote holds once the folder is gone (detached HEAD).
     pub commits: u32,
     /// Commits that nothing else holds once its branch is deleted as well.
     pub branch_commits: u32,
-    /// Ignored files that look like local settings, keys or data.
+    /// Ignored files that look like local settings, keys or data, those inside ignored folders
+    /// included.
     pub settings: Vec<String>,
-    /// The other ignored files and folders; a folder ends with `/`.
+    /// The other ignored files and folders that no known tool makes; a folder ends with `/`.
     pub ignored: Vec<String>,
+    /// Those of `ignored` that could not be looked through to their end.
+    pub unread: Vec<String>,
+    /// Ignored files and folders that are build output, which can be made again.
+    pub build: Vec<String>,
     /// Folders inside it that are repositories of their own.
     pub nested: Vec<String>,
+    /// Folders inside it that are other worktrees of the repository: it can't be removed before
+    /// they are.
+    pub worktrees: Vec<String>,
     /// It has submodules, so git removes it only with force.
     pub has_submodules: bool,
     /// The repositories of its submodules are stored with it: their own commits go too.
     pub submodule_data: bool,
+    /// A short mark of all of it, build output apart: what
+    /// [`agreed`](WorktreeRemoveParams::agreed) is compared with.
+    pub fingerprint: String,
 }
 
 /// `worktree.lock`.

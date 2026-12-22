@@ -1751,6 +1751,10 @@ fn wt(path: &str, locked: Option<&str>) -> Worktree {
 fn add_maps_the_options_and_records_the_created_branch() {
     block(async {
         let c = context(None).await;
+        c.write
+            .worktree
+            .expect_call("list")
+            .returns(ok(vec![wt("/repo", None)]));
         c.write.worktree.expect_call("add").returns(ok(Worktree {
             path: RepoPath::parse("/wt/new").unwrap(),
             head: Some(o("a")),

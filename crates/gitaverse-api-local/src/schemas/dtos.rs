@@ -308,6 +308,13 @@ pub struct WorktreeDto {
     /// Its branch (a full ref name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// The branch (a full ref name) that a rebase or a bisect in it goes back to: HEAD is
+    /// detached, and git still refuses that branch elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_branch: Option<String>,
+    /// For a prunable worktree on no branch: the commits that nothing else holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loose_commits: Option<u32>,
     /// A bare repository.
     pub is_bare: bool,
     /// HEAD detached.
@@ -429,6 +436,8 @@ pub struct WorktreeLossDto {
     pub untracked: Vec<String>,
     /// Files with conflicts.
     pub conflicted: Vec<String>,
+    /// Changed files that git was told not to look at.
+    pub unwatched: Vec<String>,
     /// The operation in progress.
     pub operation: RepositoryOperationState,
     /// Commits that no branch, tag or remote holds once the folder is gone.
@@ -437,14 +446,22 @@ pub struct WorktreeLossDto {
     pub branch_commits: u32,
     /// Ignored files that look like local settings, keys or data.
     pub settings: Vec<String>,
-    /// The other ignored files and folders; a folder ends with `/`.
+    /// The other ignored files and folders that no known tool makes; a folder ends with `/`.
     pub ignored: Vec<String>,
+    /// Those of `ignored` that could not be looked through to their end.
+    pub unread: Vec<String>,
+    /// Ignored files and folders that are build output.
+    pub build: Vec<String>,
     /// Folders inside it that are repositories of their own.
     pub nested: Vec<String>,
+    /// Folders inside it that are other worktrees of the repository.
+    pub worktrees: Vec<String>,
     /// It has submodules, so git removes it only with force.
     pub has_submodules: bool,
     /// The repositories of its submodules are stored with it and go too.
     pub submodule_data: bool,
+    /// A short mark of all of it, build output apart: `agreed` of `worktree.remove`.
+    pub fingerprint: String,
 }
 
 /// `submodule.list` result.

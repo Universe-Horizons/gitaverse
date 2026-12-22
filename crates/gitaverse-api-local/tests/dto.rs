@@ -19,10 +19,11 @@ use gitaverse_application::{
     AllowedSigner, CommandResult, EntryStatus, GpgAvailability, HooksView, JournalEntry,
     RecordedHead, RecordedMessage, RecordedState, SigningProblem, SigningProblemCode,
     SigningStatus, SigningStatusFormat, SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey,
-    Warning,
+    Warning, WorktreeFacts,
 };
 use gitaverse_domain::{
-    ChangeArea, HeadKind, Oid, RepoPath, SignatureState, SignatureStatus, Worktree, WorktreeFlag,
+    ChangeArea, HeadKind, Oid, RefName, RepoPath, SignatureState, SignatureStatus, Worktree,
+    WorktreeFlag,
 };
 use gitaverse_kernel::Secret;
 use gitaverse_ports::{GpgKey, GpgValidity, HookInfo};
@@ -423,8 +424,29 @@ fn ssh_key_files_carry_kinds_as_camel_case_and_the_private_key_next_to_a_pub() {
 }
 
 #[test]
+fn worktree_facts_that_git_does_not_list_are_added() {
+    let w = Worktree {
+        path: RepoPath::parse("/r").unwrap(),
+        head: None,
+        branch: None,
+        is_bare: false,
+        is_detached: true,
+        locked: None,
+        prunable: None,
+        is_main: false,
+    };
+    let facts = WorktreeFacts {
+        held_branch: Some(RefName::parse("refs/heads/topic").unwrap()),
+        loose_commits: Some(2),
+    };
+    let v = serde_json::to_value(dto::worktree(&w, &facts)).unwrap();
+    assert_eq!(v["heldBranch"], json!("refs/heads/topic"));
+    assert_eq!(v["looseCommits"], json!(2));
+}
+
+#[test]
 fn worktree_without_optional_members_with_a_lock_without_reason() {
-    let d = dto::worktree(&Worktree {
+    let w = Worktree {
         path: RepoPath::parse("/r").unwrap(),
         head: None,
         branch: None,
@@ -433,7 +455,8 @@ fn worktree_without_optional_members_with_a_lock_without_reason() {
         locked: Some(WorktreeFlag::default()),
         prunable: None,
         is_main: true,
-    });
+    };
+    let d = dto::worktree(&w, &WorktreeFacts::default());
     assert_eq!(
         serde_json::to_value(d).unwrap(),
         json!({ "path": "/r", "isBare": true, "isDetached": false, "isMain": true, "locked": {} })

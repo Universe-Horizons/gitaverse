@@ -294,6 +294,18 @@ fn rows() -> Vec<Row> {
             json!({ "path": "/wt/new", "newBranch": "n", "detach": false, "force": false }),
         ),
         row(
+            "worktree.add",
+            json!({ "path": "/wt/new", "outside": true }),
+            "worktree.add",
+            json!({ "path": "/wt/new", "detach": false, "force": false, "outside": true }),
+        ),
+        row(
+            "worktree.remove",
+            json!({ "path": "/wt/new", "force": true, "agreed": "0f" }),
+            "worktree.remove",
+            json!({ "path": "/wt/new", "force": true, "deleteBranch": false, "agreed": "0f" }),
+        ),
+        row(
             "worktree.remove",
             json!({ "path": "/wt/new" }),
             "worktree.remove",

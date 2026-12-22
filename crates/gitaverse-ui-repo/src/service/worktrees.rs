@@ -264,6 +264,7 @@ impl RepoService {
                     track,
                     detach: None,
                     force: None,
+                    outside: Some(true),
                 },
                 opts,
             )

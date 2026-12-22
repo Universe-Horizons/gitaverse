@@ -38,10 +38,10 @@ use crate::types::{
     SubmoduleAddParams, SubmoduleInitParams, SubmoduleInitResult, SubmoduleRemoveParams,
     SubmoduleResult, SubmoduleUpdateParams, TagCreateParams, TagDeleteParams, TagDeleteResult,
     TagMoveParams, TagMoveResult, TagRenameParams, TagResult, WorktreeAddParams, WorktreeAddResult,
-    WorktreeChanges, WorktreeLockParams, WorktreeLockResult, WorktreeLoss, WorktreePathParams,
-    WorktreePruneParams, WorktreeRemoveParams, WorktreeRemoveResult,
+    WorktreeChanges, WorktreeFacts, WorktreeLockParams, WorktreeLockResult, WorktreeLoss,
+    WorktreePathParams, WorktreePruneParams, WorktreeRemoveParams, WorktreeRemoveResult,
 };
-use crate::worktree_loss::WorktreeReader;
+use crate::worktree_loss::{WorktreeReader, held_branch};
 
 /// What every local service needs (TS `LocalServiceDeps`).
 #[derive(Clone)]
@@ -1144,6 +1144,8 @@ pub struct WorktreeAddRequest {
     pub detach: bool,
     /// Force.
     pub force: bool,
+    /// Refuse a folder inside a worktree of this repository where nothing ignores it.
+    pub outside: bool,
 }
 
 /// Options of [`WorktreeService::remove`].
@@ -1157,6 +1159,8 @@ pub struct WorktreeRemoveRequest {
     pub delete_branch: bool,
     /// Delete the branch even when only it holds some commits.
     pub force_delete_branch: bool,
+    /// The fingerprint of the loss that was agreed to: with another one nothing is removed.
+    pub agreed: Option<String>,
 }
 
 /// Linked worktrees (F-066).
@@ -1225,6 +1229,27 @@ impl WorktreeService {
         reader(session).changes(path, o).await
     }
 
+    /// What `git worktree list` does not say about `wt`, one [`list`](Self::list) named. A part
+    /// that can't be read is left out.
+    pub async fn facts(
+        &self,
+        session: &RepositorySession,
+        wt: &Worktree,
+        o: &CallOptions,
+    ) -> WorktreeFacts {
+        let mut facts = WorktreeFacts {
+            held_branch: held_branch(self.fs.as_ref(), wt, o).await,
+            loose_commits: None,
+        };
+        if let (Some(_), None, Some(head)) = (&wt.prunable, &wt.branch, &wt.head) {
+            facts.loose_commits = reader(session)
+                .lost_commits(&session.info, head, None, o)
+                .await
+                .ok();
+        }
+        facts
+    }
+
     /// What is lost when the worktree at `path` is removed. Reads only.
     ///
     /// # Errors
@@ -1247,7 +1272,7 @@ impl WorktreeService {
             );
         };
         reader(session)
-            .loss(self.fs.as_ref(), &session.info, wt, o)
+            .loss(self.fs.as_ref(), &session.info, &listed, wt, o)
             .await
     }
 
@@ -1270,6 +1295,7 @@ impl WorktreeService {
             track: opts.track,
             detach: opts.detach,
             force: opts.force,
+            outside: opts.outside,
         };
         self.facade.run(session, "worktree.add", &p, o).await
     }
@@ -1290,6 +1316,7 @@ impl WorktreeService {
             force: opts.force,
             delete_branch: opts.delete_branch,
             force_delete_branch: opts.force_delete_branch,
+            agreed: opts.agreed.clone(),
         };
         self.facade.run(session, "worktree.remove", &p, o).await
     }

@@ -689,6 +689,9 @@ command_shapes! {
         /// Override safeguards.
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
         force: Option<bool>,
+        /// Refuse a folder inside a worktree of the repository where nothing ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
+        outside: Option<bool>,
     }
     validate(i, s, P) {
         i.field("path", |i| abs_path(i, &s.path));
@@ -709,9 +712,14 @@ command_shapes! {
         /// Delete the branch even when only it holds some commits.
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
         force_delete_branch: Option<bool>,
+        /// The `fingerprint` of the `worktree.loss` that was agreed to: when something else
+        /// would be lost by now, or it was locked, nothing is removed.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
+        agreed: Option<String>,
     }
     validate(i, s, P) {
         i.field("path", |i| abs_path(i, &s.path));
+        check::optional(i, "agreed", s.agreed.as_ref(), |i, a| short_text(i, a));
     }
 
     "worktree.lock" => WorktreeLockCommand / WorktreeLockParams {

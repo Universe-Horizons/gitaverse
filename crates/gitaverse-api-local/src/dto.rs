@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use gitaverse_api::{JsonValue, MessageDto, TypedArray};
 use gitaverse_application::{
     AllowedSigner, CommandResult, HooksView, JournalEntry, RecordedMessage, SigningStatus,
-    SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey, Warning, WorktreeLoss,
+    SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey, Warning, WorktreeFacts,
+    WorktreeLoss,
 };
 use gitaverse_domain::{SignatureStatus, StashRef, Submodule, Worktree, WorktreeFlag};
 use gitaverse_kernel::{DetailValue, Message, MessageParam, REDACTED, redact, redact_value};
@@ -374,11 +375,13 @@ fn flag(f: &WorktreeFlag) -> WorktreeFlagDto {
 }
 
 /// A worktree (TS `localDto.worktree`).
-pub fn worktree(w: &Worktree) -> WorktreeDto {
+pub fn worktree(w: &Worktree, facts: &WorktreeFacts) -> WorktreeDto {
     WorktreeDto {
         path: w.path.to_string(),
         head: w.head.as_ref().map(ToString::to_string),
         branch: w.branch.as_ref().map(ToString::to_string),
+        held_branch: facts.held_branch.as_ref().map(ToString::to_string),
+        loose_commits: facts.loose_commits,
         is_bare: w.is_bare,
         is_detached: w.is_detached,
         is_main: w.is_main,
@@ -398,14 +401,19 @@ pub fn worktree_loss(l: WorktreeLoss) -> WorktreeLossDto {
         unstaged: l.unstaged,
         untracked: l.untracked,
         conflicted: l.conflicted,
+        unwatched: l.unwatched,
         operation: l.operation,
         commits: l.commits,
         branch_commits: l.branch_commits,
         settings: l.settings,
         ignored: l.ignored,
+        unread: l.unread,
+        build: l.build,
         nested: l.nested,
+        worktrees: l.worktrees,
         has_submodules: l.has_submodules,
         submodule_data: l.submodule_data,
+        fingerprint: l.fingerprint,
     }
 }
 
