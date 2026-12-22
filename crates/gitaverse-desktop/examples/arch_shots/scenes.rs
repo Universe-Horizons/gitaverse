@@ -50,6 +50,7 @@ pub(crate) fn run<D: Driver>(run: &Rc<Run>, scene: Scene) {
         Scene::Curation => curation::<D>(run),
         Scene::WorktreesOne => worktrees::one::<D>(run),
         Scene::Worktrees => worktrees::five::<D>(run),
+        Scene::WorktreesMany => worktrees::many::<D>(run),
         Scene::WorktreesNarrow => worktrees::narrow::<D>(run),
         Scene::WorktreesDemo => worktrees::demo::<D>(run),
     }

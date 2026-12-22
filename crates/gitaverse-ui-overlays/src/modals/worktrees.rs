@@ -31,14 +31,15 @@ use gitaverse_ui_theme::{Icon, IconName, Theme, fonts, theme};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement, Pixels, Role, ScrollStrategy,
-    SharedString, StatefulInteractiveElement as _, Styled, UniformListScrollHandle, Window, div,
-    px, uniform_list,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Rgba, Role, ScrollStrategy,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled, UniformListScrollHandle,
+    Window, div, px, uniform_list,
 };
 use gpui_component::input::{InputEvent, InputState, MoveDown, MoveUp};
+use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 
 use super::Modals;
-use super::dialogs::{cancel_button, modal_body};
+use super::dialogs::{cancel_button, cancel_button_named, modal_body};
 use super::sync_input;
 use crate::widgets::{CheckBox, Select, SelectMsg, modal_actions, modal_text, modal_title};
 
@@ -78,10 +79,18 @@ fn field_name(f: WorktreeField) -> &'static str {
     }
 }
 
+/// What a row of the existing branches says after the branch: who uses it, or that it is only
+/// on a remote.
+fn branch_row_note(c: &BranchChoice) -> Option<String> {
+    c.used_by
+        .clone()
+        .or_else(|| c.remote.then(|| "remote".to_owned()))
+}
+
 /// What a row of the existing branches says to screen readers.
 fn branch_row_name(c: &BranchChoice) -> String {
-    match &c.used_by {
-        Some(user) => format!("{}, checked out in {user}", c.name),
+    match branch_row_note(c) {
+        Some(note) => format!("{}, {note}", c.name),
         None => c.name.clone(),
     }
 }
@@ -415,6 +424,12 @@ impl Modals {
             })
             .h(row::MENU_ITEM * height_of(count));
             match scroll {
+                // Always shown, so that the list doesn't look complete when it is not.
+                Some(handle) if count > BRANCHES_SHOWN => div()
+                    .relative()
+                    .child(rows.track_scroll(&handle).pr(space::PX10))
+                    .child(Scrollbar::vertical(&handle).mode(ScrollbarMode::Always))
+                    .into_any_element(),
                 Some(handle) => rows.track_scroll(&handle).into_any_element(),
                 None => rows.into_any_element(),
             }
@@ -447,7 +462,7 @@ impl Modals {
         let busy = q.stage == RemoveStage::Removing;
         let answered = q.can_remove() || busy;
         let lead = q.lead();
-        let cancel = cancel_button(store)
+        let cancel = cancel_button_named(store, q.close_button())
             .disabled(busy)
             .track_focus(&self.cancel_focus);
         let unreadable = matches!(q.stage, RemoveStage::Unreadable(_));
@@ -461,7 +476,10 @@ impl Modals {
                     .child(lead)
                     .into_any_element(),
             })
-            .when(answered, |d| d.children(lost_lines(q, &t)))
+            .when(answered, |d| {
+                d.children(lost_lines(q, &t))
+                    .children(made_again_line(q, &t))
+            })
             .children(q.undo_note().map(|note| {
                 modal_text("remove-undo", note, &t)
                     .text_size(font::UI)
@@ -568,16 +586,14 @@ fn branch_row(c: &BranchChoice, chosen: bool, store: &Arc<AppStore>, t: &Theme) 
                 }),
         )
         .child(div().min_w_0().flex_1().truncate().child(c.name.clone()))
-        .when_some(c.used_by.clone(), |d, user| {
-            d.child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(font::SMALL)
-                    .text_color(t.muted)
-                    .child(format!("checked out in {user}")),
-            )
-        })
+        .children(branch_row_note(c).map(|note| {
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(font::SMALL)
+                .text_color(t.muted)
+                .child(note)
+        }))
         .tooltip(tooltip(branch_row_name(c)))
         .when(!off, |d| {
             d.cursor_pointer()
@@ -622,24 +638,10 @@ fn lost_lines(q: &RemoveWorktree, t: &Theme) -> Option<Div> {
             )
         });
     }
-    let dot = if q.loses() { t.del } else { t.muted };
-    let lines = lost.into_iter().enumerate().map(|(i, line)| {
-        labelled(("remove-lost", i), line.clone())
-            .debug_selector(move || format!("remove-lost-{i}"))
-            .flex()
-            .items_start()
-            .gap(space::PX8)
-            .text_size(font::UI)
-            .child(
-                div()
-                    .flex_none()
-                    .mt(LOST_DOT_TOP)
-                    .size(LOST_DOT)
-                    .rounded_full()
-                    .bg(dot),
-            )
-            .child(div().min_w_0().flex_1().whitespace_normal().child(line))
-    });
+    let lines = lost
+        .into_iter()
+        .enumerate()
+        .map(|(i, line)| dotted_line(format!("remove-lost-{i}"), line, t.del));
     Some(
         div()
             .flex()
@@ -660,12 +662,47 @@ fn lost_lines(q: &RemoveWorktree, t: &Theme) -> Option<Div> {
     )
 }
 
+/// A line of the question after its dot.
+fn dotted_line(id: String, line: String, dot: Rgba) -> Stateful<Div> {
+    let debug = id.clone();
+    labelled(SharedString::from(id), line.clone())
+        .debug_selector(move || debug)
+        .flex()
+        .items_start()
+        .gap(space::PX8)
+        .text_size(font::UI)
+        .child(
+            div()
+                .flex_none()
+                .mt(LOST_DOT_TOP)
+                .size(LOST_DOT)
+                .rounded_full()
+                .bg(dot),
+        )
+        .child(div().min_w_0().flex_1().whitespace_normal().child(line))
+}
+
+/// Build output goes too, but nothing is lost with it: its dot is not red.
+fn made_again_line(q: &RemoveWorktree, t: &Theme) -> Option<Stateful<Div>> {
+    let line = q.made_again()?;
+    Some(
+        dotted_line(
+            "remove-build".to_owned(),
+            format!("{line}. It can be made again."),
+            t.muted,
+        )
+        .px(space::PX12)
+        .text_color(t.muted),
+    )
+}
+
 /// "Also delete the branch x", off until ticked, and what is only on it.
 fn branch_check(q: &RemoveWorktree, store: &Arc<AppStore>, t: &Theme) -> Option<Div> {
     let branch = q.branch()?;
     let toggle = Arc::clone(store);
     let on = q.delete_branch;
     let label = format!("Also delete the branch {branch}");
+    let stays = q.branch_stays();
     let note = q.branch_note();
     Some(
         div()
@@ -677,6 +714,13 @@ fn branch_check(q: &RemoveWorktree, store: &Arc<AppStore>, t: &Theme) -> Option<
                 CheckBox::new("remove-branch", label, on)
                     .on_toggle(move |_, _| toggle.set_worktree_delete_branch(!on)),
             )
+            .children(stays.map(|stays| {
+                modal_text("remove-branch-stays", stays.clone(), t)
+                    .debug_selector(|| "remove-branch-stays".to_owned())
+                    .pl(space::PX20)
+                    .text_size(font::SMALL)
+                    .child(stays)
+            }))
             .children(note.map(|note| {
                 modal_text("remove-branch-note", note.clone(), t)
                     .debug_selector(|| "remove-branch-note".to_owned())

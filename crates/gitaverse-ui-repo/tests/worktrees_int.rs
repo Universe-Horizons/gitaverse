@@ -20,8 +20,8 @@ use std::sync::Arc;
 use gitaverse_adapter_os::{OsFileSystem, SystemClock};
 use gitaverse_git_fixtures::IsolatedGitEnv;
 use gitaverse_ui_model::{
-    AppState, AppStore, CheckoutPolicy, GitBridge, Modal, RemoveStage, StoreDeps, Worktree,
-    WorktreeField,
+    AppState, AppStore, CheckoutPolicy, GitBridge, Missing, Modal, RemoveStage, RepoOp, StoreDeps,
+    Worktree, WorktreeField,
 };
 use gitaverse_ui_repo::{NoWindow, RepoBridge};
 use support::{eventually, o, ok, parts, run};
@@ -343,6 +343,51 @@ fn a_deleted_folder_is_seen_when_the_window_gets_the_focus() {
     });
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_that_lost_its_connection_or_became_a_link_is_not_used() {
+    let shop = Shop::new();
+    let login = shop.add("shop-login", Some("feature/login"));
+    let cut = shop.add("cut", None);
+    let link = shop.add("link", None);
+    std::fs::remove_file(cut.join(".git")).unwrap();
+    std::fs::remove_dir_all(&link).unwrap();
+    std::os::unix::fs::symlink(&login, &link).unwrap();
+    with_shop(shop, |shop, w| async move {
+        w.open(&shop.main).await;
+        assert_eq!(w.row(&cut).unwrap().missing, Some(Missing::Unlinked));
+        assert_eq!(w.row(&link).unwrap().missing, Some(Missing::Link));
+        assert_eq!(w.row(&login).unwrap().missing, None);
+        // Nothing is asked about the link: what is in it belongs to shop-login.
+        w.store.ask_remove_worktree(&text(&link));
+        assert!(w.st().remove_worktree.is_none());
+        assert!(login.join("cart.txt").exists());
+    });
+}
+
+#[test]
+fn a_branch_that_a_stopped_rebase_goes_back_to_is_in_use() {
+    let shop = Shop::new();
+    let login = shop.add("shop-login", Some("feature/login"));
+    shop.commit_in(&login, "login.txt");
+    let stopped = ["rebase", "-x", "false", "HEAD~1"];
+    assert_ne!(shop.iso.run(&login, &stopped).code, 0);
+    with_shop(shop, |shop, w| async move {
+        w.open(&shop.main).await;
+        let row = w.row(&login).unwrap();
+        assert_eq!(row.branch, None);
+        assert_eq!(row.held_branch.as_deref(), Some("feature/login"));
+        w.store
+            .checkout_branch("feature/login", CheckoutPolicy::Refuse);
+        let toast = w.st().toasts.last().cloned().unwrap();
+        assert_eq!(
+            toast.msg,
+            "feature/login is being rebased or bisected in the worktree shop-login"
+        );
+        assert_eq!(toast.actions[0].label, "Open it");
+    });
+}
+
 // ---------------------------------------------------------------------- making one
 
 /// Fills and submits "New worktree", and waits for its tab.
@@ -443,6 +488,52 @@ fn the_suggested_folder_is_free_and_the_folder_home_finds_the_worktree() {
 }
 
 #[test]
+fn a_folder_inside_the_repository_or_a_file_is_refused_at_its_field() {
+    with_window(|shop, w| async move {
+        std::fs::write(shop.at("notes.txt"), "x").unwrap();
+        w.open(&shop.main).await;
+        w.store.open_new_worktree();
+        w.store.set_worktree_name("fix");
+        for (folder, why) in [
+            (shop.main.join("fix"), "This is inside shop"),
+            (shop.at("notes.txt/fix"), "file"),
+        ] {
+            w.store.set_worktree_folder(text(&folder));
+            w.store.submit_new_worktree();
+            w.until(|s| s.new_worktree.as_ref().is_some_and(|f| !f.running))
+                .await;
+            let form = w.st().new_worktree.clone().unwrap();
+            let said = &form.errors[&WorktreeField::Folder];
+            assert!(said.contains(why), "{said}");
+        }
+        assert!(!shop.branch_exists("fix"));
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_that_fails_leaves_the_worktree_and_says_what_git_said() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let shop = Shop::new();
+    let hooks = shop.main.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = hooks.join("post-checkout");
+    std::fs::write(&hook, "#!/bin/sh\necho 'no lfs here' >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    with_shop(shop, |shop, w| async move {
+        w.open(&shop.main).await;
+        let made = create(&w, |s| s.open_new_worktree_for("feature/login")).await;
+        assert!(made.join("cart.txt").exists());
+        let said: Vec<String> = w.st().toasts.iter().map(|t| t.msg.clone()).collect();
+        assert!(
+            said.iter()
+                .any(|m| m.starts_with("The worktree is made, but") && m.contains("no lfs here")),
+            "{said:?}"
+        );
+    });
+}
+
+#[test]
 fn a_branch_in_use_is_not_checked_out_or_deleted() {
     let shop = Shop::new();
     let login = shop.add("shop-login", Some("feature/login"));
@@ -519,6 +610,10 @@ fn ignored_files_are_named_because_git_deletes_them_without_a_word() {
     std::fs::write(login.join(".env"), "KEY=1\n").unwrap();
     std::fs::create_dir(login.join("target")).unwrap();
     std::fs::write(login.join("target/app"), "x").unwrap();
+    std::fs::create_dir(login.join("photos")).unwrap();
+    std::fs::write(login.join("photos/one"), "x").unwrap();
+    let exclude = shop.main.join(".git/info/exclude");
+    std::fs::write(exclude, "photos/\n").unwrap();
     with_shop(shop, |shop, w| async move {
         w.open(&shop.main).await;
         w.ask(&login).await;
@@ -526,9 +621,11 @@ fn ignored_files_are_named_because_git_deletes_them_without_a_word() {
             w.lost(),
             [
                 "Local settings that git ignores: .env",
-                "Other ignored files, such as build output: target/"
+                "Other files that git ignores: photos/"
             ]
         );
+        let asked = w.st().remove_worktree.clone().unwrap();
+        assert_eq!(asked.made_again().as_deref(), Some("Build output: target/"));
         w.remove().await;
         assert!(!login.exists());
     });
@@ -563,6 +660,32 @@ fn a_rebase_and_commits_that_nothing_holds_are_named() {
         // The commits were named; Undo still brings them back.
         w.undo().await;
         assert!(detached.join("two.txt").exists());
+    });
+}
+
+#[test]
+fn a_removal_with_an_old_agreement_deletes_nothing() {
+    let shop = Shop::new();
+    let login = shop.add("shop-login", Some("feature/login"));
+    std::fs::write(login.join("cart.txt"), "two\n").unwrap();
+    with_shop(shop, |shop, w| async move {
+        w.open(&shop.main).await;
+        w.ask(&login).await;
+        let agreed = w.st().remove_worktree.clone().unwrap().loss.fingerprint;
+        assert!(!agreed.is_empty());
+        // A new file while the removal waits behind another operation.
+        std::fs::write(login.join("late.txt"), "late\n").unwrap();
+        let removal = RepoOp::WorktreeRemove {
+            path: text(&login),
+            force: true,
+            delete_branch: false,
+            force_delete_branch: false,
+            agreed,
+        };
+        let repo_id = w.st().active_tab().unwrap().repo_id.clone().unwrap();
+        let refused = w.bridge.run(repo_id, removal, o()).await.unwrap_err();
+        assert_eq!(refused.code, "Stale");
+        assert!(login.join("late.txt").exists());
     });
 }
 
@@ -663,6 +786,29 @@ fn the_branch_goes_too_only_when_asked_and_undo_brings_it_back() {
         w.undo().await;
         assert_eq!(shop.git(&["rev-parse", "feature/login"]), tip);
         assert!(login.join("login.txt").exists());
+    });
+}
+
+#[test]
+fn the_commits_of_a_missing_worktree_are_named_and_can_be_kept() {
+    let shop = Shop::new();
+    let gone = shop.add("gone", None);
+    shop.commit_in(&gone, "one.txt");
+    shop.commit_in(&gone, "two.txt");
+    let tip = shop.git_in(&gone, &["rev-parse", "HEAD"]);
+    std::fs::remove_dir_all(&gone).unwrap();
+    with_shop(shop, |shop, w| async move {
+        w.open(&shop.main).await;
+        w.store.ask_clean_up_worktrees();
+        let body = w.st().confirm.clone().unwrap().body;
+        assert!(
+            body.contains("2 commits of gone are on no branch"),
+            "{body}"
+        );
+        w.store.run_confirm_alternative();
+        w.until(|s| s.active_worktrees().is_some_and(|l| l.list.len() == 1))
+            .await;
+        assert_eq!(shop.git(&["rev-parse", "kept-gone"]), tip);
     });
 }
 

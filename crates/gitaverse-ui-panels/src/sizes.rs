@@ -31,6 +31,11 @@ pub(crate) const STATUS_GAP: Pixels = px(16.0);
 pub(crate) const BANNER_GAP: Pixels = px(14.0);
 /// `LeftPanel.tsx` `TreeRow`: the row glyph (`size={15}`).
 pub(crate) const TREE_ICON: Pixels = px(15.0);
+/// The letters of a branch that a worktree's row must have room for; with less it is not shown
+/// (Rust addition).
+pub(crate) const WORKTREE_BRANCH_LETTERS: usize = 6;
+/// The width of a letter of Geist Mono, in font sizes.
+pub(crate) const MONO_ADVANCE: f32 = 0.6;
 /// The dot before a worktree's number of changed files (Rust addition).
 pub(crate) const CHANGES_DOT: Pixels = px(6.0);
 /// `LeftPanel.tsx`: a hidden lane's row (`opacity: 0.45`).

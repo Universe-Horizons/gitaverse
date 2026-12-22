@@ -193,6 +193,7 @@ impl AppStore {
             danger: true,
             undoable: true,
             run,
+            alternative: None,
         });
     }
 
@@ -741,6 +742,7 @@ impl AppStore {
             danger: false,
             undoable: true,
             run,
+            alternative: None,
         });
     }
 
@@ -786,6 +788,7 @@ impl AppStore {
             danger: true,
             undoable: true,
             run,
+            alternative: None,
         });
     }
 
@@ -954,6 +957,7 @@ impl AppStore {
             danger: true,
             undoable: true,
             run,
+            alternative: None,
         });
     }
 

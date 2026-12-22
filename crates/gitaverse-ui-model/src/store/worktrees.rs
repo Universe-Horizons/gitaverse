@@ -4,12 +4,14 @@
 //! The list is read apart from the snapshot, so it can neither delay nor break the repository;
 //! when it can't be read there is none. The changes of the other worktrees are counted after
 //! it, two at a time: when the list is first shown, after an operation on worktrees and when
-//! the window gets the focus back, not at every change of a file.
+//! the window gets the focus back, not at every change of a file. A list that is read again
+//! meanwhile (an agent that commits all the time) adds to the count and never starts it over.
 //!
 //! Removing one deletes its folder, so the question names what is lost
 //! ([`RemoveWorktree`](crate::RemoveWorktree)), what is there is read again right before the
 //! removal, and anything the question did not name asks again.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
@@ -17,14 +19,16 @@ use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
 use super::repos::{TabPlace, repo_tab};
 use super::slice::{Slice, empty_slice};
 use super::{AppStore, RunOptions, ready};
-use crate::bridge::{ChangedAreas, RepoOp};
+use crate::bridge::{BridgeError, BridgeResult, ChangedAreas, RepoOp};
 use crate::state::{
-    AppState, Confirm, Modal, Tab, TabKind, ToastAction, ToastOptions, folder_name,
+    Alternative, AppState, BranchMenu, Confirm, ContextMenu, Modal, Tab, TabKind, ToastAction,
+    ToastOptions, folder_name,
 };
 use crate::worktrees::{
     NewWorktree, RemoveStage, RemoveWorktree, WORKTREES_SECTION, Worktree, WorktreeAction,
-    WorktreeField, WorktreeMenu, Worktrees, checked_out, chosen_after_filter, clean_up_text,
-    folder_in, matching_branches, step_branch, suggested_folder,
+    WorktreeField, WorktreeLoss, WorktreeMenu, Worktrees, checked_out, chosen_after_filter,
+    clean_up_text, clean_up_title, folder_in, kept_branch_name, matching_branches, step_branch,
+    suggested_folder, with_loose_commits,
 };
 
 /// Worktrees whose changes are counted at once.
@@ -48,6 +52,16 @@ pub(super) struct WorktreeLoad {
     /// Cancelled by a newer read and when the tab closes.
     pub(super) token: CancellationToken,
     counts: Counts,
+}
+
+/// The running count of the changes in a repository's worktrees.
+pub(super) struct WorktreeCount {
+    /// Cancelled when the tab closes.
+    pub(super) token: CancellationToken,
+    /// The folders still to count, and whether one that has a number is counted again.
+    owed: VecDeque<(String, bool)>,
+    /// The folders being counted.
+    running: Vec<String>,
 }
 
 /// A tab closed because its folder was about to be deleted.
@@ -121,46 +135,109 @@ impl AppStore {
             previous.token.cancel();
         }
         let repo_id = repo_id.to_owned();
-        let opts = CallOptions::with_cancel(token.clone());
-        let pending = bridge.worktrees(repo_id.clone(), opts.clone());
+        let pending = bridge.worktrees(repo_id.clone(), CallOptions::with_cancel(token.clone()));
         let me = self.me.clone();
         self.spawn(async move {
             let result = pending.await;
-            let todo = {
-                let Some(store) = me.upgrade() else { return };
-                if token.is_cancelled() {
+            let Some(store) = me.upgrade() else { return };
+            if token.is_cancelled() {
+                return;
+            }
+            store.inner().worktree_loads.remove(&repo_id);
+            match result {
+                Ok(list) => {
+                    let todo = store.show_worktrees(&repo_id, list, counts);
+                    store.count_worktrees(&repo_id, todo, counts == Counts::All);
+                }
+                Err(e) => {
+                    tracing::warn!(code = %e.code, "ui.store.worktreesUnreadable");
+                    store.update(|s| s.worktrees.remove(&repo_id).is_some());
+                }
+            }
+        });
+    }
+
+    /// Counts the changes in the folders `todo` of the repository, after those that it still
+    /// owes; `again` counts one that has a number already too.
+    fn count_worktrees(&self, repo_id: &str, todo: Vec<String>, again: bool) {
+        let Some(bridge) = self.deps.bridge.clone().filter(|_| !todo.is_empty()) else {
+            return;
+        };
+        let token = CancellationToken::new();
+        {
+            let mut inner = self.inner();
+            if inner.disposed {
+                return;
+            }
+            let running = inner.worktree_counts.contains_key(repo_id);
+            let count = inner
+                .worktree_counts
+                .entry(repo_id.to_owned())
+                .or_insert_with(|| WorktreeCount {
+                    token: token.clone(),
+                    owed: VecDeque::new(),
+                    running: Vec::new(),
+                });
+            for path in todo {
+                if let Some(owed) = count.owed.iter_mut().find(|(p, _)| *p == path) {
+                    owed.1 |= again;
+                } else if again || !count.running.contains(&path) {
+                    count.owed.push_back((path, again));
+                }
+            }
+            if running {
+                return;
+            }
+        }
+        let repo_id = repo_id.to_owned();
+        let opts = CallOptions::with_cancel(token.clone());
+        let me = self.me.clone();
+        self.spawn(async move {
+            loop {
+                let paths = {
+                    let Some(store) = me.upgrade() else { return };
+                    if token.is_cancelled() {
+                        return;
+                    }
+                    store.next_to_count(&repo_id)
+                };
+                if paths.is_empty() {
                     return;
                 }
-                match result {
-                    Ok(list) => store.show_worktrees(&repo_id, list, counts),
-                    Err(e) => {
-                        tracing::warn!(code = %e.code, "ui.store.worktreesUnreadable");
-                        store.update(|s| s.worktrees.remove(&repo_id).is_some());
-                        Vec::new()
-                    }
-                }
-            };
-            for paths in todo.chunks(COUNTED_AT_ONCE) {
                 let read = bridge
-                    .worktree_changes(repo_id.clone(), paths.to_vec(), opts.clone())
+                    .worktree_changes(repo_id.clone(), paths.clone(), opts.clone())
                     .await;
                 let Some(store) = me.upgrade() else { return };
                 if token.is_cancelled() {
                     return;
                 }
-                store.show_worktree_changes(&repo_id, paths, &read);
-            }
-            if let Some(store) = me.upgrade() {
-                let mut inner = store.inner();
-                if inner
-                    .worktree_loads
-                    .get(&repo_id)
-                    .is_some_and(|l| l.token.same_as(&token))
-                {
-                    inner.worktree_loads.remove(&repo_id);
-                }
+                store.show_worktree_changes(&repo_id, &paths, &read);
             }
         });
+    }
+
+    /// The next folders to count; with none left the count ends.
+    fn next_to_count(&self, repo_id: &str) -> Vec<String> {
+        let shown = self.state().worktrees.get(repo_id).cloned();
+        let row = |path: &str| shown.as_ref().and_then(|l| l.at(path));
+        let mut inner = self.inner();
+        let Some(count) = inner.worktree_counts.get_mut(repo_id) else {
+            return Vec::new();
+        };
+        count.running.clear();
+        while count.running.len() < COUNTED_AT_ONCE
+            && let Some((path, again)) = count.owed.pop_front()
+        {
+            // One that is gone, or was counted since it was asked for, needs no number.
+            if row(&path).is_some_and(|w| again || w.changes.is_none()) {
+                count.running.push(path);
+            }
+        }
+        let next = count.running.clone();
+        if next.is_empty() {
+            inner.worktree_counts.remove(repo_id);
+        }
+        next
     }
 
     /// The repository changed in `areas`. A worktree that is added, removed, locked or on
@@ -198,13 +275,15 @@ impl AppStore {
 
     /// Forgets the worktrees of a closed repository and stops reading them.
     pub(super) fn forget_worktrees(&self, repo_id: &str) {
-        let load = {
+        let tokens = {
             let mut inner = self.inner();
             inner.worktrees_stale.remove(repo_id);
-            inner.worktree_loads.remove(repo_id)
+            let load = inner.worktree_loads.remove(repo_id).map(|l| l.token);
+            let count = inner.worktree_counts.remove(repo_id).map(|c| c.token);
+            [load, count]
         };
-        if let Some(load) = load {
-            load.token.cancel();
+        for token in tokens.into_iter().flatten() {
+            token.cancel();
         }
         self.update(|s| s.worktrees.remove(repo_id).is_some());
     }
@@ -422,6 +501,34 @@ impl AppStore {
         });
     }
 
+    /// Opens the menu of a branch in the left panel at a place in the window: `name` without
+    /// its `remote`.
+    pub fn open_branch_menu(&self, name: &str, remote: Option<&str>, x: f64, y: f64) {
+        self.close_menus();
+        self.set(|s| {
+            s.branch_menu = Some(BranchMenu {
+                x,
+                y,
+                name: name.to_owned(),
+                remote: remote.map(str::to_owned),
+            });
+        });
+    }
+
+    /// Opens the menu of the branch lane `li` of the demo, the one that its label in the graph
+    /// has.
+    pub fn open_lane_menu(&self, li: usize, x: f64, y: f64) {
+        self.close_menus();
+        self.set(|s| {
+            s.ctx = Some(ContextMenu {
+                x,
+                y,
+                id: None,
+                lane: Some(li),
+            });
+        });
+    }
+
     /// Runs an entry of the menu of the worktree in the folder `path`.
     /// [`Reveal`](WorktreeAction::Reveal) is the window's part: the demo has no folder to show,
     /// so it is told here whether to go on.
@@ -453,23 +560,33 @@ impl AppStore {
         if self.only_in_real() {
             return;
         }
-        let Some((_, row)) = self.worktree_row(path) else {
-            return;
-        };
-        if let Some(why) = row.why_not_open() {
+        if let Some((repo_id, _)) = self.worktree_row(path) {
+            self.open_worktree_of(&repo_id, path);
+        }
+    }
+
+    /// Opens the worktree in the folder `path` of the repository `repo_id`, whatever tab is in
+    /// front: beside the repository's own tab while it is open.
+    fn open_worktree_of(&self, repo_id: &str, path: &str) {
+        let s = self.state();
+        let row = s.worktrees.get(repo_id).and_then(|list| list.at(path));
+        if let Some((row, why)) = row.and_then(|row| Some((row, row.why_not_open()?))) {
             self.toast(
                 format!("{} can't be opened", row.name()),
                 ToastOptions::with_icon("info").and_fix(format!("{why}: {path}")),
             );
             return;
         }
-        self.spawn(self.open_beside(path.to_owned()));
+        self.spawn(self.open_beside(repo_id, path.to_owned()));
     }
 
-    fn open_beside(&self, path: String) -> BoxFuture<'static, bool> {
-        let place = self
-            .active_tab()
-            .map_or(TabPlace::End, |t| TabPlace::After(t.id));
+    fn open_beside(&self, repo_id: &str, path: String) -> BoxFuture<'static, bool> {
+        let s = self.state();
+        let own = s
+            .tabs
+            .iter()
+            .find(|t| t.repo_id.as_deref() == Some(repo_id));
+        let place = own.map_or(TabPlace::End, |t| TabPlace::After(t.id.clone()));
         self.open_repository_at(path, place)
     }
 
@@ -488,41 +605,40 @@ impl AppStore {
         }
     }
 
-    /// Whether another worktree of the active repository has `branch` checked out, so that git
-    /// would refuse to check it out or delete it here; then a toast says which one and offers
-    /// to open it.
+    /// Whether another worktree of the active repository uses `branch`, so that git would refuse
+    /// to check it out or delete it here; then a toast says which one and offers to open it.
+    /// The offer is about this repository, also when another tab is in front by then.
     pub(super) fn held_by_worktree(&self, branch: &str) -> bool {
         let s = self.state();
-        let Some(w) = s.worktree_of_branch(branch) else {
+        let repo_id = s.active_tab().and_then(|t| t.repo_id.clone());
+        let (Some(w), Some(repo_id)) = (s.worktree_of_branch(branch), repo_id) else {
             return false;
         };
-        let name = w.name();
-        if w.missing.is_some() {
-            let clean_up = ToastAction {
-                label: "Clean up".to_owned(),
-                run: self.callback(Self::ask_clean_up_worktrees),
-            };
+        let held = w.in_use(branch);
+        let actions = |label: &str, run| {
+            vec![ToastAction {
+                label: label.to_owned(),
+                run,
+            }]
+        };
+        let options = ToastOptions::with_icon("info").and_ms(9000);
+        if let Some(why) = w.missing {
+            let clean_up = actions(
+                "Clean up",
+                self.callback(move |store| store.ask_clean_up_of(&repo_id)),
+            );
+            let offered = w.is_forgettable() && !w.locked;
             self.toast(
-                format!(
-                    "{branch} is checked out in the worktree {name}, but its folder isn't there"
-                ),
-                ToastOptions::with_icon("info")
-                    .and_actions(if w.locked { Vec::new() } else { vec![clean_up] })
-                    .and_ms(9000),
+                format!("{held}, but it can't be used"),
+                options
+                    .and_fix(format!("{}: {}", why.why(), w.path))
+                    .and_actions(if offered { clean_up } else { Vec::new() }),
             );
             return true;
         }
         let path = w.path.clone();
-        let open = ToastAction {
-            label: "Open it".to_owned(),
-            run: self.callback(move |store| store.open_worktree(&path)),
-        };
-        self.toast(
-            format!("{branch} is checked out in the worktree {name}"),
-            ToastOptions::with_icon("info")
-                .and_actions(vec![open])
-                .and_ms(9000),
-        );
+        let open = self.callback(move |store| store.open_worktree_of(&repo_id, &path));
+        self.toast(held, options.and_actions(actions("Open it", open)));
         true
     }
 
@@ -770,7 +886,7 @@ impl AppStore {
                         return;
                     }
                     Err(e) => {
-                        store.new_worktree_failed(None, &e.message);
+                        store.new_worktree_failed(Some(WorktreeField::Folder), &e.message);
                         return;
                     }
                 }
@@ -778,11 +894,14 @@ impl AppStore {
                 // No Undo in the toast: the new tab in front has its own history of changes.
                 let mut o = RunOptions::new(format!("Creating the worktree {name}"))
                     .done(format!("Created the worktree {name}"));
-                o.on_fail = Some(Box::new(|store: &AppStore, message: String| {
-                    store.new_worktree_failed(None, &message);
+                o.on_fail = Some(Box::new(|store: &AppStore, e: BridgeError| {
+                    // These two are about the place: no permission, inside the repository.
+                    let place = matches!(e.code.as_str(), "Io" | "PreconditionFailed");
+                    let field = place.then_some(WorktreeField::Folder);
+                    store.new_worktree_failed(field, &e.message);
                 }));
                 store.run_in(
-                    repo_id,
+                    repo_id.clone(),
                     RepoOp::WorktreeAdd {
                         path: path.clone(),
                         source,
@@ -798,9 +917,11 @@ impl AppStore {
                 store.close_worktree_dialog(Modal::NewWorktree);
                 // The list shows what was just made.
                 store.update(|s| {
-                    s.collapsed.insert(WORKTREES_SECTION.to_owned(), false) == Some(true)
+                    s.collapsed.insert(WORKTREES_SECTION.to_owned(), false);
+                    s.reveal_worktree = Some(path.clone());
+                    true
                 });
-                store.open_beside(path)
+                store.open_beside(&repo_id, path)
             };
             open.await;
         });
@@ -854,13 +975,16 @@ impl AppStore {
             return;
         }
         if row.locked {
-            self.ask_unlock_to_remove(&row);
+            self.ask_unlock_to_remove(repo_id, &row);
             return;
         }
         if self.holds_another(&row) {
             return;
         }
-        let question = RemoveWorktree::of(repo_id, row);
+        let question = RemoveWorktree {
+            number: self.next_seq(),
+            ..RemoveWorktree::of(repo_id, row)
+        };
         self.set(|s| {
             s.remove_worktree = Some(question.clone());
             s.modal = Some(Modal::RemoveWorktree);
@@ -872,7 +996,7 @@ impl AppStore {
         self.spawn(async move {
             let read = read.await;
             if let Some(store) = me.upgrade() {
-                store.show_loss(&question.worktree, read, false);
+                store.show_loss(&question, read, false);
             }
         });
     }
@@ -883,33 +1007,35 @@ impl AppStore {
         let Some(inner) = s.active_worktrees().and_then(|list| list.inside(row)) else {
             return false;
         };
-        self.toast(
-            format!(
-                "The worktree {} is inside the folder of {}",
-                inner.name(),
-                row.name()
-            ),
-            ToastOptions::with_icon("info")
-                .and_fix(format!("Remove {} first.", inner.name()))
-                .and_ms(9000),
-        );
+        self.say_holds_another(inner.name(), row);
         true
     }
 
-    fn ask_unlock_to_remove(&self, row: &Worktree) {
+    fn say_holds_another(&self, inner: &str, row: &Worktree) {
+        self.toast(
+            format!(
+                "The worktree {inner} is inside the folder of {}",
+                row.name()
+            ),
+            ToastOptions::with_icon("info")
+                .and_fix(format!("Remove {inner} first."))
+                .and_ms(9000),
+        );
+    }
+
+    fn ask_unlock_to_remove(&self, repo_id: String, row: &Worktree) {
         let (path, name) = (row.path.clone(), row.name().to_owned());
         let why = match row.lock_reason.as_deref().map(str::trim) {
             Some(reason) if !reason.is_empty() => format!("It is locked: {reason}."),
             _ => "It is locked, without a reason.".to_owned(),
         };
         let run = self.callback(move |store| {
-            let Some(real) = store.real() else { return };
             let unlock = store.run_in(
-                real.repo_id,
+                repo_id.clone(),
                 RepoOp::WorktreeUnlock { path: path.clone() },
                 RunOptions::new(format!("Unlocking {}", folder_name(&path))),
             );
-            let (me, path) = (store.me.clone(), path.clone());
+            let (me, path, repo_id) = (store.me.clone(), path.clone(), repo_id.clone());
             store.spawn(async move {
                 if unlock.await.is_none() {
                     return;
@@ -917,9 +1043,6 @@ impl AppStore {
                 let Some(store) = me.upgrade() else { return };
                 // The list is being read again; the question needs the row unlocked now.
                 store.update(|s| {
-                    let Some(repo_id) = s.active_tab().and_then(|t| t.repo_id.clone()) else {
-                        return false;
-                    };
                     let Some(list) = s.worktrees.get_mut(&repo_id) else {
                         return false;
                     };
@@ -941,6 +1064,7 @@ impl AppStore {
             danger: false,
             undoable: true,
             run,
+            alternative: None,
         });
     }
 
@@ -948,8 +1072,7 @@ impl AppStore {
     fn read_loss(
         &self,
         question: &RemoveWorktree,
-    ) -> Option<BoxFuture<'static, crate::bridge::BridgeResult<crate::worktrees::WorktreeLoss>>>
-    {
+    ) -> Option<BoxFuture<'static, BridgeResult<WorktreeLoss>>> {
         let bridge = self.deps.bridge.as_ref()?;
         Some(bridge.worktree_loss(
             question.repo_id.clone(),
@@ -958,22 +1081,30 @@ impl AppStore {
         ))
     }
 
-    /// Puts what was read into the open question about `w`; `again` when it was answered and
-    /// something changed since.
-    fn show_loss(
-        &self,
-        w: &Worktree,
-        read: crate::bridge::BridgeResult<crate::worktrees::WorktreeLoss>,
-        again: bool,
-    ) {
-        let locked = matches!(&read, Ok(l) if l.locked);
-        if locked {
+    /// Puts what was read into the open question `asked`; `again` when it was answered and
+    /// something changed since. An answer for an earlier question, or one that comes when the
+    /// removal is on its way, changes nothing.
+    fn show_loss(&self, asked: &RemoveWorktree, read: BridgeResult<WorktreeLoss>, again: bool) {
+        let w = &asked.worktree;
+        let open = self.state().remove_worktree.as_ref().is_some_and(|q| {
+            q.number == asked.number && (again || q.stage != RemoveStage::Removing)
+        });
+        if !open {
+            return;
+        }
+        if let Ok(loss) = &read
+            && (loss.locked || !loss.worktrees.is_empty())
+        {
             self.close_worktree_dialog(Modal::RemoveWorktree);
-            self.load_active_worktrees();
-            self.error(
-                format!("The worktree {} was locked meanwhile", w.name()),
-                ToastOptions::default(),
-            );
+            self.load_worktrees(&asked.repo_id, Counts::New);
+            if let Some(inner) = loss.worktrees.first() {
+                self.say_holds_another(folder_name(inner), w);
+            } else {
+                self.error(
+                    format!("The worktree {} was locked meanwhile", w.name()),
+                    ToastOptions::default(),
+                );
+            }
             return;
         }
         let unsaved = self.has_unsaved_message(&w.path);
@@ -981,7 +1112,7 @@ impl AppStore {
             let Some(q) = s
                 .remove_worktree
                 .as_mut()
-                .filter(|q| q.worktree.path == w.path)
+                .filter(|q| q.number == asked.number)
             else {
                 return false;
             };
@@ -999,12 +1130,6 @@ impl AppStore {
             q.again = again;
             true
         });
-    }
-
-    fn load_active_worktrees(&self) {
-        if let Some(real) = self.real() {
-            self.load_worktrees(&real.repo_id, Counts::New);
-        }
     }
 
     /// "Also delete the branch" toggled in the open question.
@@ -1041,15 +1166,14 @@ impl AppStore {
             let read = read.await;
             let (closed, wait, now) = {
                 let Some(store) = me.upgrade() else { return };
-                let named = |now: &crate::worktrees::WorktreeLoss| {
-                    !now.locked
-                        && question.loss.covers(now, question.delete_branch)
+                let named = |now: &WorktreeLoss| {
+                    question.loss.covers(now, question.delete_branch)
                         && (question.unsaved || !store.has_unsaved_message(&question.worktree.path))
                 };
                 let now = match read {
                     Ok(now) if named(&now) => now,
                     other => {
-                        store.show_loss(&question.worktree, other, true);
+                        store.show_loss(&question, other, true);
                         return;
                     }
                 };
@@ -1065,8 +1189,8 @@ impl AppStore {
                     .icon("delete")
                     .undoable();
                 let failed = question.clone();
-                o.on_fail = Some(Box::new(move |store: &AppStore, message: String| {
-                    store.spawn(store.removal_failed(failed, closed, message));
+                o.on_fail = Some(Box::new(move |store: &AppStore, e: BridgeError| {
+                    store.spawn(store.removal_failed(failed, closed, e));
                 }));
                 store.run_in(
                     question.repo_id.clone(),
@@ -1076,6 +1200,7 @@ impl AppStore {
                         delete_branch: question.delete_branch,
                         force_delete_branch: question.delete_branch
                             && question.loss.branch_commits > 0,
+                        agreed: now.fingerprint,
                     },
                     o,
                 )
@@ -1089,14 +1214,15 @@ impl AppStore {
     }
 
     /// A removal failed: its tabs come back, and the question is asked again when the reason is
-    /// something it did not name (files changed in the last moment); else an error says why. When
-    /// git can't delete every file (a folder without write permission) it forgets the worktree
-    /// all the same and leaves the rest of the folder: the error says that.
+    /// something it did not name (files changed in the last moment, or while the removal waited
+    /// for another operation); else an error says why. When git can't delete every file (a
+    /// folder without write permission) it forgets the worktree all the same and leaves the rest
+    /// of the folder: the error says that.
     fn removal_failed(
         &self,
         question: RemoveWorktree,
         closed: Vec<ClosedTab>,
-        message: String,
+        error: BridgeError,
     ) -> BoxFuture<'static, ()> {
         let read = self.read_loss(&question);
         let me = self.me.clone();
@@ -1128,17 +1254,20 @@ impl AppStore {
                     store.close_worktree_dialog(Modal::RemoveWorktree);
                     store.error(
                         format!("Git forgot the worktree {name}, but could not delete its folder"),
-                        ToastOptions::default().and_fix(message),
+                        ToastOptions::default().and_fix(error.message),
                     );
                 }
-                Ok(now) if !question.loss.covers(&now, question.delete_branch) => {
-                    store.show_loss(&question.worktree, Ok(now), true);
+                Ok(now)
+                    if error.code == "Stale"
+                        || !question.loss.covers(&now, question.delete_branch) =>
+                {
+                    store.show_loss(&question, Ok(now), true);
                 }
                 _ => {
                     store.close_worktree_dialog(Modal::RemoveWorktree);
                     store.error(
                         format!("Could not remove {name}"),
-                        ToastOptions::default().and_fix(message),
+                        ToastOptions::default().and_fix(error.message),
                     );
                 }
             }
@@ -1193,76 +1322,152 @@ impl AppStore {
         );
     }
 
-    /// Asks whether git should forget the worktrees whose folder isn't there, naming them.
-    /// Locked ones stay.
+    /// Asks whether git should forget the worktrees whose folder can't be used, naming them and
+    /// what is lost with them. Locked ones stay.
     pub fn ask_clean_up_worktrees(&self) {
         if self.only_in_real() {
             return;
         }
-        let s = self.state();
-        let missing: Vec<Worktree> = s
-            .active_worktrees()
-            .map(|list| list.to_clean_up().cloned().collect())
-            .unwrap_or_default();
-        self.ask_clean_up(missing);
+        if let Some(real) = self.real() {
+            self.ask_clean_up_of(&real.repo_id);
+        }
     }
 
-    fn ask_clean_up(&self, missing: Vec<Worktree>) {
+    /// The same for the repository `repo_id`, whatever tab is in front.
+    fn ask_clean_up_of(&self, repo_id: &str) {
+        match self.state().worktrees.get(repo_id) {
+            Some(list) => {
+                let missing: Vec<Worktree> = list.to_clean_up().cloned().collect();
+                self.ask_clean_up(repo_id, &missing);
+            }
+            None => self.info("That repository is closed. Open it to clean up its worktrees"),
+        }
+    }
+
+    fn ask_clean_up(&self, repo_id: &str, missing: &[Worktree]) {
         if missing.is_empty() {
             self.info("No worktree is missing");
             return;
         }
-        let body = clean_up_text(&missing);
-        let run = self.callback(move |store| store.clean_up_worktrees(missing.clone()));
+        let answer = |keep: bool| {
+            let (repo_id, named) = (repo_id.to_owned(), missing.to_vec());
+            self.callback(move |store| store.clean_up_worktrees(&repo_id, named.clone(), keep))
+        };
+        let loses = with_loose_commits(missing).next().is_some();
         self.confirm(Confirm {
-            title: "Clean up missing worktrees?".to_owned(),
-            body,
-            label: "Clean up".to_owned(),
-            danger: false,
+            title: clean_up_title(missing).to_owned(),
+            body: clean_up_text(missing),
+            label: if loses {
+                "Lose the commits".to_owned()
+            } else {
+                "Clean up".to_owned()
+            },
+            danger: loses,
             undoable: false,
-            run,
+            run: answer(false),
+            alternative: loses.then(|| Alternative {
+                label: "Keep on a branch".to_owned(),
+                run: answer(true),
+            }),
         });
     }
 
-    /// Makes git forget the missing worktrees `named` by the question; when others are missing
-    /// by now, it is asked again with all of them.
-    fn clean_up_worktrees(&self, named: Vec<Worktree>) {
-        let (Some(real), Some(bridge)) = (self.real(), self.deps.bridge.clone()) else {
+    /// Makes git forget the missing worktrees `named` by the question, after a branch was made
+    /// for the commits that only they hold when `keep` says so. When others are missing by now,
+    /// or they stand somewhere else, it is asked again with all of them.
+    fn clean_up_worktrees(&self, repo_id: &str, named: Vec<Worktree>, keep: bool) {
+        let Some(bridge) = self.deps.bridge.clone() else {
             return;
         };
-        let pending = bridge.worktrees(real.repo_id.clone(), self.call_options());
+        let repo_id = repo_id.to_owned();
+        let pending = bridge.worktrees(repo_id.clone(), self.call_options());
         let me = self.me.clone();
         self.spawn(async move {
             let read = pending.await;
-            let Some(store) = me.upgrade() else { return };
-            let now = match read {
-                Ok(list) => Worktrees::new(list),
-                Err(e) => {
-                    store.error(
-                        "Could not read the worktrees",
-                        ToastOptions::default().and_fix(e.message),
-                    );
+            let (missing, branches) = {
+                let Some(store) = me.upgrade() else { return };
+                let now = match read {
+                    Ok(list) => Worktrees::new(list),
+                    Err(e) => {
+                        store.error(
+                            "Could not read the worktrees",
+                            ToastOptions::default().and_fix(e.message),
+                        );
+                        return;
+                    }
+                };
+                let missing: Vec<Worktree> = now.to_clean_up().cloned().collect();
+                let all_named = missing.iter().all(|w| {
+                    named.iter().any(|n| {
+                        n.path == w.path && n.head == w.head && n.loose_commits == w.loose_commits
+                    })
+                });
+                if missing.is_empty() || !all_named {
+                    store.load_worktrees(&repo_id, Counts::New);
+                    store.ask_clean_up(&repo_id, &missing);
                     return;
                 }
+                let branches = if keep {
+                    store.branches_to_keep(&repo_id, &missing)
+                } else {
+                    Vec::new()
+                };
+                (missing, branches)
             };
-            let missing: Vec<Worktree> = now.to_clean_up().cloned().collect();
-            let all_named = missing
-                .iter()
-                .all(|w| named.iter().any(|n| n.path == w.path));
-            if missing.is_empty() || !all_named {
-                store.load_worktrees(&real.repo_id, Counts::New);
-                store.ask_clean_up(missing);
-                return;
+            for (name, at) in &branches {
+                let Some(store) = me.upgrade() else { return };
+                let made = store.run_in(
+                    repo_id.clone(),
+                    RepoOp::CreateBranch {
+                        name: name.clone(),
+                        at: at.clone(),
+                        checkout: false,
+                    },
+                    RunOptions::new(format!("Creating the branch {name}")),
+                );
+                drop(store);
+                // Without its branch nothing is forgotten; the error says why.
+                if made.await.is_none() {
+                    return;
+                }
             }
-            let done = match missing.as_slice() {
+            let Some(store) = me.upgrade() else { return };
+            let forgot = match missing.as_slice() {
                 [one] => format!("Git forgot the worktree {}", one.name()),
                 many => format!("Git forgot {} worktrees", many.len()),
             };
+            let kept: Vec<&str> = branches.iter().map(|(name, _)| name.as_str()).collect();
+            let done = if kept.is_empty() {
+                forgot
+            } else {
+                format!("{forgot}. The commits are on {}", kept.join(", "))
+            };
             store.spawn(store.run_in(
-                real.repo_id,
+                repo_id,
                 RepoOp::WorktreePrune,
                 RunOptions::new("Cleaning up worktrees").done(done),
             ));
         });
+    }
+
+    /// A new branch, with the commit it is made at, for each of `missing` whose commits nothing
+    /// else holds.
+    fn branches_to_keep(&self, repo_id: &str, missing: &[Worktree]) -> Vec<(String, String)> {
+        let s = self.state();
+        let in_front = s.active_tab().and_then(|t| t.repo_id.as_deref()) == Some(repo_id);
+        // Of a repository behind another tab git says itself when a name is taken.
+        let repo = s.repo.as_ref().filter(|_| in_front);
+        let mut taken: Vec<String> = repo
+            .iter()
+            .flat_map(|r| &r.branches)
+            .map(|b| b.name.clone())
+            .collect();
+        with_loose_commits(missing)
+            .map(|w| {
+                let name = kept_branch_name(w, &taken);
+                taken.push(name.clone());
+                (name, w.head.clone().unwrap_or_default())
+            })
+            .collect()
     }
 }

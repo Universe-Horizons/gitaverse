@@ -57,14 +57,25 @@ impl AppStore {
 
     /// Runs the open confirmation and closes it (TS `runConfirm`).
     pub fn run_confirm(&self) {
+        if let Some(c) = self.take_confirm() {
+            c.run.run();
+        }
+    }
+
+    /// Runs the second way to go on of the confirmation and closes it.
+    pub fn run_confirm_alternative(&self) {
+        if let Some(other) = self.take_confirm().and_then(|c| c.alternative) {
+            other.run.run();
+        }
+    }
+
+    fn take_confirm(&self) -> Option<Confirm> {
         let mut taken = None;
         self.update(|s| {
             taken = s.confirm.take();
             taken.is_some()
         });
-        if let Some(c) = taken {
-            c.run.run();
-        }
+        taken
     }
 
     /// Opens a dialog (TS `openModal`).
@@ -117,6 +128,7 @@ impl AppStore {
             let arch_menu = s.active_architecture().is_some_and(|v| v.menu.is_some());
             if s.ctx.is_none()
                 && s.worktree_menu.is_none()
+                && s.branch_menu.is_none()
                 && !s.pull_menu
                 && s.drop.is_none()
                 && !arch_menu
@@ -125,6 +137,7 @@ impl AppStore {
             }
             s.ctx = None;
             s.worktree_menu = None;
+            s.branch_menu = None;
             s.pull_menu = false;
             s.drop = None;
             close_arch_menu(s);
@@ -141,6 +154,7 @@ impl AppStore {
             || s.confirm.is_some()
             || s.ctx.is_some()
             || s.worktree_menu.is_some()
+            || s.branch_menu.is_some()
             || s.drop.is_some()
             || s.pull_menu
             || s.active_architecture().is_some_and(|v| v.menu.is_some());
@@ -181,6 +195,7 @@ impl AppStore {
             s.confirm = None;
             s.ctx = None;
             s.worktree_menu = None;
+            s.branch_menu = None;
             s.drop = None;
             s.pull_menu = false;
             close_arch_menu(s);

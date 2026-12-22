@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error, oid, snapshot};
 use gitaverse_ui_model::{
-    AppState, CheckoutPolicy, ContextMenu, HeadState, Lane, LaneKind, LocalBranch, Modal,
+    AppState, CheckoutPolicy, ContextMenu, HeadState, Lane, LaneKind, LocalBranch, Missing, Modal,
     RepoSnapshot, ThemeKind, Worktree, WorktreeLoss,
 };
 use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
@@ -56,7 +56,7 @@ fn five_rows() -> Vec<Worktree> {
             ..row(RELEASE, None)
         },
         Worktree {
-            missing: Some("the folder isn't there".to_owned()),
+            missing: Some(Missing::NoFolder),
             ..row(PRINT, Some("print"))
         },
         row(OFFLINE, Some("feature/offline-maps")),
@@ -202,6 +202,59 @@ pub(super) fn one<D: Driver>(run: &Rc<Run>) {
     d.shot("worktrees-one-folder-dark");
 }
 
+/// Thirty-two branches, of kinds that start alike, and a worktree that was just made: its row
+/// is scrolled into view.
+pub(super) fn many<D: Driver>(run: &Rc<Run>) {
+    const MADE: &str = "/home/alex/code/atlas-feature-routes";
+    let mut rows = five_rows();
+    rows[1].branch = Some("feature/search-by-street-and-number".to_owned());
+    let bridge = bridge(&rows);
+    let more: Vec<String> = ["feature", "fix", "docs", "refactor"]
+        .iter()
+        .flat_map(|kind| {
+            ["borders", "icons", "labels", "layers", "legend", "scale"]
+                .map(|part| format!("{kind}/{part}"))
+        })
+        .collect();
+    let mut made = atlas("r6", MADE, "feature/routes");
+    for snap in [&mut bridge.lock().snap, &mut made] {
+        let mut like = snap.branches[4].clone();
+        for name in &more {
+            name.clone_into(&mut like.name);
+            snap.branches.push(like.clone());
+        }
+    }
+    {
+        let mut b = bridge.lock();
+        rows.push(row(MADE, Some("feature/routes")));
+        let list = rows.iter().cloned().map(|w| Worktree {
+            is_current: w.path == MADE,
+            ..w
+        });
+        b.worktrees
+            .lists
+            .insert("r6".to_owned(), Ok(list.collect()));
+        b.open_by_path.insert(MADE.to_owned(), Ok(made));
+        let snap = b.snap.clone();
+        b.open_by_path.insert(MAIN.to_owned(), Ok(snap));
+    }
+    let mut d = open::<D>(run, Scene::WorktreesMany, &bridge);
+    d.store().open_new_worktree();
+    d.store().set_worktree_new_branch(false);
+    d.store().set_worktree_branch("docs/labels");
+    still(&mut d);
+    d.shot("worktrees-existing-many-dark");
+    d.store().set_worktree_new_branch(true);
+    d.store().set_worktree_name("feature/routes");
+    d.store().submit_new_worktree();
+    still(&mut d);
+    assert_eq!(
+        d.st().active_tab().and_then(|t| t.path.as_deref()),
+        Some(MADE)
+    );
+    d.shot("worktrees-many-branches-dark");
+}
+
 pub(super) fn narrow<D: Driver>(run: &Rc<Run>) {
     let mut d = open::<D>(run, Scene::WorktreesNarrow, &bridge(&five_rows()));
     set(&mut d, |s| {
@@ -246,11 +299,7 @@ pub(super) fn five<D: Driver>(run: &Rc<Run>) {
         Some("atlas-search")
     );
     d.shot("worktrees-tab-dark");
-    point_at(
-        &mut d,
-        "worktrees-tab-dark",
-        "tab-glyph-account_tree-repo:r2",
-    );
+    point_at(&mut d, "worktrees-tab-dark", "tab-glyph-worktree-repo:r2");
     d.shot("worktrees-tab-tooltip-dark");
     close(&mut d);
     d.store()
@@ -282,6 +331,15 @@ fn menus<D: Driver>(d: &mut D) {
     });
     d.shot("worktrees-branch-menu-dark");
     close(d);
+    let at = d
+        .bounds_of("worktrees-section-dark", "tree-row-b:fix/tile-cache")
+        .expect("the row of the branch");
+    let (x, y) = (f32::from(at.center().x), f32::from(at.bottom()));
+    d.store()
+        .open_branch_menu("fix/tile-cache", None, f64::from(x), f64::from(y));
+    still(d);
+    d.shot("worktrees-branch-row-menu-dark");
+    close(d);
 }
 
 fn dialog<D: Driver>(d: &mut D, bridge: &Arc<FakeBridge>) {
@@ -311,7 +369,10 @@ fn dialog<D: Driver>(d: &mut D, bridge: &Arc<FakeBridge>) {
     d.store()
         .set_worktree_folder("/home/alex/code/atlas-routes");
     // It ends with an error, so that no tab opens.
-    bridge.lock().next_run = Some(Err(bridge_error("Git", "The disk is full.")));
+    bridge.lock().next_run = Some(Err(bridge_error(
+        "GitFailed",
+        "Git refused: could not create work tree dir: No space left on device",
+    )));
     bridge.lock().hold = true;
     d.store().submit_new_worktree();
     still(d);
@@ -322,6 +383,16 @@ fn dialog<D: Driver>(d: &mut D, bridge: &Arc<FakeBridge>) {
     bridge.release(held - 1);
     still(d);
     assert!(d.st().new_worktree.as_ref().is_some_and(|f| !f.running));
+    d.shot("worktrees-refused-dark");
+    bridge.lock().next_run = Some(Err(bridge_error(
+        "PreconditionFailed",
+        "This is inside atlas, so it would show up as a new file there. Choose a folder beside it.",
+    )));
+    d.store()
+        .set_worktree_folder("/home/alex/code/atlas/routes");
+    d.store().submit_new_worktree();
+    still(d);
+    d.shot("worktrees-inside-dark");
     close(d);
 }
 
@@ -333,7 +404,8 @@ fn changes() -> WorktreeLoss {
         untracked: vec!["notes on ranking.md".to_owned()],
         branch_commits: 2,
         settings: vec![".env".to_owned(), "config/local.json".to_owned()],
-        ignored: vec!["node_modules/".to_owned(), "dist/".to_owned()],
+        ignored: vec!["recordings/".to_owned()],
+        build: vec!["node_modules/".to_owned(), "dist/".to_owned()],
         ..WorktreeLoss::default()
     }
 }
@@ -379,5 +451,27 @@ fn questions<D: Driver>(d: &mut D, bridge: &Arc<FakeBridge>) {
     still(d);
     assert!(d.st().confirm.is_some());
     d.shot("worktrees-clean-up-dark");
+    close(d);
+    {
+        let mut b = bridge.lock();
+        let Some(Ok(rows)) = b.worktrees.lists.get_mut("r1") else {
+            panic!("the list of the repository");
+        };
+        let print = rows.iter_mut().find(|w| w.path == PRINT).expect("print");
+        print.branch = None;
+        print.loose_commits = Some(2);
+    }
+    d.store().set_window_active(false);
+    d.store().set_window_active(true);
+    still(d);
+    d.store().ask_clean_up_worktrees();
+    still(d);
+    assert!(
+        d.st()
+            .confirm
+            .as_ref()
+            .is_some_and(|c| c.alternative.is_some())
+    );
+    d.shot("worktrees-clean-up-commits-dark");
     close(d);
 }

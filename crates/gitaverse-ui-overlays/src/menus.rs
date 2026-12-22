@@ -1,5 +1,5 @@
-//! The right-click menus on commits, branch lanes and worktrees and the menu after dropping one lane on
-//! another (TS `components/overlays/Menus.tsx`). The pull options menu of `Toolbar.tsx` is drawn
+//! The right-click menus on commits, branch lanes, branches of the left panel and worktrees, and
+//! the menu after dropping one lane on another (TS `components/overlays/Menus.tsx`). The pull options menu of `Toolbar.tsx` is drawn
 //! by `gitaverse-ui-panels`' toolbar.
 //!
 //! Which entries a menu has is computed here as data ([`MenuEntry`], [`DropRow`], with a
@@ -16,8 +16,8 @@ use std::sync::Arc;
 use gitaverse_ui_model::demo::{lane, short_sha};
 use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::{
-    AppState, AppStore, Callback, Confirm, LaneKind, ToastOptions, Worktree, WorktreeAction,
-    folder_name,
+    AppState, AppStore, BranchMenu, Callback, CheckoutPolicy, Confirm, LaneKind, ToastOptions,
+    Worktree, WorktreeAction, folder_name,
 };
 use gitaverse_ui_theme::metrics::{font, radius};
 use gitaverse_ui_theme::widgets::{
@@ -61,6 +61,8 @@ pub enum MenuAction {
     CopySha(String),
     /// Checkout a lane (`checkout`).
     Checkout(usize),
+    /// Checkout a branch by name, as a double click in the left panel does (Rust addition).
+    CheckoutBranch(String),
     /// Merge `src` into `dst` (`merge`).
     Merge {
         /// Merged lane.
@@ -147,7 +149,7 @@ pub enum MenuEntry {
         /// What it does.
         action: MenuAction,
         /// Why it is off (shown, but it can't be pressed); `None` when it can be used.
-        off: Option<&'static str>,
+        off: Option<String>,
     },
     /// A separator.
     Separator,
@@ -164,9 +166,9 @@ impl MenuEntry {
     }
 
     /// This item, off for the reason `why`.
-    fn off_because(mut self, why: Option<&'static str>) -> Self {
+    fn off_because(mut self, why: Option<impl Into<String>>) -> Self {
         if let Self::Item { off, .. } = &mut self {
-            *off = why;
+            *off = why.map(Into::into);
         }
         self
     }
@@ -214,19 +216,39 @@ fn branch_worktree_entry(s: &AppState, li: usize) -> Option<MenuEntry> {
     if detached {
         return None;
     }
-    // A remote branch that has a local one already stands for it.
+    Some(worktree_entry(s, lane_branch(s, li)?))
+}
+
+/// The branch that lane `li` stands for: a remote branch that has a local one stands for that.
+fn lane_branch(s: &AppState, li: usize) -> Option<&str> {
+    let l = s.lanes.get(li)?;
     let local = l
         .name
         .split_once('/')
         .map(|(_, rest)| rest)
-        .filter(|_| l.kind == Some(LaneKind::Remote))
-        .filter(|short| {
-            s.repo
-                .as_ref()
-                .is_some_and(|r| r.branches.iter().any(|b| b.name == *short))
-        });
-    let name = local.unwrap_or(&l.name);
-    Some(match s.worktree_of_branch(name) {
+        .filter(|short| l.kind == Some(LaneKind::Remote) && has_branch(s, short));
+    Some(local.unwrap_or(&l.name))
+}
+
+/// The real repository has the local branch `name`.
+fn has_branch(s: &AppState, name: &str) -> bool {
+    s.repo
+        .as_ref()
+        .is_some_and(|r| r.branches.iter().any(|b| b.name == name))
+}
+
+/// Why the branch `name` can be neither checked out nor deleted here: another worktree uses it.
+fn used_elsewhere(s: &AppState, name: &str) -> Option<String> {
+    let mut why = s.worktree_of_branch(name)?.used_here();
+    if let Some(first) = why.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    Some(why)
+}
+
+/// "Open its worktree" of a branch that another worktree uses, else a new one for it.
+fn worktree_entry(s: &AppState, name: &str) -> MenuEntry {
+    match s.worktree_of_branch(name) {
         Some(w) => MenuEntry::item(
             "Open its worktree",
             "",
@@ -241,7 +263,37 @@ fn branch_worktree_entry(s: &AppState, li: usize) -> Option<MenuEntry> {
             "",
             MenuAction::NewWorktreeFor(name.to_owned()),
         ),
-    })
+    }
+}
+
+/// The menu of a branch in the left panel (Rust addition, F-066): check it out, and its
+/// worktree. The checked-out one starts a new worktree.
+pub fn branch_row_menu(s: &AppState, branch: &BranchMenu) -> Vec<MenuEntry> {
+    let current = branch.remote.is_none()
+        && s.repo.as_ref().is_some_and(|r| {
+            r.branches
+                .iter()
+                .any(|b| b.current && b.name == branch.name)
+        });
+    if current {
+        return vec![new_worktree_from(&branch.name)];
+    }
+    // A remote branch that has a local one stands for it, like a double click does.
+    let full = branch.full_name();
+    let name = if has_branch(s, &branch.name) {
+        &branch.name
+    } else {
+        &full
+    };
+    vec![
+        MenuEntry::item(
+            format!("Checkout {full}"),
+            "",
+            MenuAction::CheckoutBranch(branch.name.clone()),
+        )
+        .off_because(used_elsewhere(s, name)),
+        worktree_entry(s, name),
+    ]
 }
 
 /// The menu of the worktree in the folder `path` (Rust addition, F-066).
@@ -375,6 +427,7 @@ pub fn real_branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
     let head = s.repo.as_ref().map_or("", |r| r.head_name.as_str());
     let is_head = li == s.head;
     let merged = l.kind == Some(LaneKind::Merged);
+    let used = lane_branch(s, li).and_then(|name| used_elsewhere(s, name));
     let branch = (l.kind == Some(LaneKind::Local)).then(|| l.name.clone());
     let mut entries = Vec::new();
     // A row of merged history holding several chains: "Go to" each one's newest commit.
@@ -388,11 +441,10 @@ pub fn real_branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
         }
     }
     if !is_head && !merged {
-        entries.push(MenuEntry::item(
-            format!("Checkout {}", l.name),
-            "",
-            MenuAction::Checkout(li),
-        ));
+        entries.push(
+            MenuEntry::item(format!("Checkout {}", l.name), "", MenuAction::Checkout(li))
+                .off_because(used.clone()),
+        );
         entries.extend(branch_worktree_entry(s, li));
         entries.push(MenuEntry::item(
             format!("Merge {} into {head}", l.name),
@@ -437,11 +489,10 @@ pub fn real_branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
     ));
     if let Some(branch) = branch.filter(|_| !is_head) {
         entries.push(MenuEntry::Separator);
-        entries.push(MenuEntry::item(
-            "Delete branch…",
-            "",
-            MenuAction::DeleteBranch(branch),
-        ));
+        entries.push(
+            MenuEntry::item("Delete branch…", "", MenuAction::DeleteBranch(branch))
+                .off_because(used),
+        );
     }
     if merged && s.show_merged {
         entries.push(MenuEntry::Separator);
@@ -500,11 +551,11 @@ pub fn branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
         return Vec::new();
     };
     let head = s.lane_name(s.head);
-    let mut entries = vec![MenuEntry::item(
-        format!("Checkout {}", l.name),
-        "",
-        MenuAction::Checkout(li),
-    )];
+    let used = used_elsewhere(s, &l.name);
+    let mut entries = vec![
+        MenuEntry::item(format!("Checkout {}", l.name), "", MenuAction::Checkout(li))
+            .off_because(used.clone()),
+    ];
     entries.extend(branch_worktree_entry(s, li));
     entries.extend([
         MenuEntry::item(
@@ -570,16 +621,20 @@ pub fn branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
             "Delete branch…",
             "",
             MenuAction::ConfirmDeleteDemo(l.name.clone()),
-        ),
+        )
+        .off_because(used),
     ]);
     entries
 }
 
 /// The entries of the open context menu (TS `ContextMenu`): the commit menu for a commit, the
 /// branch menu for a lane, demo or real (a lane of merged history has the real one's entries),
-/// or a worktree's.
+/// a branch's of the left panel, or a worktree's.
 pub fn context_entries(s: &AppState) -> Vec<MenuEntry> {
     let Some(ctx) = &s.ctx else {
+        if let Some(branch) = &s.branch_menu {
+            return branch_row_menu(s, branch);
+        }
         return s
             .worktree_menu
             .as_ref()
@@ -604,9 +659,12 @@ fn merged_lane(s: &AppState, li: usize) -> bool {
 }
 
 /// The title (and accessible name) of the open context menu: `abc1234 · message` for a commit,
-/// the branch name for a lane, the folder's name for a worktree.
+/// the branch name for a lane or a branch, the folder's name for a worktree.
 pub fn context_title(s: &AppState) -> String {
     let Some(ctx) = &s.ctx else {
+        if let Some(branch) = &s.branch_menu {
+            return branch.full_name();
+        }
         return s
             .worktree_menu
             .as_ref()
@@ -626,6 +684,9 @@ fn context_place(s: &AppState) -> Option<(f64, f64, String)> {
         let id = c.id.as_deref().unwrap_or("");
         let lane = c.lane.map_or(String::new(), |l| l.to_string());
         return Some((c.x, c.y, format!("{id}:{lane}:{}:{}", c.x, c.y)));
+    }
+    if let Some(b) = &s.branch_menu {
+        return Some((b.x, b.y, format!("{}:{}:{}", b.full_name(), b.x, b.y)));
     }
     let m = s.worktree_menu.as_ref()?;
     Some((m.x, m.y, format!("{}:{}:{}", m.path, m.x, m.y)))
@@ -661,6 +722,7 @@ pub fn run_menu_action(store: &Arc<AppStore>, action: &MenuAction) {
         MenuAction::DropCommit(id) => store.drop_commit(id),
         MenuAction::CopySha(id) => store.copy_sha(id),
         MenuAction::Checkout(li) => store.checkout(*li),
+        MenuAction::CheckoutBranch(name) => store.checkout_branch(name, CheckoutPolicy::Refuse),
         MenuAction::Merge { src, dst } => store.merge(*src, *dst),
         MenuAction::RebaseOnto { src, dst } => store.rebase_onto(*src, *dst),
         MenuAction::Push => store.push(),
@@ -692,6 +754,7 @@ pub fn run_menu_action(store: &Arc<AppStore>, action: &MenuAction) {
                         );
                     }
                 }),
+                alternative: None,
             });
         }
         MenuAction::DeleteBranch(name) => store.delete_branch(name),
@@ -811,8 +874,8 @@ pub struct ContextMenu {
 }
 
 impl ContextMenu {
-    /// The menu over the store; it shows while `AppState::ctx` or `AppState::worktree_menu` is
-    /// set.
+    /// The menu over the store; it shows while `AppState::ctx`, `AppState::branch_menu` or
+    /// `AppState::worktree_menu` is set.
     pub fn new(store: Entity<StoreHandle>, cx: &mut Context<'_, Self>) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         Self {
@@ -862,7 +925,7 @@ impl Render for ContextMenu {
                     ref label,
                     keys,
                     ref action,
-                    off,
+                    ref off,
                 } => {
                     let danger = entry.danger();
                     let label = label.clone();
@@ -871,12 +934,13 @@ impl Render for ContextMenu {
                     MenuItem::new(ElementId::Name(format!("ctx-{label}").into()), label)
                         .hint(key_label(keys))
                         .danger(danger)
-                        .off_because(off)
+                        .off_because(off.clone())
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
                             store.update(|s| {
                                 s.ctx = None;
                                 s.worktree_menu = None;
+                                s.branch_menu = None;
                                 true
                             });
                             run_entry(&store, &action, cx);

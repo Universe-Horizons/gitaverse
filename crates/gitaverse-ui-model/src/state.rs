@@ -463,6 +463,18 @@ pub struct Confirm {
     pub undoable: bool,
     /// What the button does.
     pub run: Callback,
+    /// Another way to go on, as a button before the first (Rust addition, F-066: "Keep on a
+    /// branch").
+    pub alternative: Option<Alternative>,
+}
+
+/// The second way to go on of a [`Confirm`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alternative {
+    /// Button label.
+    pub label: String,
+    /// What the button does.
+    pub run: Callback,
 }
 
 /// An open context menu (TS `ContextMenu`).
@@ -476,6 +488,29 @@ pub struct ContextMenu {
     pub id: Option<String>,
     /// Lane index, for the branch menu.
     pub lane: Option<usize>,
+}
+
+/// The open menu of a branch in the left panel (Rust addition, F-066).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BranchMenu {
+    /// Window x, in pixels.
+    pub x: f64,
+    /// Window y, in pixels.
+    pub y: f64,
+    /// The branch, without the name of its remote.
+    pub name: String,
+    /// The remote it is on; `None` for a local one.
+    pub remote: Option<String>,
+}
+
+impl BranchMenu {
+    /// Its name as git shows it: `fix`, or `origin/fix`.
+    pub fn full_name(&self) -> String {
+        match &self.remote {
+            Some(remote) => format!("{remote}/{}", self.name),
+            None => self.name.clone(),
+        }
+    }
 }
 
 /// The menu shown after dropping a lane on another (TS `DropMenu`).
@@ -1075,10 +1110,15 @@ pub struct AppState {
     pub worktrees: BTreeMap<String, Arc<Worktrees>>,
     /// The open menu of a worktree in the left panel.
     pub worktree_menu: Option<WorktreeMenu>,
+    /// The open menu of a branch of a real repository in the left panel.
+    pub branch_menu: Option<BranchMenu>,
     /// The "New worktree" dialog's form, while it is open.
     pub new_worktree: Option<NewWorktree>,
     /// The question about removing a worktree, while it is open.
     pub remove_worktree: Option<RemoveWorktree>,
+    /// The folder of a worktree that was just made: the left panel scrolls to its row once it
+    /// shows it.
+    pub reveal_worktree: Option<String>,
     /// The system asks for reduced motion (Rust addition): the window sets it, and nothing in
     /// Architecture moves while it is set.
     pub reduce_motion: bool,
@@ -1239,8 +1279,10 @@ impl AppState {
             architecture: ArchitectureState::default(),
             worktrees: BTreeMap::new(),
             worktree_menu: None,
+            branch_menu: None,
             new_worktree: None,
             remove_worktree: None,
+            reveal_worktree: None,
             reduce_motion: false,
         }
     }
@@ -1303,6 +1345,7 @@ impl AppState {
             || self.credential.is_some()
             || self.ctx.is_some()
             || self.worktree_menu.is_some()
+            || self.branch_menu.is_some()
             || self.drop.is_some()
             || self.pull_menu
     }

@@ -17,7 +17,7 @@ use gitaverse_domain::RepositoryOperationState;
 use gitaverse_kernel::CallOptions;
 use gitaverse_ports::FileSystemPort;
 use gitaverse_ui_model::{
-    BridgeError, BridgeResult, OperationKind, Worktree, WorktreeLoss, WorktreeSource,
+    BridgeError, BridgeResult, Missing, OperationKind, Worktree, WorktreeLoss, WorktreeSource,
 };
 
 use super::{RepoService, bridge_error, lock, warnings};
@@ -37,19 +37,48 @@ fn to_worktree(w: &WorktreeDto, current: &str) -> Worktree {
     Worktree {
         path: w.path.clone(),
         branch: w.branch.as_deref().map(branch_name),
+        held_branch: w.held_branch.as_deref().map(branch_name),
         head: w.head.clone(),
         is_current: plain(&w.path) == plain(current),
         is_main: w.is_main,
         is_bare: w.is_bare,
         locked: w.locked.is_some(),
         lock_reason: w.locked.as_ref().and_then(|l| l.reason.clone()),
-        missing: w.prunable.as_ref().map(|p| {
-            p.reason
-                .clone()
-                .unwrap_or_else(|| "The folder isn't there".to_owned())
-        }),
+        missing: w.prunable.as_ref().map(|_| Missing::NoFolder),
+        loose_commits: w.loose_commits,
         changes: None,
     }
+}
+
+/// Why the folder of `w` can't be used, as the disk says it; `others` are the paths of the
+/// repository's other worktrees. git calls neither a locked worktree without its folder nor a
+/// folder replaced by a link missing.
+async fn missing_on_disk(
+    files: &dyn FileSystemPort,
+    w: &Worktree,
+    others: &[String],
+    o: &CallOptions,
+) -> Option<Missing> {
+    let path = Path::new(&w.path);
+    match files.stat(path, o).await {
+        Ok(None) => return Some(Missing::NoFolder),
+        // A disk that can't answer: what git said stays.
+        Err(_) => return w.missing,
+        Ok(Some(_)) => {}
+    }
+    if w.is_main || w.is_bare {
+        return None;
+    }
+    if let Ok(real) = files.realpath(path, o).await {
+        let real = plain(&real.to_string_lossy());
+        if real != plain(&w.path) && others.iter().any(|other| plain(other) == real) {
+            return Some(Missing::Link);
+        }
+    }
+    let connected = files.stat(&path.join(".git"), o).await;
+    matches!(connected, Ok(None))
+        .then_some(Missing::Unlinked)
+        .or(w.missing.map(|_| Missing::Unlinked))
 }
 
 fn operation_kind(state: &RepositoryOperationState) -> OperationKind {
@@ -73,14 +102,19 @@ fn to_loss(l: WorktreeLossDto) -> WorktreeLoss {
         unstaged: l.unstaged,
         untracked: l.untracked,
         conflicted: l.conflicted,
+        unwatched: l.unwatched,
         operation: operation_kind(&l.operation),
         commits: l.commits,
         branch_commits: l.branch_commits,
         settings: l.settings,
         ignored: l.ignored,
+        unread: l.unread,
+        build: l.build,
         nested: l.nested,
+        worktrees: l.worktrees,
         has_submodules: l.has_submodules,
         submodule_data: l.submodule_data,
+        fingerprint: l.fingerprint,
     }
 }
 
@@ -117,7 +151,7 @@ pub async fn free_folder(
 
 impl RepoService {
     /// The worktrees of the repository (`worktree.list`), without their changes. With `files`,
-    /// one whose folder isn't there is missing even when git does not say so (a locked one).
+    /// the disk says which ones can't be used, also when git does not.
     ///
     /// # Errors
     ///
@@ -157,10 +191,9 @@ impl RepoService {
             .map(|w| to_worktree(w, &current))
             .collect();
         if let Some(files) = files {
-            for w in list.iter_mut().filter(|w| w.missing.is_none()) {
-                if let Ok(None) = files.stat(Path::new(&w.path), o).await {
-                    w.missing = Some("The folder isn't there".to_owned());
-                }
+            let paths: Vec<String> = list.iter().map(|w| w.path.clone()).collect();
+            for w in &mut list {
+                w.missing = missing_on_disk(files.as_ref(), w, &paths, o).await;
             }
         }
         Ok(list)
@@ -235,7 +268,8 @@ impl RepoService {
             .map_err(|e| bridge_error(&e))
     }
 
-    /// `worktree.add` as the window means it: never with force.
+    /// `worktree.add` as the window means it: never with force. What git said when a hook
+    /// failed after the worktree was made is a warning.
     pub(super) async fn add_worktree(
         &self,
         repo_id: &str,
@@ -269,7 +303,13 @@ impl RepoService {
                 opts,
             )
             .await
-            .map(|r| warnings(r.warnings.iter().map(|w| &w.message)))
+            .map(|r| {
+                let mut out = warnings(r.warnings.iter().map(|w| &w.message));
+                if let Some(problem) = r.value.get("problem").and_then(|v| v.as_str()) {
+                    out.push(format!("The worktree is made, but git reported: {problem}"));
+                }
+                out
+            })
     }
 
     /// `worktree.remove`; a branch that could not be deleted with it is a warning.

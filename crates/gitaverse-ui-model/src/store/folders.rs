@@ -77,6 +77,7 @@ impl AppStore {
                     danger: false,
                     undoable: false,
                     run,
+                    alternative: None,
                 });
                 return false;
             }
@@ -287,10 +288,10 @@ impl AppStore {
             }
             let mut options = RunOptions::new("Committing · running hooks")
                 .done(format!("Committed \"{FIRST_COMMIT_MESSAGE}\""));
-            options.on_fail = Some(Box::new(|store: &AppStore, message: String| {
+            options.on_fail = Some(Box::new(|store: &AppStore, e: BridgeError| {
                 store.error(
                     "The first commit was not made",
-                    ToastOptions::default().and_fix(message),
+                    ToastOptions::default().and_fix(e.message),
                 );
             }));
             store

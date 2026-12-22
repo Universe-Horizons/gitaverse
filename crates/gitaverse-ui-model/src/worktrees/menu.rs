@@ -1,7 +1,7 @@
 //! What can be done with a worktree of the list: its menu, each entry with the reason why it is
 //! off, and the words that describe a row.
 
-use super::{LOCK_MAIN, OPEN_MISSING, Worktree};
+use super::{LOCK_MAIN, Missing, OPEN_MISSING, Worktree};
 use crate::folder_repos::{MENU_COPY_PATH, MENU_OPEN, MENU_REVEAL, MENU_TERMINAL};
 
 /// Why "Open" is off for the worktree of the tab in front.
@@ -70,7 +70,7 @@ impl Worktree {
     /// Its menu, in groups with a line between them.
     pub fn menu(&self) -> Vec<Vec<WorktreeEntry>> {
         let entry = |action, off| WorktreeEntry { action, off };
-        let no_folder = self.missing.is_some().then_some(OPEN_MISSING);
+        let no_folder = (self.missing == Some(Missing::NoFolder)).then_some(OPEN_MISSING);
         let open = self
             .why_not_open()
             .or_else(|| self.is_current.then_some(OPEN_CURRENT));
@@ -79,7 +79,7 @@ impl Worktree {
         } else {
             WorktreeAction::Lock
         };
-        let last = if self.missing.is_some() && !self.is_main {
+        let last = if self.is_forgettable() {
             let off = self.locked.then_some(CLEAN_UP_LOCKED);
             entry(WorktreeAction::CleanUp, off)
         } else {
@@ -104,7 +104,12 @@ impl Worktree {
         } else {
             "commit"
         };
-        (!place.is_empty()).then(|| format!("{kind} {place}"))
+        let held = self
+            .held_branch
+            .as_ref()
+            .map(|b| format!(", a rebase or bisect of {b}"))
+            .unwrap_or_default();
+        (!place.is_empty()).then(|| format!("{kind} {place}{held}"))
     }
 
     /// Its marks in words: what the icons and the number of its row stand for.
@@ -131,8 +136,11 @@ impl Worktree {
                 _ => "locked".to_owned(),
             });
         }
-        if self.missing.is_some() {
-            out.push("missing: the folder isn't there".to_owned());
+        if let Some(why) = self.missing {
+            out.push(match why {
+                Missing::NoFolder => "missing: the folder isn't there".to_owned(),
+                other => format!("can't be used: {}", other.why()),
+            });
         }
         out
     }

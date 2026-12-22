@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use gitaverse_ui_model::test_support::oid;
-use gitaverse_ui_model::{Worktree, Worktrees};
+use gitaverse_ui_model::{Missing, Worktree, Worktrees};
 
 use super::*;
 use crate::test_util::{demo, shop};
@@ -227,7 +227,7 @@ fn tree_items_show_headers_and_the_rows_of_open_sections() {
             TreeItem::Head {
                 title, count, open, ..
             } => Some((*title, *count, *open)),
-            TreeItem::Row(_) | TreeItem::Note(_) => None,
+            TreeItem::Row(_) | TreeItem::Note(_) | TreeItem::Link(..) => None,
         })
         .collect();
     assert_eq!(heads.len(), 7);
@@ -238,7 +238,7 @@ fn tree_items_show_headers_and_the_rows_of_open_sections() {
             .iter()
             .filter_map(|i| match i {
                 TreeItem::Row(r) => Some(r.label.clone()),
-                TreeItem::Head { .. } | TreeItem::Note(_) => None,
+                TreeItem::Head { .. } | TreeItem::Note(_) | TreeItem::Link(..) => None,
             })
             .collect::<Vec<_>>()
     };
@@ -402,7 +402,7 @@ fn a_worktree_shows_its_branch_and_marks_and_opens() {
         Worktree {
             path: "/code/shop-gone".to_owned(),
             head: Some(oid(9)),
-            missing: Some("gone".to_owned()),
+            missing: Some(Missing::NoFolder),
             locked: true,
             ..Worktree::default()
         },
@@ -445,8 +445,15 @@ fn a_worktree_shows_its_branch_and_marks_and_opens() {
 fn with_the_main_folder_only_a_line_says_what_worktrees_are_for() {
     let mut s = with_worktrees(Vec::new());
     let note = |s: &AppState| tree_items(s).contains(&TreeItem::Note(NO_WORKTREES));
-    assert!(note(&s));
-    assert_eq!(section(&sections(&s), "Worktrees").count(), 0);
+    let link = TreeItem::Link(NEW_WORKTREE_LINK, RowAction::NewWorktree);
+    assert!(note(&s) && tree_items(&s).contains(&link));
+    // Counted like any other number of folders: the rows are what the number says.
+    let secs = sections(&s);
+    let sec = section(&secs, "Worktrees");
+    assert_eq!(
+        (sec.count(), labels_of(&sec.visible_rows(""))),
+        (1, vec!["shop"])
+    );
     s.filter = "x".to_owned();
     assert!(!note(&s), "the filter shows only what it finds");
     s.filter.clear();
@@ -476,5 +483,28 @@ fn a_branch_of_another_worktree_has_a_mark() {
         .collect();
     assert_eq!(marked.len(), 1);
     assert_eq!(marked[0].key, format!("b:{branch}"));
-    assert!(marked[0].tooltip().ends_with("\nChecked out in shop-x"));
+    assert!(
+        marked[0]
+            .tooltip()
+            .ends_with("\nIt is checked out in shop-x")
+    );
+}
+
+#[test]
+fn branches_have_a_menu_with_their_own_name() {
+    let s = with_worktrees(Vec::new());
+    let secs = sections(&s);
+    let menus = |title| -> Vec<&RowMenu> {
+        let rows = &section(&secs, title).rows;
+        rows.iter().filter_map(|r| r.menu.as_ref()).collect()
+    };
+    assert!(menus("Local").contains(&&RowMenu::Branch {
+        name: "main".to_owned(),
+        remote: None
+    }));
+    assert!(menus("Remote").contains(&&RowMenu::Branch {
+        name: "main".to_owned(),
+        remote: Some("origin".to_owned())
+    }));
+    assert_eq!(menus("Tags").len(), 0);
 }

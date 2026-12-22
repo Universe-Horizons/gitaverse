@@ -19,7 +19,7 @@ use crate::state::{AppState, Modal, Selection, Toast};
 use crate::store::{AppStore, StoreDeps};
 use crate::test_support::{FakeBridge, ManualExecutor, bridge_error, snapshot};
 use crate::worktrees::{
-    RemoveStage, WORKTREES_SECTION, Worktree, WorktreeAction, WorktreeField, WorktreeLoss,
+    Missing, RemoveStage, WORKTREES_SECTION, Worktree, WorktreeAction, WorktreeField, WorktreeLoss,
     WorktreeSource,
 };
 
@@ -160,6 +160,7 @@ fn removal(force: bool) -> RepoOp {
         force,
         delete_branch: false,
         force_delete_branch: false,
+        agreed: String::new(),
     }
 }
 
@@ -170,7 +171,7 @@ fn an_opened_repository_lists_its_worktrees_and_counts_the_others_two_at_a_time(
     let mut list = three();
     list.push(row("/home/ana/code/shop-a", "a"));
     list.push(Worktree {
-        missing: Some("gone".to_owned()),
+        missing: Some(Missing::NoFolder),
         ..row("/gone/shop-b", "b")
     });
     let s = shop_with(&list);
@@ -311,7 +312,7 @@ fn a_worktree_opens_beside_the_tab_of_its_repository_and_then_its_tab_is_shown()
 #[test]
 fn a_missing_worktree_says_why_it_does_not_open() {
     let mut list = three();
-    list[1].missing = Some("gone".to_owned());
+    list[1].missing = Some(Missing::NoFolder);
     let s = shop_with(&list);
     s.act(|st| st.open_worktree(LOGIN));
     assert_eq!(s.last_toast().msg, "shop-login can't be opened");
@@ -367,11 +368,12 @@ fn a_branch_of_another_worktree_is_not_asked_of_git() {
 #[test]
 fn a_branch_of_a_missing_worktree_offers_to_clean_up() {
     let mut list = three();
-    list[1].missing = Some("gone".to_owned());
+    list[1].missing = Some(Missing::NoFolder);
     let s = shop_with(&list);
     s.act(|st| st.checkout_branch("feature/login", CheckoutPolicy::Refuse));
     let toast = s.last_toast();
-    assert!(toast.msg.ends_with("but its folder isn't there"));
+    assert!(toast.msg.ends_with("but it can't be used"));
+    assert!(toast.fix.unwrap().starts_with("The folder isn't there: "));
     toast.actions[0].run.run();
     assert!(s.st().confirm.as_ref().unwrap().body.contains(LOGIN));
 }
@@ -415,6 +417,7 @@ fn a_new_worktree_is_made_in_the_suggested_folder_and_opens() {
     assert_eq!((s.st().modal, &s.st().new_worktree), (None, &None));
     assert_eq!(s.tabs(), ["shop", "shop-fix-totals-2"]);
     assert_eq!(s.active(), "shop-fix-totals-2");
+    assert_eq!(s.st().reveal_worktree.as_deref(), Some(made));
     // The new tab has its own history, so an Undo here would not undo the creation.
     assert!(s.st().toasts.iter().all(|t| !t.undo));
 }
@@ -455,6 +458,12 @@ fn what_is_wrong_stays_in_the_dialog() {
     s.act(AppStore::submit_new_worktree);
     assert_eq!(form().error.as_deref(), Some("git said no"));
     assert!(!form().running);
+    // What is about the place is said at the folder.
+    let place = "This is inside shop, so it would show up as a new file there.";
+    s.bridge.lock().next_run = Some(Err(bridge_error("PreconditionFailed", place)));
+    s.act(AppStore::submit_new_worktree);
+    assert_eq!(form().errors[&WorktreeField::Folder], place);
+    assert_eq!(form().error, None);
     s.act(AppStore::close_modal);
     assert_eq!((s.st().modal, &s.st().new_worktree), (None, &None));
 }
@@ -611,6 +620,7 @@ fn the_branch_goes_only_when_asked_and_with_force_only_when_its_commits_were_nam
             force: false,
             delete_branch: true,
             force_delete_branch: true,
+            agreed: String::new(),
         }]
     );
 }
@@ -786,6 +796,22 @@ fn a_worktree_s_menu_closes_with_the_others() {
 }
 
 #[test]
+fn a_branch_s_menu_closes_with_the_others() {
+    let s = shop();
+    s.act(|st| st.open_worktree_menu(LOGIN, 10.0, 20.0));
+    s.act(|st| st.open_branch_menu("topic", Some("origin"), 10.0, 20.0));
+    assert!(s.st().worktree_menu.is_none());
+    assert!(s.st().menu_or_overlay_open());
+    let name = s.st().branch_menu.as_ref().unwrap().full_name();
+    assert_eq!(name, "origin/topic");
+    s.act(AppStore::close_menus);
+    assert!(s.st().branch_menu.is_none());
+    s.act(|st| st.open_branch_menu("main", None, 10.0, 20.0));
+    assert!(s.store.close_all_overlays());
+    assert!(s.st().branch_menu.is_none());
+}
+
+#[test]
 fn the_tab_of_a_linked_worktree_names_its_repository() {
     let s = shop();
     s.act(|st| st.open_worktree(LOGIN));
@@ -799,7 +825,7 @@ fn the_tab_of_a_linked_worktree_names_its_repository() {
 #[test]
 fn the_palette_makes_and_opens_worktrees() {
     let mut list = three();
-    list[2].missing = Some("gone".to_owned());
+    list[2].missing = Some(Missing::NoFolder);
     let s = shop_with(&list);
     let items = s.store.palette_items();
     let worktrees: Vec<&str> = items
@@ -881,10 +907,10 @@ fn locking_takes_an_optional_reason() {
 #[test]
 fn clean_up_asks_again_when_another_one_is_missing_by_then() {
     let mut list = three();
-    list[1].missing = Some("gone".to_owned());
+    list[1].missing = Some(Missing::NoFolder);
     let s = shop_with(&list);
     s.act(AppStore::ask_clean_up_worktrees);
-    list[2].missing = Some("gone".to_owned());
+    list[2].missing = Some(Missing::NoFolder);
     s.list(&list);
     s.act(AppStore::run_confirm);
     assert!(s.bridge.ops().is_empty());
@@ -911,5 +937,184 @@ fn warnings_of_a_removal_are_shown() {
     assert_eq!(
         s.st().repo.as_ref().unwrap().operation.kind,
         OperationKind::None
+    );
+}
+
+// ---------------------------------------------------------------------- what comes late
+
+#[test]
+fn an_agent_that_commits_all_the_time_does_not_stop_the_counting() {
+    let mut list = three();
+    for n in 0..4 {
+        list.push(row(&format!("/home/ana/code/shop-z{n}"), &format!("z{n}")));
+    }
+    let s = shop_with(&list[..1]);
+    s.list(&list);
+    {
+        let mut b = s.bridge.lock();
+        b.worktrees.hold_changes = true;
+        b.worktrees.changes = list.iter().map(|w| (w.path.clone(), 1)).collect();
+        b.worktrees.changes_calls.clear();
+    }
+    for round in 0..3 {
+        // A commit in between: the list is read again while the folders are being counted.
+        s.bridge.emit_changed("r1");
+        s.ex.settle();
+        s.bridge.emit_changed("r1");
+        s.ex.settle();
+        s.bridge.lock().worktrees.changes_held[round].open();
+        s.ex.settle();
+    }
+    let st = s.st();
+    let rows = &st.active_worktrees().unwrap().list;
+    assert!(rows[1..].iter().all(|w| w.changes == Some(1)), "{rows:?}");
+    let mut counted = s.bridge.lock().worktrees.changes_calls.concat();
+    counted.sort();
+    counted.dedup();
+    assert_eq!(counted.len(), 6);
+    assert_eq!(s.bridge.lock().worktrees.changes_calls.len(), 3);
+}
+
+#[test]
+fn a_late_answer_does_not_change_a_later_question_or_a_running_removal() {
+    let s = shop();
+    s.losses([changed("first.txt"), clean(), clean()]);
+    s.bridge.lock().worktrees.hold_losses = true;
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.act(AppStore::close_modal);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    let open = |n: usize| {
+        s.bridge.lock().worktrees.losses_held[n].open();
+        s.ex.settle();
+    };
+    open(1);
+    let question = || s.st().remove_worktree.clone().unwrap();
+    assert_eq!(question().stage, RemoveStage::Asking);
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(question().stage, RemoveStage::Removing);
+    open(0);
+    assert_eq!(question().stage, RemoveStage::Removing);
+    assert!(question().loss.unstaged.is_empty());
+    open(2);
+    assert_eq!(s.bridge.ops(), [removal(false)]);
+}
+
+#[test]
+fn a_removal_that_waited_asks_again_when_the_folder_changed_meanwhile() {
+    let s = shop();
+    let marked = |mark: &str| WorktreeLoss {
+        fingerprint: mark.to_owned(),
+        ..changed("a.txt")
+    };
+    // The third read says the same in words; only the core knows what changed meanwhile.
+    s.losses([marked("one"), marked("one"), marked("two")]);
+    s.bridge.lock().next_run = Some(Err(bridge_error("Stale", "The folder changed")));
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.act(AppStore::confirm_remove_worktree);
+    let agreed = |s: &Shop| match s.bridge.ops().pop() {
+        Some(RepoOp::WorktreeRemove { agreed, .. }) => agreed,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(agreed(&s), "one");
+    assert!(s.st().remove_worktree.as_ref().unwrap().again);
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(agreed(&s), "two");
+    assert_eq!(s.st().modal, None);
+}
+
+#[test]
+fn a_worktree_made_inside_while_the_question_is_open_stops_the_removal() {
+    let s = shop();
+    let holds = WorktreeLoss {
+        worktrees: vec!["/home/ana/code/shop-login/inner".to_owned()],
+        ..clean()
+    };
+    s.losses([clean(), holds]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.act(AppStore::confirm_remove_worktree);
+    assert!(s.bridge.ops().is_empty());
+    assert_eq!(s.st().modal, None);
+    assert_eq!(
+        s.last_toast().msg,
+        "The worktree inner is inside the folder of shop-login"
+    );
+}
+
+/// Another repository, `books`, open in the tab in front.
+fn open_books(s: &Shop) {
+    let path = "/home/ana/code/books";
+    s.bridge.lock().open_by_path.insert(
+        path.to_owned(),
+        Ok(RepoSnapshot {
+            repo_id: "books".to_owned(),
+            path: path.to_owned(),
+            name: "books".to_owned(),
+            ..snapshot()
+        }),
+    );
+    s.ex.run(s.store.open_repository(path));
+    assert_eq!(s.active(), "books");
+}
+
+#[test]
+fn the_buttons_of_a_toast_stay_with_their_repository() {
+    let mut list = three();
+    list[2].missing = Some(Missing::NoFolder);
+    let s = shop_with(&list);
+    s.act(|st| st.checkout_branch("feature/login", CheckoutPolicy::Refuse));
+    let open = s.last_toast().actions[0].run.clone();
+    s.act(|st| st.checkout_branch("feature/cart", CheckoutPolicy::Refuse));
+    let clean_up = s.last_toast().actions[0].run.clone();
+    open_books(&s);
+    clean_up.run();
+    s.ex.settle();
+    assert!(s.st().confirm.as_ref().unwrap().body.contains(CART));
+    s.act(AppStore::run_confirm);
+    assert_eq!(s.bridge.lock().op_repos, ["r1"]);
+    open.run();
+    s.ex.settle();
+    assert_eq!(s.active(), "shop-login");
+    assert_eq!(s.tabs(), ["shop", "shop-login", "books"]);
+    // Once that repository is closed there is nothing to clean up any more.
+    s.act(|st| st.close_tab(0));
+    clean_up.run();
+    s.ex.settle();
+    assert!(s.last_toast().msg.contains("is closed"));
+}
+
+#[test]
+fn the_commits_of_a_missing_worktree_can_be_kept_on_a_branch() {
+    let mut list = three();
+    list[1] = Worktree {
+        branch: None,
+        head: Some("0123456789abcdef0123456789abcdef01234567".to_owned()),
+        missing: Some(Missing::NoFolder),
+        loose_commits: Some(2),
+        ..list[1].clone()
+    };
+    let s = shop_with(&list);
+    s.act(AppStore::ask_clean_up_worktrees);
+    let confirm = s.st().confirm.clone().unwrap();
+    assert!(confirm.danger);
+    assert_eq!(confirm.label, "Lose the commits");
+    assert_eq!(confirm.alternative.unwrap().label, "Keep on a branch");
+    let branch = RepoOp::CreateBranch {
+        name: "kept-shop-login".to_owned(),
+        at: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+        checkout: false,
+    };
+    // Without its branch nothing is forgotten.
+    s.bridge.lock().next_run = Some(Err(bridge_error("Git", "no space")));
+    s.act(AppStore::run_confirm_alternative);
+    assert_eq!(s.bridge.ops(), std::slice::from_ref(&branch));
+    s.act(AppStore::ask_clean_up_worktrees);
+    s.act(AppStore::run_confirm_alternative);
+    assert_eq!(
+        s.bridge.ops(),
+        [branch.clone(), branch, RepoOp::WorktreePrune]
+    );
+    assert_eq!(
+        s.last_toast().msg,
+        "Git forgot the worktree shop-login. The commits are on kept-shop-login"
     );
 }

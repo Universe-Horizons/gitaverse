@@ -244,6 +244,8 @@ pub struct FakeState {
     pub held: Vec<Gate>,
     /// Operations run, in order (TS `ops`).
     pub ops: Vec<RepoOp>,
+    /// The repository of each operation run, in order.
+    pub op_repos: Vec<String>,
     /// Calls of `launch_paths`.
     pub launch_paths_calls: usize,
     /// Calls of `pick_folder`.
@@ -702,6 +704,11 @@ pub struct FakeWorktrees {
     pub losses: VecDeque<BridgeResult<WorktreeLoss>>,
     /// `worktree_loss` calls: the folders.
     pub loss_calls: Vec<String>,
+    /// While true, `worktree_loss` answers (with what it would answer when called) only once its
+    /// gate in `losses_held` is opened.
+    pub hold_losses: bool,
+    /// The gates of the held answers, in call order.
+    pub losses_held: Vec<Gate>,
     /// The folders `free_folder` finds something at.
     pub occupied: Vec<String>,
 }
@@ -1131,6 +1138,7 @@ impl FakeBridge {
                 hold: false,
                 held: Vec::new(),
                 ops: Vec::new(),
+                op_repos: Vec::new(),
                 launch_paths_calls: 0,
                 pick_folder_calls: 0,
                 recents_calls: 0,
@@ -1762,13 +1770,14 @@ impl GitBridge for FakeBridge {
 
     fn run(
         &self,
-        _repo_id: String,
+        repo_id: String,
         op: RepoOp,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<OpOutcome>> {
         let mut s = self.lock();
         s.token("run", &opts);
         s.ops.push(op);
+        s.op_repos.push(repo_id);
         let result = s.next_run.take().unwrap_or_else(|| {
             Ok(OpOutcome {
                 message: String::new(),
@@ -1822,7 +1831,8 @@ impl GitBridge for FakeBridge {
         } else {
             w.losses.front().cloned()
         };
-        ready(next.unwrap_or_else(|| Ok(WorktreeLoss::default())))
+        let next = next.unwrap_or_else(|| Ok(WorktreeLoss::default()));
+        answer(w.hold_losses, &mut w.losses_held, next)
     }
 
     fn free_folder(

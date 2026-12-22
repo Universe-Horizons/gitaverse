@@ -1090,6 +1090,13 @@ fn undo_and_redo_use_the_journal_labels() {
     r.store.redo();
     r.settle();
     assert_eq!(r.ops(), [RepoOp::Undo, RepoOp::Redo]);
+    // An undo that is refused says why (a new worktree that has files by now, for one).
+    let why = "The worktree shop-login has files that would be lost: notes.txt";
+    r.bridge.lock().next_run = Some(Err(bridge_error("PreconditionFailed", why)));
+    r.store.undo();
+    r.settle();
+    let t = r.last_toast();
+    assert_eq!((t.kind, t.msg.as_str()), (Some(ToastKind::Error), why));
 }
 
 #[test]

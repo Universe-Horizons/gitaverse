@@ -350,9 +350,66 @@ fn action_of<'a>(entries: &'a [MenuEntry], label: &str) -> &'a MenuAction {
         .unwrap_or_else(|| panic!("no entry {label}"))
 }
 
+/// Why the entry `label` is off.
+fn off(entries: &[MenuEntry], label: &str) -> Option<String> {
+    entries.iter().find_map(|e| match e {
+        MenuEntry::Item { label: l, off, .. } if l == label => off.clone(),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_branch_of_the_left_panel_has_its_own_menu() {
+    let mut s = real(demo());
+    let local = |name: &str, current| gitaverse_ui_model::LocalBranch {
+        name: name.to_owned(),
+        at: String::new(),
+        current,
+        upstream: None,
+        ahead: 0,
+        behind: 0,
+        lane: None,
+    };
+    s.repo.as_mut().unwrap().branches = vec![local("main", true), local("fix/tax", false)];
+    let menu = |name: &str, remote: Option<&str>| {
+        let branch = BranchMenu {
+            x: 1.0,
+            y: 2.0,
+            name: name.to_owned(),
+            remote: remote.map(str::to_owned),
+        };
+        branch_row_menu(&s, &branch)
+    };
+    assert_eq!(
+        action_of(&menu("main", None), "New worktree from here…"),
+        &MenuAction::NewWorktreeAt("main".to_owned())
+    );
+    assert_eq!(menu("main", None).len(), 1);
+    let new = "Open in a new worktree…";
+    assert_eq!(
+        action_of(&menu("fix/tax", None), new),
+        &MenuAction::NewWorktreeFor("fix/tax".to_owned())
+    );
+    // A remote branch stands for its local one, and gets one when there is none.
+    let remote = menu("fix/tax", Some("origin"));
+    assert_eq!(
+        action_of(&remote, new),
+        &MenuAction::NewWorktreeFor("fix/tax".to_owned())
+    );
+    assert_eq!(
+        action_of(&remote, "Checkout origin/fix/tax"),
+        &MenuAction::CheckoutBranch("fix/tax".to_owned())
+    );
+    assert_eq!(
+        action_of(&menu("topic", Some("origin")), new),
+        &MenuAction::NewWorktreeFor("origin/topic".to_owned())
+    );
+}
+
 #[test]
 fn a_branch_goes_to_its_worktree_or_gets_one() {
-    let s = demo();
+    let mut s = demo();
+    s.lanes[lane::OAUTH].kind = Some(LaneKind::Local);
     // Another folder has it: its worktree opens.
     let open = action_of(&branch_menu(&s, lane::OAUTH), "Open its worktree").clone();
     let MenuAction::Worktree { action, path } = open else {
@@ -360,6 +417,21 @@ fn a_branch_goes_to_its_worktree_or_gets_one() {
     };
     assert_eq!(action, WorktreeAction::Open);
     assert!(path.ends_with("/gitaverse-demo-oauth"));
+    // Until then git refuses to check it out or delete it here.
+    for menu in [
+        branch_menu(&s, lane::OAUTH),
+        real_branch_menu(&s, lane::OAUTH),
+    ] {
+        for label in ["Checkout feature/oauth-login", "Delete branch…"] {
+            assert_eq!(
+                off(&menu, label).as_deref(),
+                Some("Checked out in gitaverse-demo-oauth"),
+                "{label}"
+            );
+        }
+    }
+    let free = branch_menu(&s, lane::CRLF);
+    assert_eq!(off(&free, "Delete branch…"), None);
     // The branch here can't be in a second folder, but a new one can start at it.
     assert_eq!(
         action_of(&branch_menu(&s, lane::DEVELOP), "New worktree from here…"),
@@ -418,10 +490,10 @@ fn the_menu_of_a_worktree_says_what_is_off_and_why() {
         ]
     );
     let off = |e: &MenuEntry| match e {
-        MenuEntry::Item { off, .. } => *off,
+        MenuEntry::Item { off, .. } => off.clone(),
         MenuEntry::Separator => None,
     };
-    assert_eq!(off(&entries[0]), Some("This tab shows it"));
+    assert_eq!(off(&entries[0]).as_deref(), Some("This tab shows it"));
     assert_eq!(off(&entries[3]), None);
     assert!(entries[6].danger() && off(&entries[6]).is_some());
 }

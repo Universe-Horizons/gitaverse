@@ -74,7 +74,7 @@ fn a_row_says_where_it_stands_and_what_it_cannot_do() {
     assert_eq!(w.place(), "0123456");
     w.is_current = true;
     assert_eq!(w.why_not_remove(), Some(REMOVE_CURRENT));
-    w.missing = Some("gone".to_owned());
+    w.missing = Some(Missing::NoFolder);
     assert_eq!(w.why_not_open(), Some(OPEN_MISSING));
     let bare = Worktree {
         is_bare: true,
@@ -108,7 +108,7 @@ fn the_folder_is_suggested_where_the_other_worktrees_live() {
     assert_eq!(suggest(&["/tmpfiles/a"], "fix"), "/tmpfiles/shop-fix");
     // A missing one says nothing about where they live.
     let mut w = list(&["/gone/a"]);
-    w.list[1].missing = Some("gone".to_owned());
+    w.list[1].missing = Some(Missing::NoFolder);
     assert_eq!(suggested_folder(&w, "/code/shop", "fix"), "/code/shop-fix");
     // Before the list is read, the repository's own path is used.
     let none = Worktrees::default();
@@ -146,7 +146,7 @@ fn the_dialog_offers_local_branches_then_the_remote_ones_without_one() {
         .collect();
     // `origin/main` has a local branch of its name.
     assert_eq!(names, [("main", false), ("origin/topic", true)]);
-    assert_eq!(choices[0].used_by.as_deref(), Some("shop"));
+    assert_eq!(choices[0].used_by.as_deref(), Some("checked out in shop"));
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn the_form_says_in_words_what_is_wrong_with_each_field() {
     f.branch = "main".to_owned();
     assert_eq!(
         f.source(&repo, &list).unwrap_err()[&WorktreeField::Branch],
-        "main is checked out in the worktree shop."
+        "main is checked out in shop."
     );
     f.branch = "origin/topic".to_owned();
     assert_eq!(f.branch_name(&repo), "topic");
@@ -236,7 +236,10 @@ fn the_question_names_everything_that_is_lost() {
             commits: 1,
             branch_commits: 3,
             settings: files(&[".env"]),
-            ignored: files(&["target/"]),
+            unwatched: files(&["config/local.toml"]),
+            ignored: files(&["photos/", "data/"]),
+            unread: files(&["data/"]),
+            build: files(&["target/"]),
             nested: files(&["lib/x"]),
             submodule_data: true,
             ..WorktreeLoss::default()
@@ -254,15 +257,27 @@ fn the_question_names_everything_that_is_lost() {
             "1 staged file: s",
             "1 new file: new.txt",
             "2 files with conflicts: x, y",
+            "1 changed file that git was told not to look at: config/local.toml",
             "The rebase in progress",
             "1 commit that no branch, tag or remote has",
             "The commit message written in its tab",
             "1 other repository inside it: lib/x",
             "The repositories of its submodules",
             "Local settings that git ignores: .env",
-            "Other ignored files, such as build output: target/",
+            "Other files that git ignores: photos/",
+            "1 ignored folder that could not be looked through completely: data/",
         ]
     );
+    assert_eq!(q.made_again().unwrap(), "Build output: target/");
+    assert_eq!(
+        q.branch_stays().unwrap(),
+        "The branch feature/login and its commits stay."
+    );
+    let with_branch = RemoveWorktree {
+        delete_branch: true,
+        ..q.clone()
+    };
+    assert_eq!(with_branch.branch_stays(), None);
     assert_eq!(q.undo_note(), Some(UNDO_COMMITTED));
     assert_eq!(q.branch(), Some("feature/login"));
     assert_eq!(
@@ -295,6 +310,8 @@ fn a_clean_missing_or_unreadable_worktree_has_its_own_words() {
             .contains("doesn't remove it. Permission denied.")
     );
     assert!(!unreadable.can_remove());
+    assert_eq!(unreadable.title(), "Can't remove shop-login");
+    assert_eq!(unreadable.close_button(), "Close");
 }
 
 /// Something that changes while the question is open.
@@ -327,13 +344,21 @@ fn a_yes_covers_only_what_the_question_named() {
         change(&mut now);
         now
     };
-    let new: [(&str, Change); 9] = [
+    let new: [(&str, Change); 13] = [
         ("a new file", |l| l.untracked = files(&["two"])),
         ("a conflict", |l| l.conflicted = files(&["two"])),
         ("settings", |l| l.settings = files(&[".env"])),
-        ("the first build output", |l| {
-            l.ignored = files(&["target/"]);
+        ("an ignored file", |l| l.ignored = files(&["photos/"])),
+        ("a folder not looked through", |l| {
+            l.unread = files(&["data/"]);
         }),
+        ("a change git was told not to look at", |l| {
+            l.unwatched = files(&["two"]);
+        }),
+        ("another worktree inside", |l| {
+            l.worktrees = files(&["/wt/inner"]);
+        }),
+        ("the lock", |l| l.locked = true),
         ("a repository inside", |l| l.nested = files(&["lib"])),
         ("an operation", |l| l.operation = OperationKind::Merge),
         ("a commit", |l| l.head = Some("b".to_owned())),
@@ -343,6 +368,10 @@ fn a_yes_covers_only_what_the_question_named() {
     for (what, change) in new {
         assert!(!named.covers(&more(change), false), "{what}");
     }
+    assert!(
+        named.covers(&more(|l| l.build = files(&["target/"])), false),
+        "build output is made again"
+    );
     // The branch matters only when it goes too.
     let mut other_branch = named.clone();
     other_branch.commits = 0;
@@ -354,20 +383,31 @@ fn a_yes_covers_only_what_the_question_named() {
 #[test]
 fn clean_up_lists_the_missing_ones_and_leaves_locked_ones() {
     let mut w = list(&["/wt/a", "/wt/b", "/wt/c"]);
-    w.list[1].missing = Some("gone".to_owned());
-    w.list[2].missing = Some("gone".to_owned());
+    w.list[1].missing = Some(Missing::NoFolder);
+    w.list[2].missing = Some(Missing::NoFolder);
     w.list[2].locked = true;
     let missing: Vec<Worktree> = w.to_clean_up().cloned().collect();
     assert_eq!(missing.len(), 1);
     let text = clean_up_text(&missing);
-    assert!(text.contains("\n/wt/a\n"), "{text}");
-    assert!(text.contains("disk that isn't connected"), "{text}");
+    assert_eq!(
+        text,
+        "Git forgets this worktree; no file is deleted.\n\n/wt/a\n\nThe branch stays. If its \
+         disk isn't connected, connect it first. If you moved the folder, run “git worktree \
+         repair” in it instead. This can't be undone."
+    );
+    assert_eq!(clean_up_title(&missing), "Clean up the missing worktree?");
+    w.list[2].locked = false;
+    let missing: Vec<Worktree> = w.to_clean_up().cloned().collect();
+    let text = clean_up_text(&missing);
+    assert!(text.contains("\n/wt/a\n/wt/b\n"), "{text}");
+    assert!(text.contains("The branches stay."), "{text}");
+    assert_eq!(clean_up_title(&missing), "Clean up missing worktrees?");
 }
 
 #[test]
 fn only_what_nothing_brings_back_counts_as_lost() {
     let q = asking(WorktreeLoss {
-        ignored: files(&["target"]),
+        build: files(&["target"]),
         has_submodules: true,
         branch: Some("fix".to_owned()),
         branch_commits: 1,
@@ -383,6 +423,10 @@ fn only_what_nothing_brings_back_counts_as_lost() {
     for loss in [
         WorktreeLoss {
             settings: files(&[".env"]),
+            ..WorktreeLoss::default()
+        },
+        WorktreeLoss {
+            ignored: files(&["photos/"]),
             ..WorktreeLoss::default()
         },
         WorktreeLoss {
@@ -444,7 +488,7 @@ fn the_menu_says_why_an_action_is_off() {
         ]
     );
     let mut missing = row("/code/gone", "x");
-    missing.missing = Some("gone".to_owned());
+    missing.missing = Some(Missing::NoFolder);
     assert_eq!(
         menu(&missing),
         [
@@ -477,7 +521,7 @@ fn a_row_says_its_marks_in_words() {
         "/code/login\nbranch feature/login · 3 changed files · locked: on a USB disk"
     );
     let mut gone = row("/code/gone", "");
-    gone.missing = Some("gone".to_owned());
+    gone.missing = Some(Missing::NoFolder);
     gone.locked = true;
     assert_eq!(
         gone.in_words(),
@@ -538,4 +582,121 @@ fn the_filter_and_the_arrows_skip_the_branches_that_are_taken() {
     assert_eq!(chosen_after_filter(&feature, ""), "");
     let taken = matching_branches(&all, "login");
     assert_eq!(chosen_after_filter(&taken, "fix/tax"), "");
+}
+
+#[test]
+fn cleaning_up_names_the_commits_that_would_be_lost() {
+    let missing = |path: &str, loose| Worktree {
+        missing: Some(Missing::NoFolder),
+        loose_commits: loose,
+        ..row(path, "")
+    };
+    let none = [missing("/wt/a", Some(0))];
+    assert!(!clean_up_text(&none).contains("commit"));
+    assert_eq!(with_loose_commits(&none).count(), 0);
+    let text = clean_up_text(&[missing("/wt/a", Some(1))]);
+    assert!(
+        text.contains("1 commit of a is on no branch and is lost: 0123456."),
+        "{text}"
+    );
+    let some = [missing("/wt/b", Some(3)), missing("/wt/c", None)];
+    let text = clean_up_text(&some);
+    assert!(
+        text.contains("3 commits of b are on no branch and are lost, the last one is 0123456."),
+        "{text}"
+    );
+    assert!(
+        text.contains("c stands on the commit 0123456; whether a branch has it can't be read."),
+        "{text}"
+    );
+    assert_eq!(with_loose_commits(&some).count(), 2);
+    assert_eq!(kept_branch_name(&some[0], &[]), "kept-b");
+    assert_eq!(
+        kept_branch_name(&some[0], &files(&["kept-b", "kept-b-2"])),
+        "kept-b-3"
+    );
+}
+
+#[test]
+fn a_folder_that_is_a_link_or_lost_its_connection_says_so() {
+    let mut w = row("/code/login", "feature/login");
+    w.missing = Some(Missing::Unlinked);
+    assert_eq!(
+        w.why_not_open(),
+        Some("This folder is no longer connected to the repository")
+    );
+    // The folder is there, so it can still be looked at.
+    assert_eq!(
+        menu(&w)[1..],
+        [
+            "Open in terminal",
+            "Reveal in file browser",
+            "Copy path",
+            "Lock",
+            "Clean up…"
+        ]
+    );
+    // What is in a link belongs to another worktree: neither removed nor forgotten.
+    w.missing = Some(Missing::Link);
+    assert!(!w.is_forgettable());
+    assert_eq!(
+        menu(&w)[5],
+        "Remove… (This folder is a link to another worktree)"
+    );
+}
+
+#[test]
+fn a_branch_that_a_rebase_goes_back_to_is_in_use() {
+    let mut w = list(&["/code/shop-login"]);
+    w.list[1].branch = None;
+    w.list[1].held_branch = Some("main".to_owned());
+    w.list[0].branch = Some("other".to_owned());
+    let user = w.with_branch("main").unwrap();
+    assert_eq!(
+        user.in_use("main"),
+        "main is being rebased or bisected in the worktree shop-login"
+    );
+    assert!(
+        user.in_words().contains("a rebase or bisect of main"),
+        "{}",
+        user.in_words()
+    );
+    let choices = branch_choices(&repo(), &w);
+    assert_eq!(
+        choices[0].used_by.as_deref(),
+        Some("being rebased or bisected in shop-login")
+    );
+}
+
+#[test]
+fn a_name_that_clashes_with_a_group_of_branches_is_named() {
+    let mut repo = repo();
+    repo.branches[0].name = "feature/login".to_owned();
+    let mut f = NewWorktree::at("r1", "feature/login");
+    f.folder = "/code/shop-fix".to_owned();
+    let mut why = |name: &str| {
+        f.name = name.to_owned();
+        f.source(&repo, &list(&[]))
+            .err()
+            .map(|e| e[&WorktreeField::Name].clone())
+    };
+    assert_eq!(
+        why("feature").unwrap(),
+        "feature can't be used, because the branch feature/login exists."
+    );
+    assert_eq!(
+        why("feature/login/form").unwrap(),
+        "feature/login/form can't be used, because the branch feature/login exists."
+    );
+    assert_eq!(why("feature/log"), None);
+    assert_eq!(why("feature/login-2"), None);
+    // The local name of a remote branch too.
+    repo.branches[0].name = "topic/one".to_owned();
+    f.new_branch = false;
+    f.branch = "origin/topic".to_owned();
+    let errors = f.source(&repo, &list(&[])).unwrap_err();
+    assert_eq!(
+        errors[&WorktreeField::Branch],
+        "topic can't be used, because the branch topic/one exists."
+    );
 }

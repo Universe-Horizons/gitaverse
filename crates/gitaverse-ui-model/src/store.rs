@@ -78,8 +78,8 @@ use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, EventBus, Rele
 
 use self::repos::Loaded;
 use crate::bridge::{
-    BridgeEvent, BridgeResult, ChangedAreas, GitBridge, OpOutcome, OperationKind, RepoGenerations,
-    RepoOp,
+    BridgeError, BridgeEvent, BridgeResult, ChangedAreas, GitBridge, OpOutcome, OperationKind,
+    RepoGenerations, RepoOp,
 };
 use crate::state::{AppState, Callback, Operation, Tab, Toast, ToastKind, ToastOptions};
 
@@ -295,6 +295,9 @@ struct Inner {
     /// The running read of each repository's worktrees, by repository id (Rust addition,
     /// F-066): it stops when the tab closes.
     worktree_loads: HashMap<String, worktrees::WorktreeLoad>,
+    /// The running count of the changes in each repository's worktrees, by repository id: a list
+    /// that is read again only adds to it.
+    worktree_counts: HashMap<String, worktrees::WorktreeCount>,
     /// The repositories in background tabs whose worktrees changed: read again when shown.
     worktrees_stale: HashSet<String>,
 }
@@ -376,7 +379,7 @@ struct ChurnLoad {
 }
 
 /// What a failed operation does instead of the error toast (TS `RunOptions.onFail`).
-type FailHandler = Box<dyn FnOnce(&AppStore, String) + Send>;
+type FailHandler = Box<dyn FnOnce(&AppStore, BridgeError) + Send>;
 /// The body of a repeating timer.
 type Tick = Arc<dyn Fn(&AppStore) + Send + Sync>;
 /// What runs when a simulated operation completes.
@@ -537,6 +540,7 @@ impl AppStore {
             tokens.extend(Self::take_folder_tokens(&mut inner));
             tokens.extend(inner.arch.take_tokens());
             tokens.extend(inner.worktree_loads.drain().map(|(_, l)| l.token));
+            tokens.extend(inner.worktree_counts.drain().map(|(_, c)| c.token));
             (
                 (
                     inner.op_timer.take(),
@@ -1052,7 +1056,7 @@ impl AppStore {
                 self.end_load(repo_id, asked, order, None, ChangedAreas::ALL);
                 tracing::debug!(code = %e.code, "ui.store.operationFailed");
                 if let Some(on_fail) = o.on_fail {
-                    on_fail(self, e.message);
+                    on_fail(self, e);
                 } else {
                     self.error(e.message, ToastOptions::default());
                 }

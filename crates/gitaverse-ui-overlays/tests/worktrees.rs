@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error, snapshot};
 use gitaverse_ui_model::{
-    Modal, RemoveStage, RepoOp, RepoSnapshot, Worktree, WorktreeAction, WorktreeField,
+    Missing, Modal, RemoveStage, RepoOp, RepoSnapshot, Worktree, WorktreeAction, WorktreeField,
     WorktreeLoss, WorktreeMenu, WorktreeSource,
 };
 use gpui::TestAppContext;
@@ -37,7 +37,7 @@ fn bridge() -> Arc<FakeBridge> {
     {
         let mut b = bridge.lock();
         let gone = Worktree {
-            missing: Some("the folder isn't there".to_owned()),
+            missing: Some(Missing::NoFolder),
             ..row(GONE, "old")
         };
         let list = vec![row(SHOP, "main"), row(LOGIN, "feature/login"), gone];
@@ -248,6 +248,7 @@ fn the_question_starts_on_cancel_and_names_what_is_lost(cx: &mut TestAppContext)
     assert!(w.has("dialog-remove-worktree"));
     assert!(w.has("remove-lost-0") && w.has("remove-lost-1"));
     assert!(!w.has("remove-lost-2"));
+    assert!(!w.has("remove-build"));
     assert!(cancel_has_focus(&mut w));
     // Enter on Cancel changes nothing.
     w.press("enter");
@@ -267,6 +268,7 @@ fn a_clean_one_says_so_and_keeps_its_branch(cx: &mut TestAppContext) {
         force: false,
         delete_branch: false,
         force_delete_branch: false,
+        agreed: String::new(),
     }));
     assert!(w.st().modal.is_none());
 }
@@ -282,8 +284,9 @@ fn the_branch_goes_only_when_it_is_ticked(cx: &mut TestAppContext) {
     );
     let q = |w: &Win<'_>| w.st().remove_worktree.clone().unwrap();
     assert!(!q(&w).delete_branch);
-    assert!(w.has("remove-branch-note"));
+    assert!(w.has("remove-branch-note") && w.has("remove-branch-stays"));
     w.click("check-remove-branch");
+    assert!(!w.has("remove-branch-stays"));
     assert!(q(&w).delete_branch && q(&w).loses());
     w.click("check-remove-branch");
     assert!(!q(&w).delete_branch);
@@ -368,4 +371,67 @@ fn the_demo_has_the_dialog_and_says_what_it_can_not_do(cx: &mut TestAppContext) 
     w.click("button-worktree-create");
     assert!(w.st().modal.is_none());
     assert!(w.toasts().iter().any(|t| t.contains("demo")));
+}
+
+#[gpui::test]
+fn build_output_is_named_apart_from_what_is_lost(cx: &mut TestAppContext) {
+    let mut w = asked(
+        cx,
+        WorktreeLoss {
+            build: vec!["target/".to_owned()],
+            ..clean()
+        },
+    );
+    assert!(w.has("remove-clean") && w.has("remove-build"));
+    assert!(!w.has("remove-lost-0"));
+    assert!(!w.st().remove_worktree.as_ref().unwrap().loses());
+}
+
+#[gpui::test]
+fn commits_of_a_missing_worktree_are_kept_with_a_second_button(cx: &mut TestAppContext) {
+    let b = bridge();
+    if let Some(Ok(list)) = b.lock().worktrees.lists.get_mut("r1") {
+        list[2].branch = None;
+        list[2].head = Some("0123456789abcdef0123456789abcdef01234567".to_owned());
+        list[2].loose_commits = Some(1);
+    }
+    let mut w = open(cx, Some(b));
+    w.click(&format!("repo-row-{SHOP}"));
+    w.store.ask_clean_up_worktrees();
+    w.settle();
+    assert!(cancel_has_focus(&mut w));
+    // The three buttons fit side by side in the dialog.
+    let dialog = w.bounds("dialog-confirm");
+    let first = w.bounds("button-dialog-cancel");
+    assert!(first.left() >= dialog.left(), "{first:?} {dialog:?}");
+    w.click("button-confirm-other");
+    let [RepoOp::CreateBranch { name, .. }, RepoOp::WorktreePrune] = &ops(&w)[..] else {
+        panic!("{:?}", ops(&w));
+    };
+    assert_eq!(name, "kept-shop-old");
+}
+
+#[gpui::test]
+fn the_menu_of_a_branch_in_the_panel_checks_it_out_or_gives_it_a_worktree(cx: &mut TestAppContext) {
+    let mut w = shop(cx);
+    // Another worktree has it: it can only be opened there.
+    w.store.open_branch_menu("feature/login", None, 60.0, 60.0);
+    w.settle();
+    w.click("menu-item-ctx-Checkout feature/login");
+    assert!(w.st().branch_menu.is_some(), "an entry that is off stays");
+    assert_eq!(ops(&w), []);
+    assert!(w.has("menu-item-ctx-Open its worktree"));
+    w.store.open_branch_menu("fix/footer", None, 60.0, 60.0);
+    w.settle();
+    w.click("menu-item-ctx-Open in a new worktree…");
+    assert!(w.st().branch_menu.is_none());
+    assert_eq!(w.st().new_worktree.as_ref().unwrap().branch, "fix/footer");
+    w.store.close_modal();
+    w.store.open_branch_menu("fix/footer", None, 60.0, 60.0);
+    w.settle();
+    w.click("menu-item-ctx-Checkout fix/footer");
+    assert!(matches!(
+        ops(&w).as_slice(),
+        [RepoOp::Checkout { target, .. }] if target == "fix/footer"
+    ));
 }

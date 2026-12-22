@@ -529,6 +529,7 @@ fn show_dump_remove_worktree(store: &AppStore) {
             branch: question.worktree.branch.clone(),
             unstaged: vec!["src/auth/oauth.ts".to_owned()],
             settings: vec![".env".to_owned()],
+            build: vec!["dist/".to_owned()],
             branch_commits: 1,
             ..WorktreeLoss::default()
         };

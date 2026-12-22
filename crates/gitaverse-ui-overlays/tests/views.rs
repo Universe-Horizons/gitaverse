@@ -432,6 +432,7 @@ fn a_question_promises_undo_only_when_it_is_true(cx: &mut TestAppContext) {
                 danger: false,
                 undoable,
                 run: Callback::new(|| {}),
+                alternative: None,
             });
         });
         assert_eq!(w.has("undo-hint"), undoable);

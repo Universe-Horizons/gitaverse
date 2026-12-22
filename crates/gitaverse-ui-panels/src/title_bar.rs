@@ -94,7 +94,7 @@ impl Render for TitleBar {
                 let worktree = s.worktree_tab_of(i);
                 let glyph = match (tab.kind, worktree) {
                     (TabKind::Folder, _) => Some(IconName::Folder),
-                    (_, Some(_)) => Some(IconName::AccountTree),
+                    (_, Some(_)) => Some(IconName::Worktree),
                     _ => None,
                 };
                 let title =

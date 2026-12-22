@@ -571,6 +571,9 @@ pub enum RepoOp {
         delete_branch: bool,
         /// Delete the branch even when only it holds some commits.
         force_delete_branch: bool,
+        /// The [`fingerprint`](WorktreeLoss::fingerprint) of the loss that was agreed to: with
+        /// another one by then, nothing is removed.
+        agreed: String,
     },
     /// Locks a worktree, so that git neither removes nor cleans it up.
     WorktreeLock {

@@ -920,6 +920,7 @@ impl AppStore {
                 danger: false,
                 undoable: false,
                 run,
+                alternative: None,
             });
             return;
         }

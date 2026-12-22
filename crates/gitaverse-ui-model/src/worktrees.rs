@@ -30,7 +30,8 @@ pub const WORKTREES_SECTION: &str = "worktrees";
 pub const NEW_WORKTREE_TITLE: &str = "New worktree";
 /// The dialog's first sentence: what a worktree is.
 pub const NEW_WORKTREE_LEAD: &str = "A second folder of this repository with another branch, so \
-                                     you can work on both at the same time.";
+                                     you can work on both at the same time. What isn't \
+                                     committed stays in the folder where it is.";
 /// Why the worktree of the tab in front can't be removed.
 pub const REMOVE_CURRENT: &str = "Open another folder of this repository to remove this one";
 /// Why the main folder can't be removed.
@@ -39,6 +40,10 @@ pub const REMOVE_MAIN: &str = "The main folder of a repository can't be removed"
 pub const LOCK_MAIN: &str = "The main folder of a repository can't be locked";
 /// Why a worktree without its folder can't be opened.
 pub const OPEN_MISSING: &str = "The folder isn't there";
+/// Why a folder without its `.git` file can't be opened as a worktree.
+pub const OPEN_UNLINKED: &str = "This folder is no longer connected to the repository";
+/// Why a folder that was replaced by a link can't be opened or removed.
+pub const OPEN_LINK: &str = "This folder is a link to another worktree";
 /// Why a bare main folder can't be opened.
 pub const OPEN_BARE: &str = "This folder holds only the history, no files";
 /// What every question about a removal says about Undo.
@@ -52,6 +57,28 @@ const NAMED: usize = 3;
 /// The longest suggested folder name, in characters (file systems stop at 255 bytes).
 const NAME_MAX: usize = 60;
 
+/// Why the folder of a worktree can't be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    /// Nothing is there.
+    NoFolder,
+    /// The folder is there without the `.git` file that connects it.
+    Unlinked,
+    /// The folder is a link to another worktree of the list: what is in it is not its own.
+    Link,
+}
+
+impl Missing {
+    /// The reason in words.
+    pub fn why(self) -> &'static str {
+        match self {
+            Self::NoFolder => OPEN_MISSING,
+            Self::Unlinked => OPEN_UNLINKED,
+            Self::Link => OPEN_LINK,
+        }
+    }
+}
+
 /// One worktree of a repository.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[expect(
@@ -63,6 +90,9 @@ pub struct Worktree {
     pub path: String,
     /// The branch checked out in it; `None` when it stands on a commit, or is bare.
     pub branch: Option<String>,
+    /// The branch that a rebase or a bisect in it goes back to: it stands on a commit until
+    /// then, and git keeps the branch for it all the same.
+    pub held_branch: Option<String>,
     /// The commit it stands on.
     pub head: Option<String>,
     /// The tab shows this one.
@@ -75,8 +105,11 @@ pub struct Worktree {
     pub locked: bool,
     /// Why it is locked, when git was told.
     pub lock_reason: Option<String>,
-    /// Its folder isn't there, and why git thinks so.
-    pub missing: Option<String>,
+    /// Its folder can't be used, and why.
+    pub missing: Option<Missing>,
+    /// For a missing one on no branch: the commits that nothing else holds, which go when git
+    /// forgets it. `None` when that can't be read.
+    pub loose_commits: Option<u32>,
     /// Changed files in it: `None` until read, or when they can't be read.
     /// [`AppState::worktree_changes`](crate::AppState::worktree_changes) also knows them for the
     /// tab's own worktree.
@@ -100,12 +133,45 @@ impl Worktree {
         })
     }
 
+    /// The branch that git lets no other folder check out: the one checked out in it, or the
+    /// one that a rebase or a bisect in it goes back to.
+    pub fn uses(&self) -> Option<&str> {
+        self.branch.as_deref().or(self.held_branch.as_deref())
+    }
+
+    /// How it uses its branch, in words.
+    fn using(&self) -> &'static str {
+        if self.branch.is_some() {
+            "checked out"
+        } else {
+            "being rebased or bisected"
+        }
+    }
+
+    /// `branch` is in use here, in words: "x is checked out in the worktree shop-login".
+    pub fn in_use(&self, branch: &str) -> String {
+        format!(
+            "{branch} is {} in the worktree {}",
+            self.using(),
+            self.name()
+        )
+    }
+
+    /// The same for a place that names the branch already: "checked out in shop-login".
+    pub fn used_here(&self) -> String {
+        format!("{} in {}", self.using(), self.name())
+    }
+
+    /// Git forgets it when the missing ones are cleaned up, unless it is locked.
+    pub fn is_forgettable(&self) -> bool {
+        !self.is_main && matches!(self.missing, Some(Missing::NoFolder | Missing::Unlinked))
+    }
+
     /// Why it can't be opened, or `None` when it can.
     pub fn why_not_open(&self) -> Option<&'static str> {
-        if self.missing.is_some() {
-            return Some(OPEN_MISSING);
-        }
-        self.is_bare.then_some(OPEN_BARE)
+        self.missing
+            .map(Missing::why)
+            .or(self.is_bare.then_some(OPEN_BARE))
     }
 
     /// Why "Remove" is off, or `None`. A locked worktree is not among them: the action then
@@ -113,6 +179,9 @@ impl Worktree {
     pub fn why_not_remove(&self) -> Option<&'static str> {
         if self.is_main {
             return Some(REMOVE_MAIN);
+        }
+        if self.missing == Some(Missing::Link) {
+            return Some(OPEN_LINK);
         }
         self.is_current.then_some(REMOVE_CURRENT)
     }
@@ -162,19 +231,17 @@ impl Worktrees {
         self.main_folder().map(repository_name)
     }
 
-    /// The worktree other than the tab's own that has `branch` checked out: git lets a branch
-    /// be in one folder only.
+    /// The worktree other than the tab's own that uses `branch`: git lets a branch be in one
+    /// folder only.
     pub fn with_branch(&self, branch: &str) -> Option<&Worktree> {
         self.list
             .iter()
-            .find(|w| !w.is_current && w.branch.as_deref() == Some(branch))
+            .find(|w| !w.is_current && w.uses() == Some(branch))
     }
 
     /// The missing ones that "Clean up" forgets (locked ones stay).
     pub fn to_clean_up(&self) -> impl Iterator<Item = &Worktree> {
-        self.list
-            .iter()
-            .filter(|w| w.missing.is_some() && !w.locked && !w.is_main)
+        self.list.iter().filter(|w| w.is_forgettable() && !w.locked)
     }
 
     /// A worktree whose folder is inside the folder of `outer`: removing that one would delete
@@ -216,6 +283,8 @@ pub struct WorktreeLoss {
     pub untracked: Vec<String>,
     /// Files with conflicts.
     pub conflicted: Vec<String>,
+    /// Changed files that git was told not to look at.
+    pub unwatched: Vec<String>,
     /// The rebase, merge or other operation in progress.
     pub operation: OperationKind,
     /// Commits that no branch, tag or remote holds once the folder is gone.
@@ -224,14 +293,22 @@ pub struct WorktreeLoss {
     pub branch_commits: u32,
     /// Ignored files that look like local settings, keys or data.
     pub settings: Vec<String>,
-    /// The other ignored files and folders.
+    /// The other ignored files and folders that no known tool makes.
     pub ignored: Vec<String>,
+    /// Those of `ignored` that could not be looked through to their end.
+    pub unread: Vec<String>,
+    /// Ignored files and folders that are build output, which can be made again.
+    pub build: Vec<String>,
     /// Folders inside it that are repositories of their own.
     pub nested: Vec<String>,
+    /// Folders inside it that are other worktrees of the repository.
+    pub worktrees: Vec<String>,
     /// It has submodules, so git removes it only with force.
     pub has_submodules: bool,
     /// The repositories of its submodules are stored with it and go too.
     pub submodule_data: bool,
+    /// The core's mark of all of it: the removal goes on only while it stays the same.
+    pub fingerprint: String,
 }
 
 impl Default for WorktreeLoss {
@@ -245,21 +322,26 @@ impl Default for WorktreeLoss {
             unstaged: Vec::new(),
             untracked: Vec::new(),
             conflicted: Vec::new(),
+            unwatched: Vec::new(),
             operation: OperationKind::None,
             commits: 0,
             branch_commits: 0,
             settings: Vec::new(),
             ignored: Vec::new(),
+            unread: Vec::new(),
+            build: Vec::new(),
             nested: Vec::new(),
+            worktrees: Vec::new(),
             has_submodules: false,
             submodule_data: false,
+            fingerprint: String::new(),
         }
     }
 }
 
 impl WorktreeLoss {
-    /// The changed, staged, new and conflicted files.
-    fn files(&self) -> impl Iterator<Item = &String> {
+    /// The changed, staged, new and conflicted files, which git protects.
+    fn protected(&self) -> impl Iterator<Item = &String> {
         [
             &self.staged,
             &self.unstaged,
@@ -270,18 +352,22 @@ impl WorktreeLoss {
         .flatten()
     }
 
+    /// Every file with changes, also those that git doesn't look at.
+    fn files(&self) -> impl Iterator<Item = &String> {
+        self.protected().chain(&self.unwatched)
+    }
+
     /// git refuses to remove it without force.
     pub fn needs_force(&self) -> bool {
-        self.has_submodules || self.files().next().is_some()
+        self.has_submodules || self.protected().next().is_some()
     }
 
     /// Everything `now` would lose was already named by the question that showed this one, and
-    /// answered with yes; `with_branch` when its branch goes too.
+    /// answered with yes; `with_branch` when its branch goes too. Build output is not lost: it
+    /// is made again.
     pub fn covers(&self, now: &Self, with_branch: bool) -> bool {
         let named = |before: &[String], after: &[String]| after.iter().all(|p| before.contains(p));
         let files: Vec<&String> = self.files().collect();
-        // The question says that build output goes, without counting it.
-        let ignored = !self.ignored.is_empty() || now.ignored.is_empty();
         let branch = !with_branch
             || (self.branch == now.branch
                 && (now.branch_commits == 0
@@ -290,10 +376,13 @@ impl WorktreeLoss {
         now.files().all(|p| files.contains(&p))
             && named(&self.settings, &now.settings)
             && named(&self.nested, &now.nested)
-            && ignored
+            && named(&self.ignored, &now.ignored)
+            && named(&self.unread, &now.unread)
+            && named(&self.worktrees, &now.worktrees)
             && branch
             && commits
             && self.missing == now.missing
+            && (self.locked || !now.locked)
             && (now.operation == OperationKind::None || now.operation == self.operation)
             && (self.has_submodules || !now.has_submodules)
             && (self.submodule_data || !now.submodule_data)
@@ -316,6 +405,8 @@ pub enum RemoveStage {
 /// The question "Remove the worktree x?" ([`Modal::RemoveWorktree`](crate::Modal)).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoveWorktree {
+    /// Its number: an answer that was read for an earlier question is not for this one.
+    pub number: u64,
     /// The repository whose tab asks.
     pub repo_id: String,
     /// The worktree.
@@ -336,6 +427,7 @@ impl RemoveWorktree {
     /// The question before anything is read.
     pub fn of(repo_id: impl Into<String>, worktree: Worktree) -> Self {
         Self {
+            number: 0,
             repo_id: repo_id.into(),
             worktree,
             stage: RemoveStage::Reading,
@@ -348,7 +440,19 @@ impl RemoveWorktree {
 
     /// The dialog's title.
     pub fn title(&self) -> String {
-        format!("Remove the worktree {}?", self.worktree.name())
+        let name = self.worktree.name();
+        match self.stage {
+            RemoveStage::Unreadable(_) => format!("Can't remove {name}"),
+            _ => format!("Remove the worktree {name}?"),
+        }
+    }
+
+    /// The button that leaves everything as it is.
+    pub fn close_button(&self) -> &'static str {
+        match self.stage {
+            RemoveStage::Unreadable(_) => "Close",
+            _ => "Cancel",
+        }
     }
 
     /// The first sentence: what happens to the folder.
@@ -371,6 +475,7 @@ impl RemoveWorktree {
     }
 
     /// What is lost, one line each; empty when every file is committed and nothing else is lost.
+    /// Build output is apart, in [`made_again`](Self::made_again).
     pub fn lost(&self) -> Vec<String> {
         let l = &self.loss;
         let mut out = Vec::new();
@@ -387,6 +492,11 @@ impl RemoveWorktree {
         files(&l.staged, "staged file", "staged files");
         files(&l.untracked, "new file", "new files");
         files(&l.conflicted, "file with conflicts", "files with conflicts");
+        files(
+            &l.unwatched,
+            "changed file that git was told not to look at",
+            "changed files that git was told not to look at",
+        );
         if let Some(operation) = operation_name(l.operation) {
             out.push(format!("The {operation} in progress"));
         }
@@ -415,13 +525,29 @@ impl RemoveWorktree {
                 names(&l.settings)
             ));
         }
-        if !l.ignored.is_empty() {
+        let ignored: Vec<String> = l
+            .ignored
+            .iter()
+            .filter(|p| !l.unread.contains(p))
+            .cloned()
+            .collect();
+        if !ignored.is_empty() {
+            out.push(format!("Other files that git ignores: {}", names(&ignored)));
+        }
+        if !l.unread.is_empty() {
             out.push(format!(
-                "Other ignored files, such as build output: {}",
-                names(&l.ignored)
+                "{} that could not be looked through completely: {}",
+                counted(l.unread.len(), "ignored folder", "ignored folders"),
+                names(&l.unread)
             ));
         }
         out
+    }
+
+    /// What goes too and is not lost, because a build or an install makes it again.
+    pub fn made_again(&self) -> Option<String> {
+        let build = &self.loss.build;
+        (!build.is_empty()).then(|| format!("Build output: {}", names(build)))
     }
 
     /// What is said about Undo; `None` when no file is deleted, or nothing is known yet.
@@ -436,6 +562,12 @@ impl RemoveWorktree {
             .branch
             .as_deref()
             .filter(|_| self.stage != RemoveStage::Reading)
+    }
+
+    /// That the branch stays, while the question is not about it.
+    pub fn branch_stays(&self) -> Option<String> {
+        let branch = self.branch().filter(|_| !self.delete_branch)?;
+        Some(format!("The branch {branch} and its commits stay."))
     }
 
     /// What to know before the branch is deleted as well: it is not merged.
@@ -468,6 +600,7 @@ impl RemoveWorktree {
             || !l.nested.is_empty()
             || l.submodule_data
             || !l.settings.is_empty()
+            || !l.ignored.is_empty()
             || (self.delete_branch && l.branch_commits > 0)
     }
 
@@ -511,14 +644,75 @@ fn names(list: &[String]) -> String {
     }
 }
 
-/// The body of the question "Clean up missing worktrees?".
+/// The title of the question about cleaning up.
+pub fn clean_up_title(missing: &[Worktree]) -> &'static str {
+    match missing {
+        [_] => "Clean up the missing worktree?",
+        _ => "Clean up missing worktrees?",
+    }
+}
+
+/// The body of the question about cleaning up: the folders on a line each, what stays, what is
+/// lost, and what to do instead when a folder is only somewhere else.
 pub fn clean_up_text(missing: &[Worktree]) -> String {
-    let rows: Vec<&str> = missing.iter().map(|w| w.path.as_str()).collect();
-    let rows = rows.join("\n");
-    format!(
-        "Git forgets these worktrees; no file is deleted.\n{rows}\nA worktree on a disk that isn't \
-         connected looks missing too: connect the disk first to keep it. This can't be undone."
-    )
+    let one = missing.len() == 1;
+    let mut out = String::from(if one {
+        "Git forgets this worktree; no file is deleted.\n"
+    } else {
+        "Git forgets these worktrees; no file is deleted.\n"
+    });
+    for w in missing {
+        out.push('\n');
+        out.push_str(&w.path);
+    }
+    out.push_str("\n\n");
+    match missing.iter().filter(|w| w.branch.is_some()).count() {
+        0 => {}
+        1 => out.push_str("The branch stays. "),
+        _ => out.push_str("The branches stay. "),
+    }
+    for w in missing.iter().filter(|w| w.branch.is_none()) {
+        let head = w.head.as_deref().map(short_sha).unwrap_or_default();
+        let name = w.name();
+        let line = match w.loose_commits {
+            Some(0) => continue,
+            Some(1) => format!("1 commit of {name} is on no branch and is lost: {head}. "),
+            Some(n) => format!(
+                "{n} commits of {name} are on no branch and are lost, the last one is {head}. "
+            ),
+            None => format!(
+                "{name} stands on the commit {head}; whether a branch has it can't be read. "
+            ),
+        };
+        out.push_str(&line);
+    }
+    out.push_str(if one {
+        "If its disk isn't connected, connect it first. If you moved the folder, run “git \
+         worktree repair” in it instead. This can't be undone."
+    } else {
+        "If they are on a disk that isn't connected, connect it first. If you moved a folder, \
+         run “git worktree repair” in it instead. This can't be undone."
+    });
+    out
+}
+
+/// The missing worktrees whose commits may be lost when git forgets them.
+pub(crate) fn with_loose_commits(missing: &[Worktree]) -> impl Iterator<Item = &Worktree> {
+    missing
+        .iter()
+        .filter(|w| w.branch.is_none() && w.head.is_some() && w.loose_commits != Some(0))
+}
+
+/// A free name for the branch that keeps the commits of `w`: `kept-<folder>`.
+pub(crate) fn kept_branch_name(w: &Worktree, taken: &[String]) -> String {
+    let base = format!("kept-{}", file_name_of(w.name()));
+    let mut name = base.clone();
+    let mut n = 1_u32;
+    while taken.contains(&name) {
+        n += 1;
+        name = format!("{base}-{n}");
+    }
+    name
 }
 
 // ---------------------------------------------------------------------- making one
@@ -551,7 +745,7 @@ pub struct BranchChoice {
     pub name: String,
     /// It is only on a remote.
     pub remote: bool,
-    /// The worktree that has it checked out, by folder name: it can't be chosen.
+    /// How and where a worktree uses it ("checked out in shop-login"): it can't be chosen.
     pub used_by: Option<String>,
 }
 
@@ -564,8 +758,8 @@ pub fn branch_choices(repo: &RepoMeta, worktrees: &Worktrees) -> Vec<BranchChoic
         used_by: worktrees
             .list
             .iter()
-            .find(|w| w.branch.as_deref() == Some(&b.name))
-            .map(|w| w.name().to_owned()),
+            .find(|w| w.uses() == Some(&b.name))
+            .map(Worktree::used_here),
     });
     let remote = repo.remotes.iter().flat_map(|r| {
         r.branches
@@ -589,6 +783,24 @@ fn local_name<'a>(remote: &str, branch: &'a str) -> &'a str {
         .strip_prefix(remote)
         .and_then(|rest| rest.strip_prefix('/'))
         .unwrap_or(branch)
+}
+
+/// Why the new branch `name` can't be beside the branches there are: git keeps `a/b` in a folder
+/// `a`, so the branch `a` can't exist at the same time.
+fn name_clash(repo: &RepoMeta, name: &str) -> Option<String> {
+    let below = |outer: &str, inner: &str| {
+        inner
+            .strip_prefix(outer)
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    let other = repo
+        .branches
+        .iter()
+        .find(|b| below(name, &b.name) || below(&b.name, name))?;
+    Some(format!(
+        "{name} can't be used, because the branch {} exists.",
+        other.name
+    ))
 }
 
 /// A field of the "New worktree" dialog, where what is wrong with it is shown.
@@ -722,6 +934,8 @@ impl NewWorktree {
                 WorktreeField::Name,
                 format!("The branch {name} exists already. Use \"Existing branch\" for it."),
             );
+        } else if let Some(why) = name_clash(repo, name) {
+            errors.insert(WorktreeField::Name, why);
         }
         if repo.head_state == HeadState::Unborn {
             errors.insert(
@@ -754,15 +968,16 @@ impl NewWorktree {
             }
             Some(c) => {
                 if let Some(user) = &c.used_by {
-                    errors.insert(
-                        WorktreeField::Branch,
-                        format!("{} is checked out in the worktree {user}.", c.name),
-                    );
+                    errors.insert(WorktreeField::Branch, format!("{} is {user}.", c.name));
                 }
                 if c.remote {
+                    let name = self.branch_name(repo);
+                    if let Some(why) = name_clash(repo, &name) {
+                        errors.insert(WorktreeField::Branch, why);
+                    }
                     return WorktreeSource::Remote {
                         branch: c.name.clone(),
-                        name: self.branch_name(repo),
+                        name,
                     };
                 }
             }

@@ -108,13 +108,13 @@ pub use crate::session::{
 };
 pub use crate::shared::{Extras, Shared};
 pub use crate::state::{
-    AnalysisState, AnalysisStatus, AppState, Board, BottomPane, Callback, CloneForm, Confirm,
-    ConflictChoice, ContextMenu, DiffMode, DiffState, DropMenu, FileArea, FileSource, HistoryEntry,
-    HookState, IMAGINATION_TITLE_SUFFIX, MergeChoices, Modal, Operation, PaletteMode, PrForm,
-    ProfileState, PullMode, RebaseAction, RebaseState, RepoMeta, Reveal, RightPanelMode,
-    SelectedFile, Selection, SizeBy, Snapshot, Tab, TabKind, ThemeKind, Toast, ToastAction,
-    ToastKind, ToastOptions, TodoItem, TreeUiState, WhatsNewState, WipScope, WipStats, folder_name,
-    imagination_tab_id,
+    Alternative, AnalysisState, AnalysisStatus, AppState, Board, BottomPane, BranchMenu, Callback,
+    CloneForm, Confirm, ConflictChoice, ContextMenu, DiffMode, DiffState, DropMenu, FileArea,
+    FileSource, HistoryEntry, HookState, IMAGINATION_TITLE_SUFFIX, MergeChoices, Modal, Operation,
+    PaletteMode, PrForm, ProfileState, PullMode, RebaseAction, RebaseState, RepoMeta, Reveal,
+    RightPanelMode, SelectedFile, Selection, SizeBy, Snapshot, Tab, TabKind, ThemeKind, Toast,
+    ToastAction, ToastKind, ToastOptions, TodoItem, TreeUiState, WhatsNewState, WipScope, WipStats,
+    folder_name, imagination_tab_id,
 };
 pub use crate::store::{
     ARCH_REFRESH_MS, ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, ARCH_ZOOM_STEP, AppStore, CheckoutMode,
@@ -134,8 +134,9 @@ pub use crate::whats_new::{
     note_id, parse_release_notes,
 };
 pub use crate::worktrees::{
-    BranchChoice, NewWorktree, RemoveStage, RemoveWorktree, StartChoice, Worktree, WorktreeAction,
-    WorktreeEntry, WorktreeField, WorktreeLoss, WorktreeMenu, WorktreeSource, Worktrees,
+    BranchChoice, Missing, NewWorktree, RemoveStage, RemoveWorktree, StartChoice, Worktree,
+    WorktreeAction, WorktreeEntry, WorktreeField, WorktreeLoss, WorktreeMenu, WorktreeSource,
+    Worktrees,
 };
 /// The layers of the composition bar (`gitaverse-change-map`), re-exported so the view crates
 /// name it without depending on the change map.

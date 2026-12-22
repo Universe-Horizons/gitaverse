@@ -172,7 +172,9 @@ pub(crate) enum Scene {
     WorktreesOne,
     /// A repository with five worktrees.
     Worktrees,
-    /// The same in a window so narrow that the left panel has its smallest width.
+    /// The same with thirty-two branches, after one more was made.
+    WorktreesMany,
+    /// The five in a window so narrow that the left panel has its smallest width.
     WorktreesNarrow,
     /// The worktrees of the demo repository.
     WorktreesDemo,
@@ -1130,7 +1132,7 @@ pub(crate) const STATES: &[State] = &[
         "worktrees-one-folder-dark",
         G::Worktrees,
         S::WorktreesOne,
-        "Only the main folder: the quiet line and the + button",
+        "Only the main folder: what worktrees are for, and the link that makes one",
     ),
     s(
         "worktrees-section-dark",
@@ -1184,7 +1186,13 @@ pub(crate) const STATES: &[State] = &[
         "worktrees-branch-menu-dark",
         G::Worktrees,
         S::Worktrees,
-        "The menu of a branch that another worktree has: Open its worktree",
+        "The menu of a branch that another worktree has: Open its worktree, and what is off",
+    ),
+    s(
+        "worktrees-branch-row-menu-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of a branch in the left panel",
     ),
     s(
         "worktrees-new-branch-dark",
@@ -1229,6 +1237,18 @@ pub(crate) const STATES: &[State] = &[
         "New worktree while it is being made",
     ),
     s(
+        "worktrees-refused-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree when git refuses: its own words above the buttons",
+    ),
+    s(
+        "worktrees-inside-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree in a folder inside the repository: the reason at the folder",
+    ),
+    s(
         "worktrees-remove-clean-dark",
         G::Worktrees,
         S::Worktrees,
@@ -1268,7 +1288,13 @@ pub(crate) const STATES: &[State] = &[
         "worktrees-clean-up-dark",
         G::Worktrees,
         S::Worktrees,
-        "The question before the missing ones are cleaned up",
+        "The question before the missing one is cleaned up",
+    ),
+    s(
+        "worktrees-clean-up-commits-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The same when it holds commits that no branch has: they can be kept on one",
     ),
     s(
         "worktrees-palette-dark",
@@ -1293,6 +1319,18 @@ pub(crate) const STATES: &[State] = &[
         G::Worktrees,
         S::Worktrees,
         "Checking out a branch that another worktree has: the message and its button",
+    )),
+    s(
+        "worktrees-existing-many-dark",
+        G::Worktrees,
+        S::WorktreesMany,
+        "New worktree with thirty-two branches to choose from: the list's scrollbar",
+    ),
+    toast(s(
+        "worktrees-many-branches-dark",
+        G::Worktrees,
+        S::WorktreesMany,
+        "A worktree just made in a repository with thirty-two branches: its row is in view",
     )),
     s(
         "worktrees-narrow-dark",

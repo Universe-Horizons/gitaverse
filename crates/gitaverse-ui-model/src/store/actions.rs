@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use super::slice::{restore_snapshot, snapshot_of};
 use super::{AppStore, RunOptions, file_name};
-use crate::bridge::{HunkSelection, PathSet, PullStrategy, RepoOp, SetUpstream};
+use crate::bridge::{BridgeError, HunkSelection, PathSet, PullStrategy, RepoOp, SetUpstream};
 use crate::demo::{diff_for, files_for};
 use crate::graph::{head_of, lane_commits, next_col};
 use crate::state::{
@@ -317,6 +317,7 @@ impl AppStore {
             danger: true,
             undoable: true,
             run,
+            alternative: None,
         });
     }
 
@@ -355,6 +356,7 @@ impl AppStore {
             danger: true,
             undoable: true,
             run,
+            alternative: None,
         });
     }
 
@@ -870,8 +872,8 @@ impl AppStore {
             let mut o = RunOptions::new(format!("Pushing {} to {up}", l.name))
                 .done(format!("Pushed {} to {up}", l.name))
                 .icon("cloud_done");
-            o.on_fail = Some(Box::new(move |store: &AppStore, m: String| {
-                store.push_rejected(&name, m);
+            o.on_fail = Some(Box::new(move |store: &AppStore, e: BridgeError| {
+                store.push_rejected(&name, e.message);
             }));
             self.run_detached(
                 RepoOp::Push {
@@ -1133,6 +1135,7 @@ impl AppStore {
             danger: true,
             undoable: true,
             run,
+            alternative: None,
         });
     }
 }

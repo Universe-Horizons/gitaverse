@@ -82,8 +82,8 @@ fn a_click_opens_a_worktree_and_its_tab_says_what_it_is(cx: &mut TestAppContext)
     settle(window, &f);
     let s = f.state();
     assert_eq!(s.active_tab().unwrap().name, "shop-login");
-    assert!(shown(window, "tab-glyph-account_tree-repo:r2"));
-    assert!(!shown(window, "tab-glyph-account_tree-repo:r1"));
+    assert!(shown(window, "tab-glyph-worktree-repo:r2"));
+    assert!(!shown(window, "tab-glyph-worktree-repo:r1"));
     // There the other row is the tab's own.
     assert!(shown(window, &format!("{}-mark-shown", login_row())));
 }
@@ -133,7 +133,19 @@ fn the_menu_opens_with_a_right_click_its_button_and_shift_f10(cx: &mut TestAppCo
 fn with_one_folder_a_line_says_what_it_is_for(cx: &mut TestAppContext) {
     let (f, window) = shop(cx, &[row(SHOP, "main")]);
     assert!(shown(window, "left-note"));
-    click(window, "icon-button-sec-action-Worktrees");
+    assert!(shown(window, &format!("tree-row-wt:{SHOP}")));
+    for way in ["icon-button-sec-action-Worktrees", "left-link"] {
+        click(window, way);
+        assert_eq!(f.state().modal, Some(Modal::NewWorktree), "{way}");
+        f.store.close_modal();
+        window.run_until_parked();
+    }
+    // From the keyboard: the main folder, then the link.
+    click(window, "sec-Worktrees");
+    click(window, "sec-Worktrees");
+    press(window, "down");
+    press(window, "down");
+    press(window, "enter");
     assert_eq!(f.state().modal, Some(Modal::NewWorktree));
     f.store.close_modal();
     window.run_until_parked();
@@ -170,7 +182,7 @@ fn the_marks_and_the_button_stay_visible_in_a_narrow_panel(cx: &mut TestAppConte
         locked: true,
         ..row(LONG, "feature/a-very-long-branch-name-that-does-not-fit")
     };
-    let f = Fixture::new(Some(bridge(&[row(SHOP, "main"), long])));
+    let f = Fixture::new(Some(bridge(&[row(SHOP, "dev"), long])));
     f.ex.run(f.store.open_repository(SHOP));
     cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
     let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&f.store), cx));
@@ -190,6 +202,55 @@ fn the_marks_and_the_button_stay_visible_in_a_narrow_panel(cx: &mut TestAppConte
         assert!(b.right() <= row.right(), "{part} is cut off: {b:?}");
         assert!(b.size.width > px(5.0));
     }
+    // No room for a few letters of the branch: it is on a second line, which is cut off.
+    let mut on_the_row = |id: &str| {
+        let branch = bounds(window, &format!("{id}-branch")).unwrap();
+        branch.top() < bounds(window, id).unwrap().center().y
+    };
+    assert!(!on_the_row(&id));
+    assert!(on_the_row(&format!("tree-row-wt:{SHOP}")));
+}
+
+#[gpui::test]
+fn a_branch_s_menu_opens_with_a_right_click_and_shift_f10(cx: &mut TestAppContext) {
+    let (f, window) = shop(cx, &two());
+    let menu = |f: &Fixture| f.state().branch_menu.clone();
+    let right_click = |window: &mut VisualTestContext, id: &str| {
+        let at = bounds(window, id).unwrap().center();
+        window.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        window.run_until_parked();
+    };
+    right_click(window, "tree-row-b:main");
+    let open = menu(&f).expect("the menu of the right click");
+    assert_eq!((open.name.as_str(), open.remote.as_deref()), ("main", None));
+    right_click(window, "tree-row-r:origin/main");
+    assert_eq!(menu(&f).unwrap().full_name(), "origin/main");
+    f.store.close_menus();
+    window.run_until_parked();
+    click(window, "tree-row-b:main");
+    press(window, "shift-f10");
+    assert_eq!(menu(&f).unwrap().name, "main");
+}
+
+#[gpui::test]
+fn the_row_of_a_new_worktree_is_scrolled_into_view(cx: &mut TestAppContext) {
+    let many: Vec<Worktree> = std::iter::once(row(SHOP, "main"))
+        .chain((0..60).map(|n| row(&format!("/home/ana/code/shop-{n:02}"), &format!("b{n}"))))
+        .collect();
+    let (f, window) = shop(cx, &many);
+    window.simulate_resize(size(px(1200.0), px(600.0)));
+    window.run_until_parked();
+    let last = "/home/ana/code/shop-59";
+    assert!(!shown(window, &format!("tree-row-wt:{last}")));
+    f.store.update(|s| {
+        s.reveal_worktree = Some(last.to_owned());
+        true
+    });
+    window.run_until_parked();
+    let row = bounds(window, &format!("tree-row-wt:{last}")).expect("the row is there");
+    let tree = bounds(window, "left-tree").unwrap();
+    assert!(row.top() >= tree.top() && row.bottom() <= tree.bottom());
+    assert!(f.state().reveal_worktree.is_none());
 }
 
 #[gpui::test]

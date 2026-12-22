@@ -1626,6 +1626,7 @@ impl RepoService {
                 force,
                 delete_branch,
                 force_delete_branch,
+                agreed,
             } => {
                 let params = WorktreeRemoveParams {
                     repo_id: repo(),
@@ -1633,7 +1634,7 @@ impl RepoService {
                     force: Some(*force),
                     delete_branch: Some(*delete_branch),
                     force_delete_branch: Some(*force_delete_branch),
-                    agreed: None,
+                    agreed: Some(agreed.clone()),
                 };
                 self.remove_worktree(params, opts).await
             }

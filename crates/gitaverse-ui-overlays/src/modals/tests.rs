@@ -18,6 +18,7 @@ fn confirm(title: &str) -> Confirm {
         danger: false,
         undoable: true,
         run: Callback::new(|| {}),
+        alternative: None,
     }
 }
 

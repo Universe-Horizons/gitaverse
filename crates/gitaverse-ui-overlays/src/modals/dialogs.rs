@@ -99,8 +99,13 @@ pub(super) fn modal_body(width: Pixels) -> Div {
 
 /// The Cancel button (TS `CancelButton`): closes the dialog.
 pub(super) fn cancel_button(store: &Arc<AppStore>) -> Button {
+    cancel_button_named(store, "Cancel")
+}
+
+/// The same button with another word on it ("Close" where nothing is left to cancel).
+pub(super) fn cancel_button_named(store: &Arc<AppStore>, label: &'static str) -> Button {
     let store = Arc::clone(store);
-    Button::new("dialog-cancel", "Cancel")
+    Button::new("dialog-cancel", label)
         .medium()
         .ghost()
         .on_click(move |_, _, _| store.close_modal())
@@ -131,6 +136,12 @@ impl Modals {
         let button = Button::new("confirm-run", cf.label.clone())
             .medium()
             .on_click(move |_, _, _| run.run_confirm());
+        let other = cf.alternative.as_ref().map(|a| {
+            let run = Arc::clone(store);
+            Button::new("confirm-other", a.label.clone())
+                .medium()
+                .on_click(move |_, _, _| run.run_confirm_alternative())
+        });
         modal_body(dialog::CONFIRM)
             .child(modal_title(cf.title.clone()))
             .child(modal_text("confirm-text", cf.body.clone(), &t).child(cf.body.clone()))
@@ -140,6 +151,7 @@ impl Modals {
             .child(
                 modal_actions()
                     .child(cancel_button(store).track_focus(&self.cancel_focus))
+                    .children(other)
                     .child(if cf.danger {
                         button.danger()
                     } else {
