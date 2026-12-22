@@ -294,6 +294,10 @@ pub struct Lane {
     /// What the row's second line says in place of ahead/behind (`merged`, `not on a
     /// branch`, `3 more remote branches`).
     pub note: Option<String>,
+    /// The branch's newest commit was not among the commits a repository opens with. A main line
+    /// that turns up later stands where any branch would
+    /// ([`History`](crate::history::History)): at the far left it would push every column aside.
+    pub past_first_page: bool,
 }
 
 /// A stash, shown as a marker on its base commit (TS `Stash`).

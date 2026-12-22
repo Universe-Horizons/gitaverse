@@ -26,6 +26,7 @@
 //! | `src/test/fakeBridge.ts` | `test_support::FakeBridge` (feature `test-support`) |
 //! | `src/test/manualClock.ts` | `gitaverse_testing::FakeClock` |
 //! | (new) merged work folded into its merge commit | [`fold`] |
+//! | (new) the vertical history: its rows, the place of each lane, its lines, days and pixels | [`history`], [`AppStore::history`] |
 //! | (new) the copy-on-write list of the state's commits and lanes | [`Shared`] |
 //! | (new) the changed-files tree and the composition bar (change map, board A) | [`file_tree`], [`composition`] |
 //! | (new) "Analyse with Claude": boards B, C and D, consent and settings (ADR-0007) | [`analysis`], the store's analysis actions |
@@ -51,6 +52,7 @@ pub mod fold;
 pub mod folder_repos;
 pub mod fuzzy;
 pub mod graph;
+pub mod history;
 pub mod imagination;
 pub mod init;
 pub mod keyboard;

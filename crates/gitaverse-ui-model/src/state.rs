@@ -21,8 +21,8 @@ use crate::analysis::{
 };
 use crate::architecture::{ArchView, ArchitectureState};
 use crate::bridge::{
-    CredentialPrompt, FileDiff, JournalEntry, LocalBranch, RecentRepository, RemoteBranches,
-    RepoOperation,
+    CredentialPrompt, FileDiff, HeadState, JournalEntry, LocalBranch, RecentRepository,
+    RemoteBranches, RepoOperation,
 };
 use gitaverse_change_map::LayerMap;
 
@@ -265,7 +265,7 @@ pub struct RepoMeta {
     /// HEAD's branch name, short SHA or unborn name.
     pub head_name: String,
     /// How HEAD stands.
-    pub head_state: crate::bridge::HeadState,
+    pub head_state: HeadState,
     /// Local branches.
     pub branches: Vec<LocalBranch>,
     /// Tags.
@@ -1366,6 +1366,31 @@ impl AppState {
             focus_head: self.focus_head,
             head: self.head,
         })
+    }
+
+    /// The lane that carries the working changes: HEAD's, or the rebased one during the demo's
+    /// scripted rebase.
+    pub fn wip_lane(&self) -> usize {
+        if self.rebase.is_some() {
+            crate::demo::lane::CRLF
+        } else {
+            self.head
+        }
+    }
+
+    /// The commit HEAD points at, as far as the repository says: a full id on a branch, the
+    /// short one when HEAD is detached; `None` without commits and in the demo.
+    pub fn head_commit_id(&self) -> Option<&str> {
+        let repo = self.repo.as_ref()?;
+        match repo.head_state {
+            HeadState::Branch => repo
+                .branches
+                .iter()
+                .find(|b| b.current)
+                .map(|b| b.at.as_str()),
+            HeadState::Detached => Some(repo.head_name.as_str()),
+            HeadState::Unborn => None,
+        }
     }
 
     /// The name of lane `i`, empty when there is none (TS `s.lanes[i]?.name ?? ''`).

@@ -242,9 +242,11 @@ pub const FOCUS_HEAD_TITLE: &str = "Show only HEAD, its target and upstream";
 const PRIMARY_BRANCHES: [&str; 5] = ["main", "master", "trunk", "develop", "dev"];
 
 /// Whether lane `l` is a main-line branch: its name is one of [`PRIMARY_BRANCHES`], or for a
-/// remote-only lane, after the remote's name (`origin/main`). A local `feature/main` is not.
-fn is_primary(l: &Lane) -> bool {
+/// remote-only lane, after the remote's name (`origin/main`). A local `feature/main` is not, nor
+/// a row that branches share.
+pub(crate) fn is_main_line(l: &Lane) -> bool {
     let name = match (l.kind, l.name.split_once('/')) {
+        (Some(LaneKind::Merged | LaneKind::Overflow), _) => return false,
         (Some(LaneKind::Remote), Some((_, branch))) => branch,
         _ => l.name.as_str(),
     };
@@ -255,11 +257,10 @@ fn is_primary(l: &Lane) -> bool {
 /// `main`, `master`, `trunk`, `develop` or `dev` (a remote-only lane after `<remote>/`); in the demo
 /// (lanes without a kind) lane 1, its `main`; else none.
 pub fn trunk_lane(lanes: &[Lane], head: usize) -> Option<usize> {
-    let found = lanes.iter().enumerate().find(|(i, l)| {
-        *i != head
-            && !matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow))
-            && is_primary(l)
-    });
+    let found = lanes
+        .iter()
+        .enumerate()
+        .find(|(i, l)| *i != head && is_main_line(l));
     if let Some((i, _)) = found {
         return Some(i);
     }
