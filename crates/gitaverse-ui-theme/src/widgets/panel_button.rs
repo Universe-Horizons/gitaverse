@@ -33,6 +33,8 @@ pub fn hide_panel_button(store: &Arc<AppStore>, panel: Panel, t: &Theme) -> Icon
         .title(panel.toggle_title(true))
         .shortcut(panel.aria_keys())
         .size(icon::DEFAULT)
+        // As the toolbar's button: filled while the panel is open.
+        .fill(true)
         .color(t.muted)
         .on_click(move |_, _, _| {
             store.toggle_panel(panel);

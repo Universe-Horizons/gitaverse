@@ -366,12 +366,14 @@ impl Render for Toolbar {
             .child(
                 ToolButton::new("undo", IconName::Undo, "Undo", undo_tip)
                     .off(undo_off)
+                    .words_from(metrics::layout::ALL_WORDS_FROM)
                     .shortcut("Control+Z")
                     .on_click(action(gitaverse_ui_model::AppStore::undo)),
             )
             .child(
                 ToolButton::new("redo", IconName::Redo, "Redo", redo_tip)
                     .off(redo_off)
+                    .words_from(metrics::layout::ALL_WORDS_FROM)
                     .shortcut("Control+Shift+Z")
                     .on_click(action(gitaverse_ui_model::AppStore::redo)),
             )
@@ -434,6 +436,7 @@ impl Render for Toolbar {
                     "Open in terminal (Ctrl+`)",
                 )
                 .shortcut("Control+`")
+                .words_from(metrics::layout::ALL_WORDS_FROM)
                 .on_click(action(gitaverse_ui_model::AppStore::open_terminal)),
             )
             .child(

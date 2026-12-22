@@ -164,10 +164,11 @@ pub(super) fn render(
                 .flex_none()
                 .items_center()
                 .gap(space::PX8)
-                .pt(space::PX14)
+                .h(sizes::HEAD_ROW)
+                .mt(sizes::HEAD_TOP)
+                .mb(space::PX6)
                 .pl(space::PX16)
                 .pr(sizes::HIDE_BUTTON_ROOM)
-                .pb(space::PX10)
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .child(

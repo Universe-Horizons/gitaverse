@@ -216,9 +216,10 @@ pub mod layout {
     };
     /// Labels marked `.nh` hide at or below this window width (`@media (max-width: 1240px)`).
     pub const NARROW_WINDOW: Pixels = px(1240.0);
-    /// The toolbar's buttons have words from this window width on (Rust addition: the buttons
-    /// of the panels take the room that the words had just above [`NARROW_WINDOW`]).
-    pub const TOOLBAR_WORDS_FROM: Pixels = px(1340.0);
+    /// Every button of the toolbar has its words from this window width on (Rust addition): the
+    /// buttons of the panels take room in a window just wider than [`NARROW_WINDOW`], so Undo,
+    /// Redo and Terminal, which their icons say well enough, are icons there.
+    pub const ALL_WORDS_FROM: Pixels = px(1340.0);
     /// The left panel starts collapsed below this window width (`App.tsx`).
     pub const COLLAPSE_LEFT_BELOW: Pixels = px(1100.0);
     /// The graph area takes at most this share of the main column (`.graph-area`), as long as

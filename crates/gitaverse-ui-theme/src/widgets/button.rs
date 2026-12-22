@@ -332,6 +332,7 @@ pub struct IconButton {
     label: SharedString,
     title: Option<SharedString>,
     size: Pixels,
+    fill: bool,
     color: Option<Hsla>,
     hover_color: Option<Hsla>,
     selected: Option<bool>,
@@ -348,6 +349,7 @@ impl IconButton {
             label: label.into(),
             title: None,
             size: metrics::icon::BUTTON,
+            fill: false,
             color: None,
             hover_color: None,
             selected: None,
@@ -367,6 +369,13 @@ impl IconButton {
     #[must_use]
     pub fn size(mut self, size: Pixels) -> Self {
         self.size = size;
+        self
+    }
+
+    /// The filled form of the glyph.
+    #[must_use]
+    pub fn fill(mut self, fill: bool) -> Self {
+        self.fill = fill;
         self
     }
 
@@ -439,6 +448,7 @@ impl RenderOnce for IconButton {
             .child(
                 Icon::new(self.icon)
                     .size(self.size)
+                    .fill(self.fill)
                     .color(rest)
                     .into_svg_with_group_hover(group, hover),
             )

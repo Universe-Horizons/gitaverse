@@ -41,6 +41,8 @@ pub(crate) struct ToolButton {
     on: Option<bool>,
     /// `Some` for a panel's button, which has no words: whether the panel is open.
     open: Option<bool>,
+    /// The window has to be this wide for the words, besides being wider than a narrow one.
+    words_from: Pixels,
     count: String,
     split: bool,
     shortcut: Option<SharedString>,
@@ -62,6 +64,7 @@ impl ToolButton {
             tone: Tone::Plain,
             on: None,
             open: None,
+            words_from: Pixels::ZERO,
             count: String::new(),
             split: false,
             shortcut: None,
@@ -104,6 +107,13 @@ impl ToolButton {
         self
     }
 
+    /// The words show in a window of `width` or more only: for an icon everybody knows, which
+    /// makes room for the others first.
+    pub(crate) fn words_from(mut self, width: Pixels) -> Self {
+        self.words_from = width;
+        self
+    }
+
     /// The count (`.tb-count`), hidden when empty.
     pub(crate) fn count(mut self, count: String) -> Self {
         self.count = count;
@@ -134,7 +144,8 @@ impl ToolButton {
 impl RenderOnce for ToolButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = *theme(cx);
-        let wide = window.viewport_size().width >= metrics::layout::TOOLBAR_WORDS_FROM;
+        let width = window.viewport_size().width;
+        let wide = width > metrics::layout::NARROW_WINDOW && width >= self.words_from;
         let fg = match self.tone {
             Tone::Plain => t.text,
             Tone::Off | Tone::Disabled => t.faint,

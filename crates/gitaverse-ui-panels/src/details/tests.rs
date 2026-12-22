@@ -49,7 +49,7 @@ fn signatures_are_real_or_the_demo_pattern() {
 }
 
 #[test]
-fn the_star_is_between_12_and_48_pixels() {
+fn the_star_is_between_12_and_30_pixels() {
     for c in &demo().commits {
         let px = star_px(c, SizeBy::Lines);
         assert!((12.0..=30.0).contains(&px), "{px}");

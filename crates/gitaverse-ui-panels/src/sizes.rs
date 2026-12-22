@@ -51,13 +51,17 @@ pub(crate) const STAR_GLOW_SPREAD: Pixels = px(2.0);
 pub(crate) const STAR_GLOW_ALPHA: f32 = 0.4;
 /// `RightPanel.tsx`: the files bar under the commit header (`height: 36`).
 pub(crate) const FILES_BAR: Pixels = px(36.0);
-/// The left panel shows how each branch stands to its remote from this width on (Rust
-/// addition).
+/// The left panel shows how each branch stands to its remote, and every row's buttons, from
+/// this width on (Rust addition).
 pub(crate) const TREE_DETAILS_FROM: Pixels = px(200.0);
-/// The hide button in the top right corner of the right panel (Rust addition).
-pub(crate) const HIDE_BUTTON_TOP: Pixels = px(14.0);
-/// The hide button beside the left panel's filter, in the middle of its height.
-pub(crate) const LEFT_HIDE_BUTTON_TOP: Pixels = px(15.0);
+/// Above the first row of each mode of the right panel (Rust addition: one number for all, so
+/// that the hide button is level with every one of them).
+pub(crate) const HEAD_TOP: Pixels = px(14.0);
+/// The height of that row (`control::PILL_HEIGHT`, the SHA button's).
+pub(crate) const HEAD_ROW: Pixels = px(22.0);
+/// The hide buttons in the top right corners of the side panels: in the middle of the left
+/// panel's filter and of the right panel's first row (Rust addition).
+pub(crate) const HIDE_BUTTON_TOP: Pixels = px(15.0);
 /// Their distance from the panel's edge.
 pub(crate) const HIDE_BUTTON_RIGHT: Pixels = px(10.0);
 /// The room the first row of each mode leaves for it, from the panel's edge.

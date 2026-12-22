@@ -53,11 +53,13 @@ pub(super) fn render(
 
     let src_name = src.map(|l| l.name.clone()).unwrap_or_default();
     let header = block(t)
+        .pt(sizes::HEAD_TOP)
         .id("pr-header")
         .child(
             div()
                 .flex()
                 .items_center()
+                .h(sizes::HEAD_ROW)
                 .gap(space::PX8)
                 .pr(sizes::HIDE_BUTTON_ROOM - space::PX16)
                 .child(

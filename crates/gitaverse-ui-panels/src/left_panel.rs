@@ -78,6 +78,8 @@ pub struct LeftPanel {
     width: MeasuredWidth,
     /// Whether the panel was last drawn too narrow for its details.
     compact: bool,
+    /// The key of the row under the pointer, whose buttons a compact panel shows.
+    pointed: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -120,6 +122,7 @@ impl LeftPanel {
             rows: VirtualRows::new(),
             width: MeasuredWidth::default(),
             compact: false,
+            pointed: None,
             _subscriptions: vec![typed, synced],
         }
     }
@@ -127,6 +130,19 @@ impl LeftPanel {
     /// Moves keyboard focus to the filter (TS Ctrl+Alt+F).
     pub fn focus_filter(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.filter.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// The pointer came to the row `key`, or left it.
+    fn point(&mut self, key: &str, hovered: bool, cx: &mut Context<'_, Self>) {
+        if hovered {
+            self.pointed = Some(key.to_owned());
+        } else if self.pointed.as_deref() == Some(key) {
+            self.pointed = None;
+        }
+        // A wide panel shows every row's buttons anyway.
+        if self.compact {
+            cx.notify();
+        }
     }
 
     /// The filter input.
@@ -231,12 +247,23 @@ fn section_head(
         .into_any_element()
 }
 
-/// A row. In a `compact` panel a row with tools leaves out what stands beside its name (how a
-/// branch stands to its remote, which the graph shows too), so that the name can be read.
+/// How much of a row there is room for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Room {
+    /// All of it.
+    Whole,
+    /// A compact panel, so that the name can be read: a row with tools leaves out how the
+    /// branch stands to its remote, which the graph shows too, and the tools that are not on.
+    Name,
+    /// The row of a compact panel that is pointed at or has the focus: the name and the tools.
+    Tools,
+}
+
+/// A row, with what there is `room` for beside its name.
 fn tree_row(
     r: &Row,
     focus: Option<&FocusHandle>,
-    compact: bool,
+    room: Room,
     t: &Theme,
     store: &Arc<AppStore>,
 ) -> AnyElement {
@@ -250,6 +277,7 @@ fn tree_row(
     let tools: Vec<_> = r
         .tools
         .iter()
+        .filter(|tool| tool.on || room != Room::Name)
         .map(|tool| {
             let tool_store = Arc::clone(store);
             let action = tool.action.clone();
@@ -329,7 +357,7 @@ fn tree_row(
                 })
                 .child(r.label.clone()),
         )
-        .when(!compact || r.tools.is_empty(), |d| {
+        .when(room == Room::Whole || r.tools.is_empty(), |d| {
             d.child(
                 div()
                     .flex_none()
@@ -374,12 +402,30 @@ impl Render for LeftPanel {
         let items = self.rows.items();
         let focus = self.rows.focus_handles();
         let hide = hide_panel_button(&store, Panel::Left, &t);
-        let tree = list(self.rows.state(), move |ix, _, cx| {
+        let pointed = self.pointed.clone();
+        let view = cx.weak_entity();
+        let tree = list(self.rows.state(), move |ix, window, cx| {
             let t = *theme(cx);
             let handle = focus.get(ix).and_then(Option::as_ref);
             let item = match items.get(ix) {
                 Some(item @ TreeItem::Head { .. }) => section_head(item, handle, &t, &store),
-                Some(TreeItem::Row(r)) => tree_row(r, handle, compact, &t, &store),
+                Some(TreeItem::Row(r)) => {
+                    let used = pointed.as_ref() == Some(&r.key)
+                        || handle.is_some_and(|h| h.contains_focused(window, cx));
+                    let room = match (compact, used) {
+                        (false, _) => Room::Whole,
+                        (true, false) => Room::Name,
+                        (true, true) => Room::Tools,
+                    };
+                    let (view, key) = (view.clone(), r.key.clone());
+                    div()
+                        .id(SharedString::from(format!("point-{key}")))
+                        .on_hover(move |hovered, _, cx| {
+                            let _ = view.update(cx, |this, cx| this.point(&key, *hovered, cx));
+                        })
+                        .child(tree_row(r, handle, room, &t, &store))
+                        .into_any_element()
+                }
                 None => div().into_any_element(),
             };
             // TS `padding: 0 6px 12px` on the scrolling tree: the bottom padding follows the
@@ -440,7 +486,7 @@ impl Render for LeftPanel {
             .child(
                 div()
                     .absolute()
-                    .top(sizes::LEFT_HIDE_BUTTON_TOP)
+                    .top(sizes::HIDE_BUTTON_TOP)
                     .right(sizes::HIDE_BUTTON_RIGHT)
                     .child(hide),
             )

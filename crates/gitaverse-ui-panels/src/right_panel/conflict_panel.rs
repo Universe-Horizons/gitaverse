@@ -79,9 +79,13 @@ pub(super) fn render(s: &AppState, store: &Arc<AppStore>, t: &Theme) -> impl Int
     scroll_area("conflict-panel")
         .flex_1()
         .p(space::PX16)
+        .pt(sizes::HEAD_TOP)
         .gap(sizes::CONFLICT_GAP)
         .child(
             eyebrow_heading("conflicted-files", "Conflicted files", t)
+                .flex()
+                .items_center()
+                .h(sizes::HEAD_ROW)
                 .debug_selector(|| "conflicted-files".to_owned()),
         )
         .child(

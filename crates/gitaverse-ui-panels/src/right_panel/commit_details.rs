@@ -383,7 +383,7 @@ fn header(
         .flex()
         .flex_col()
         .gap(space::PX12)
-        .pt(space::PX16)
+        .pt(sizes::HEAD_TOP)
         .px(space::PX16)
         .pb(space::PX14)
         .border_b_1()
