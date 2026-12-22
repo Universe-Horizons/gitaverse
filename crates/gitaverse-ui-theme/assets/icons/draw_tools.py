@@ -1,8 +1,8 @@
 """Draws Imagination's tool icons (the Rust addition's pencil, ink pen, marker, airbrush, eraser,
 paint bucket and the hand, zoom and rotate navigation tools, which Material Symbols has no
 glyphs for) and four kinds of the architecture view (kind_frontend, kind_worker,
-kind_database, kind_storage: the mock's browser window, sun, cylinder and bucket) and the
-padlock of a locked worktree (lock) as one filled path each in the font's em box (viewBox "0 -960 960 960"): outlined, with 64-unit rings close to the font's
+kind_database, kind_storage: the mock's browser window, sun, cylinder and bucket), a worktree
+(two folders, one behind the other) and the padlock of a locked one (lock) as one filled path each in the font's em box (viewBox "0 -960 960 960"): outlined, with 64-unit rings close to the font's
 weight 400, and filled (<name>-fill.svg).
 
 Usage: python -I draw_tools.py assets/icons
@@ -209,7 +209,17 @@ LOCK = (
     [orient(_body, 1), orient(_hole, -1)] + _shackle,
 )
 
+# worktree: a folder with its tab, and the edge of a second one behind it at the lower left.
+_front = [(240, 160), (470, 160), (550, 240), (880, 240), (880, 720), (240, 720)]
+_inside = [(304, 224), (444, 224), (524, 304), (816, 304), (816, 656), (304, 656)]
+_behind = [(80, 300), (144, 300), (144, 816), (760, 816), (760, 880), (80, 880)]
+WORKTREE = (
+    [orient(_front, 1), orient(_inside, -1), orient(_behind, 1)],
+    [orient(_front, 1), orient(_behind, 1)],
+)
+
 KINDS = {
+    "worktree": WORKTREE,
     "lock": LOCK,
     "kind_frontend": KIND_FRONTEND,
     "kind_worker": KIND_WORKER,
