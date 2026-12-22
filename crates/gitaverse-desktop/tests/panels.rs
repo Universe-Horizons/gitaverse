@@ -109,7 +109,8 @@ fn a_hidden_bottom_pane_gives_the_graph_the_whole_column(cx: &mut TestAppContext
     assert_eq!(w.must("stack-main").left(), px(0.0));
 }
 
-/// Ctrl+L works while a text is typed; L alone is a letter there and a step in time elsewhere.
+/// Ctrl+L works while a text is typed; L alone is a letter there and goes to the lane on the right
+/// elsewhere.
 #[gpui::test]
 fn ctrl_l_hides_the_pane_also_while_typing_and_l_does_not(cx: &mut TestAppContext) {
     let mut w = demo(cx);
@@ -124,11 +125,11 @@ fn ctrl_l_hides_the_pane_also_while_typing_and_l_does_not(cx: &mut TestAppContex
     assert!(filter_focused(&mut w), "and the field keeps the focus");
     w.keys("ctrl-l");
     w.keys("escape");
-    let sel = w.st().sel.clone();
+    let commit = |id: &str| Selection::Commit(id.to_owned());
     w.keys("h");
-    assert_ne!(w.st().sel, sel);
+    assert_eq!(w.st().sel, commit("c24"), "main, on the left");
     w.keys("l");
-    assert_eq!(w.st().sel, sel, "L went forward again");
+    assert_eq!(w.st().sel, commit("c22"), "L went back to develop");
     assert!(w.st().bottom_open);
 }
 
