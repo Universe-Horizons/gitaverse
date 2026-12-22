@@ -184,6 +184,7 @@ pub fn tab_list(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Sta
 pub struct Tab {
     id: ElementId,
     label: SharedString,
+    description: Option<SharedString>,
     active: bool,
     leading: Vec<AnyElement>,
     trailing: Vec<AnyElement>,
@@ -196,6 +197,7 @@ impl Tab {
         Self {
             id: id.into(),
             label: label.into(),
+            description: None,
             active: false,
             leading: Vec::new(),
             trailing: Vec::new(),
@@ -207,6 +209,13 @@ impl Tab {
     #[must_use]
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
+        self
+    }
+
+    /// What screen readers say after the label: what the element before it stands for.
+    #[must_use]
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -247,6 +256,7 @@ impl RenderOnce for Tab {
             .debug_selector(move || debug)
             .role(Role::Tab)
             .aria_label(self.label.clone())
+            .when_some(self.description, |d, text| d.aria_description(text))
             .aria_selected(self.active)
             .flex()
             .items_center()

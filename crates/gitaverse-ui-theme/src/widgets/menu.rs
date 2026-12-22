@@ -20,6 +20,7 @@ use crate::palette;
 use crate::theme::{Theme, theme};
 use crate::widgets::button::ClickHandler;
 use crate::widgets::focus::FocusRing as _;
+use crate::widgets::tooltip::tooltip;
 
 /// The menu surface (`.menu`): an empty column, raised, outlined, rounded, with the theme
 /// shadow, announced as a menu named `label`.
@@ -78,6 +79,7 @@ pub struct MenuItem {
     checked: Option<bool>,
     danger: bool,
     disabled: bool,
+    off: Option<SharedString>,
     on_click: Option<ClickHandler>,
 }
 
@@ -92,6 +94,7 @@ impl MenuItem {
             checked: None,
             danger: false,
             disabled: false,
+            off: None,
             on_click: None,
         }
     }
@@ -133,6 +136,15 @@ impl MenuItem {
         self
     }
 
+    /// Off, and why: it looks [`disabled`](Self::disabled) and can't be pressed, but the focus
+    /// still reaches it, so that the reason (its tooltip and accessible description) can be
+    /// read. `None` leaves it on.
+    #[must_use]
+    pub fn off_because(mut self, why: Option<impl Into<SharedString>>) -> Self {
+        self.off = why.map(Into::into);
+        self
+    }
+
     /// The click handler (also Enter and Space).
     #[must_use]
     pub fn on_click(
@@ -147,7 +159,8 @@ impl MenuItem {
 impl RenderOnce for MenuItem {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = *theme(cx);
-        let color = if self.disabled {
+        let disabled = self.disabled || self.off.is_some();
+        let color = if disabled {
             t.faint
         } else if self.danger {
             t.del
@@ -155,7 +168,6 @@ impl RenderOnce for MenuItem {
             t.text
         };
         let debug = format!("menu-item-{}", self.id);
-        let disabled = self.disabled;
         div()
             .id(self.id)
             .debug_selector(move || debug)
@@ -175,6 +187,12 @@ impl RenderOnce for MenuItem {
                     .hover(|s| s.bg(t.accent_soft))
                     .focus(|s| s.bg(t.accent_soft))
                     .tab_index(0)
+            })
+            .when_some(self.off, |d, why| {
+                d.tab_index(0)
+                    .focus(|s| s.bg(t.accent_soft))
+                    .aria_description(why.clone())
+                    .tooltip(tooltip(why))
             })
             .when_some(self.checked, |d, checked| {
                 d.child(

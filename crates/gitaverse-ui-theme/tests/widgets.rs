@@ -495,6 +495,40 @@ fn a_disabled_menu_item_is_inert_and_not_a_tab_stop(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_menu_item_that_is_off_is_inert_but_can_be_reached_for_its_reason(cx: &mut TestAppContext) {
+    let picked = log();
+    let l = Rc::clone(&picked);
+    let window = open(cx, move |_, cx| {
+        let t = *theme(cx);
+        menu("m", "Worktree", &t)
+            .w(px(300.0))
+            .child(
+                MenuItem::new("open", "Open")
+                    .off_because(Some("This tab shows it"))
+                    .on_click(record(&l, "open")),
+            )
+            .child(
+                MenuItem::new("copy", "Copy path")
+                    .off_because(None::<&str>)
+                    .on_click(record(&l, "copy")),
+            )
+            .into_any_element()
+    });
+    // Neither a click, which also focuses it, nor Enter runs it.
+    click(window, "menu-item-open");
+    press(window, "enter");
+    assert!(picked.borrow().is_empty());
+    tab(window);
+    press(window, "enter");
+    assert_eq!(*picked.borrow(), ["copy"]);
+    let at = bounds(window, "menu-item-open").center();
+    window.simulate_mouse_move(at, None, Modifiers::none());
+    window.executor().advance_clock(TOOLTIP_DELAY);
+    window.run_until_parked();
+    assert!(window.debug_bounds("tooltip").is_some());
+}
+
+#[gpui::test]
 fn toasts_stack_in_the_bottom_right_corner_and_wire_their_buttons(cx: &mut TestAppContext) {
     let calls = log();
     let l = Rc::clone(&calls);

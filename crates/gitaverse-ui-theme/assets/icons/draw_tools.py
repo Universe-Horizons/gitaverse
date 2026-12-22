@@ -1,9 +1,8 @@
 """Draws Imagination's tool icons (the Rust addition's pencil, ink pen, marker, airbrush, eraser,
 paint bucket and the hand, zoom and rotate navigation tools, which Material Symbols has no
 glyphs for) and four kinds of the architecture view (kind_frontend, kind_worker,
-kind_database, kind_storage: the mock's browser window, sun, cylinder and bucket) as one
-filled path each in the
-font's em box (viewBox "0 -960 960 960"): outlined, with 64-unit rings close to the font's
+kind_database, kind_storage: the mock's browser window, sun, cylinder and bucket) and the
+padlock of a locked worktree (lock) as one filled path each in the font's em box (viewBox "0 -960 960 960"): outlined, with 64-unit rings close to the font's
 weight 400, and filled (<name>-fill.svg).
 
 Usage: python -I draw_tools.py assets/icons
@@ -200,7 +199,18 @@ KIND_STORAGE = (
      orient(ellipse((_rim[0][0], _rim[0][1]-HALF-GAP), _rim[1]+HALF, _rim[2], 180, 360), 1)],
 )
 
+# lock: a padlock, its body with a keyhole under a shackle whose legs end in the body.
+_body = rect(200, 400, 760, 860)
+_hole = circle((480, 630), 62, 48)
+_legs = [rect(480+side*170-HALF, 300, 480+side*170+HALF, 420) for side in (-1, 1)]
+_shackle = [orient(stroked_arc((480, 300), 170, 170, 180, 360), 1)] + [orient(p, 1) for p in _legs]
+LOCK = (
+    ring(_body) + [orient(_hole, 1)] + _shackle,
+    [orient(_body, 1), orient(_hole, -1)] + _shackle,
+)
+
 KINDS = {
+    "lock": LOCK,
     "kind_frontend": KIND_FRONTEND,
     "kind_worker": KIND_WORKER,
     "kind_database": KIND_DATABASE,
