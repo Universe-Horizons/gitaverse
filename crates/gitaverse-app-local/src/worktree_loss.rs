@@ -108,7 +108,7 @@ impl WorktreeReader<'_> {
         let own = self.info(path, o).await?;
         let status = self.read_status(&own, o).await?;
         for entry in status.entries {
-            loss.add(entry);
+            loss.add(&entry);
         }
         loss.operation = status.operation;
         let (settings, ignored) = self
@@ -154,7 +154,7 @@ impl WorktreeLoss {
     }
 
     /// Files a path under each kind of change it has: a file can be staged and changed again.
-    fn add(&mut self, e: StatusEntry) {
+    fn add(&mut self, e: &StatusEntry) {
         let path = e.path.as_str().to_owned();
         if e.conflict.is_some()
             || e.index == StatusCode::Unmerged
