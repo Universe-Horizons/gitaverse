@@ -183,6 +183,31 @@ pub trait CommitLogPort: Send + Sync {
         kind: ContainingRefKind,
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Vec<RefName>>>;
+
+    /// How many commits `oid` reaches that no branch, remote-tracking branch or tag reaches:
+    /// the commits that are lost with a detached HEAD. `without` names a local branch that is
+    /// about to be deleted, so it does not count as holding them. Rust addition (F-066).
+    ///
+    /// # Errors
+    ///
+    /// `UnknownRevision` when `oid` is not a commit, and `Unsupported` from adapters that
+    /// cannot count them (the default): a caller that is about to delete then fails closed.
+    fn count_unreferenced<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        oid: &'a Oid,
+        without: Option<&'a RefName>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<u32>> {
+        let _ = (repo, oid, without, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.log.countUnreferenced",
+                "This engine cannot count unreferenced commits.",
+            ),
+        ))))
+    }
 }
 
 /// Expensive ref fields loaded on demand by [`RefsPort::enrich`].
@@ -259,6 +284,29 @@ pub trait StatusPort: Send + Sync {
         status: &'a StatusOptions,
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<WorkingTreeStatus>>;
+
+    /// The ignored files and directories of the worktree, relative to it, a directory with a
+    /// trailing `/` and not walked into (`git status --ignored=matching
+    /// --untracked-files=normal`). Rust addition (F-066): removing a worktree deletes them.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a bare repository, and from adapters that cannot list them (the
+    /// default).
+    fn ignored_entries<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let _ = (repo, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.status.ignoredEntries",
+                "This engine cannot list ignored files.",
+            ),
+        ))))
+    }
 
     /// The directories an ignore pattern matches in the worktree, relative to it with a
     /// trailing `/`, each the topmost such directory (`git status --ignored=matching

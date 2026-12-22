@@ -871,6 +871,10 @@ pub struct WorktreeAddOptions {
     /// What to check out when no branch is given, or the start of `new_branch`; default HEAD.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commitish: Option<Revspec>,
+    /// Whether `new_branch` follows the remote-tracking branch it starts at (`--track`,
+    /// `--no-track`); `None` leaves it to `branch.autoSetupMerge`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<bool>,
     /// Detach HEAD in the new worktree.
     #[serde(default)]
     pub detach: bool,
@@ -887,6 +891,7 @@ impl WorktreeAddOptions {
             branch: None,
             new_branch: None,
             commitish: None,
+            track: None,
             detach: false,
             force: false,
         }

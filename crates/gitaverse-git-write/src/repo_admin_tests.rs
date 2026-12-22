@@ -163,6 +163,7 @@ fn adds_with_each_option_and_returns_the_listed_worktree_matched_by_real_path() 
         &WorktreeAddOptions {
             new_branch: Some(r("refs/heads/n")),
             commitish: Some(Revspec::parse("v1").unwrap()),
+            track: Some(false),
             force: true,
             ..add_opts("/w/new wt")
         },
@@ -202,6 +203,7 @@ fn adds_with_each_option_and_returns_the_listed_worktree_matched_by_real_path() 
                 "add",
                 "-q",
                 "-f",
+                "--no-track",
                 "-b",
                 "n",
                 "--end-of-options",

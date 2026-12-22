@@ -582,6 +582,24 @@ impl CommitLogPort for Rec<dyn CommitLogPort> {
             self.inner.containing_refs(repo, oid, kind, opts)
         }))
     }
+
+    fn count_unreferenced<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        oid: &'a Oid,
+        without: Option<&'a RefName>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<u32>> {
+        let call = self.rec.record(
+            "log",
+            "countUnreferenced",
+            vec![json(oid), json(&without)],
+            opts,
+        );
+        Box::pin(self.rec.intercept(call, move || {
+            self.inner.count_unreferenced(repo, oid, without, opts)
+        }))
+    }
 }
 
 impl RefsPort for Rec<dyn RefsPort> {
@@ -640,6 +658,20 @@ impl StatusPort for Rec<dyn StatusPort> {
         Box::pin(
             self.rec
                 .intercept(call, move || self.inner.status(repo, status, opts)),
+        )
+    }
+
+    fn ignored_entries<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let call = self
+            .rec
+            .record("status", "ignoredEntries", Vec::new(), opts);
+        Box::pin(
+            self.rec
+                .intercept(call, move || self.inner.ignored_entries(repo, opts)),
         )
     }
 

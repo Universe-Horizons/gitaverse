@@ -183,7 +183,7 @@ impl StatusCli {
         Ok(parsed.into_working_tree_status(operation))
     }
 
-    async fn ignored_directories_impl(
+    async fn ignored_entries_impl(
         &self,
         repo: &RepositoryInfo,
         opts: &CallOptions,
@@ -213,9 +213,18 @@ impl StatusCli {
             .stdout
             .split(|b| *b == 0)
             .filter_map(|entry| entry.strip_prefix(b"!! "))
-            .filter(|path| path.last() == Some(&b'/'))
             .map(decode_text)
             .collect())
+    }
+
+    async fn ignored_directories_impl(
+        &self,
+        repo: &RepositoryInfo,
+        opts: &CallOptions,
+    ) -> Result<Vec<String>> {
+        let mut entries = self.ignored_entries_impl(repo, opts).await?;
+        entries.retain(|path| path.ends_with('/'));
+        Ok(entries)
     }
 }
 
@@ -274,6 +283,14 @@ impl StatusPort for StatusCli {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<WorkingTreeStatus>> {
         Box::pin(self.status_impl(repo, status, opts))
+    }
+
+    fn ignored_entries<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(self.ignored_entries_impl(repo, opts))
     }
 
     fn ignored_directories<'a>(

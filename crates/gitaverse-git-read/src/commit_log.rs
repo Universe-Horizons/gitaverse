@@ -409,6 +409,36 @@ impl CommitLogCli {
         }
         Ok(out)
     }
+
+    /// `git rev-list --count --not [--exclude=<without>] --glob=refs/heads/* --remotes --tags
+    /// --not <oid>`: the second `--not` ends the first, as the id comes after every option.
+    async fn count_unreferenced_impl(
+        &self,
+        repo: &RepositoryInfo,
+        oid: &Oid,
+        without: Option<&RefName>,
+        opts: &CallOptions,
+    ) -> Result<u32> {
+        let mut cmd = read_command(&self.ctx, Some(repo))
+            .sub("rev-list")
+            .flag("--count")
+            .flag("--not");
+        if let Some(name) = without {
+            // Applies to the next `--glob` only. A ref name holds no glob characters.
+            cmd = cmd.opt("--exclude", name.as_str());
+        }
+        let cmd = cmd
+            .opt("--glob", "refs/heads/*")
+            .flag("--remotes")
+            .flag("--tags")
+            .flag("--not")
+            .arg(oid.as_str());
+        let run = run_git(&self.ctx, &cmd, opts).await?;
+        let text = decode_text(&run.stdout);
+        text.trim().parse().map_err(|_| {
+            AppError::internal(format!("git rev-list --count answered {:?}", text.trim()))
+        })
+    }
 }
 
 impl CommitLogPort for CommitLogCli {
@@ -533,5 +563,15 @@ impl CommitLogPort for CommitLogCli {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Vec<RefName>>> {
         Box::pin(self.containing_refs_impl(repo, oid, kind, opts))
+    }
+
+    fn count_unreferenced<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        oid: &'a Oid,
+        without: Option<&'a RefName>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<u32>> {
+        Box::pin(self.count_unreferenced_impl(repo, oid, without, opts))
     }
 }

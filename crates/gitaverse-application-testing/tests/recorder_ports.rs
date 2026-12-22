@@ -75,6 +75,7 @@ fn every_read_port_method_is_recorded_under_its_ts_name() {
             .log
             .containing_refs(&info, &oid, ContainingRefKind::Branch, &o)
             .await;
+        let _ = e.log.count_unreferenced(&info, &oid, Some(&main), &o).await;
         let _ = e.refs.list(&info, &RefListOptions::default(), &o).await;
         let _ = e
             .refs
@@ -139,6 +140,7 @@ fn every_read_port_method_is_recorded_under_its_ts_name() {
                 "log.mergeBase",
                 "log.isAncestor",
                 "log.containingRefs",
+                "log.countUnreferenced",
                 "refs.list",
                 "refs.enrich",
                 "refs.stashes",
@@ -157,7 +159,7 @@ fn every_read_port_method_is_recorded_under_its_ts_name() {
                 "config.unset",
             ]
         );
-        assert_eq!(rec.len(), 28);
+        assert_eq!(rec.len(), 29);
     });
 }
 

@@ -87,7 +87,10 @@ impl WorktreeCli {
         Ok(p)
     }
 
-    /// `git worktree list --porcelain -z`, main worktree first.
+    /// `git worktree list --porcelain -z`, main worktree first. Git repeats the spelling a
+    /// folder was added with (`/work/Site` for `/Work/site` on a disk that ignores case); every
+    /// folder that exists is listed under its real name, the one its own repository reports, so
+    /// callers can compare them.
     async fn list_impl(&self, repo: &RepositoryInfo, opts: &CallOptions) -> Result<Vec<Worktree>> {
         let out = self
             .ctx
@@ -101,7 +104,20 @@ impl WorktreeCli {
                 &[],
             )
             .await?;
-        WorktreeListParser::new().parse_all(&out.stdout)
+        let mut all = WorktreeListParser::new().parse_all(&out.stdout)?;
+        if self.ctx.deps().installation.platform == Platform::Win32 {
+            // Git writes `C:/work` there and the file system answers `C:\\work`.
+            return Ok(all);
+        }
+        for w in all.iter_mut().filter(|w| w.prunable.is_none()) {
+            let path = Path::new(w.path.as_str());
+            if let Ok(real) = self.ctx.fs().realpath(path, opts).await
+                && let Ok(real) = RepoPath::parse(&real.to_string_lossy())
+            {
+                w.path = real;
+            }
+        }
+        Ok(all)
     }
 
     /// The canonical form of a path for comparisons (real path when it exists).
@@ -170,6 +186,11 @@ impl WorktreeCli {
             b = b.flag("--detach");
         }
         if let Some(created) = &add.new_branch {
+            b = match add.track {
+                Some(true) => b.flag("--track"),
+                Some(false) => b.flag("--no-track"),
+                None => b,
+            };
             b = b.opt("-b", &short_name(created, "refs/heads/")?);
         }
         b = b.arg(path);
