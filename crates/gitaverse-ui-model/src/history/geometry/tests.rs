@@ -227,5 +227,8 @@ fn a_long_line_is_cut_to_the_screen() {
         );
         assert!(points.iter().all(|y| y.abs() < 400.0));
     }
-    assert!(ys(&link(LinkKind::Start, (3, 1), (40, 2))).is_empty());
+    assert_eq!(
+        ys(&link(LinkKind::Start, (3, 1), (40, 2))),
+        Vec::<f64>::new()
+    );
 }

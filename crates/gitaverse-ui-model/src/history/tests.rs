@@ -592,9 +592,9 @@ fn a_repository_without_commits_shows_the_working_changes() {
     });
     assert_eq!(h.rows(), [Row::Wip]);
     assert_eq!(h.wip_place(), Some(Place { row: 0, column: 0 }));
-    assert!(whole(&h).is_empty());
+    assert_eq!(whole(&h), []);
     // The start screen has no lanes either.
-    assert!(History::of(&initial_state(true)).rows().is_empty());
+    assert_eq!(History::of(&initial_state(true)).rows(), []);
 }
 
 #[test]
@@ -729,7 +729,7 @@ fn a_long_history_answers_for_a_screen_without_all_of_it() {
     let mut main = 0;
     while parents.len() < n {
         let i = parents.len();
-        if i % 10 == 0 {
+        if i.is_multiple_of(10) {
             parents.extend([vec![main], vec![i], vec![main, i + 1]]);
             main = i + 2;
         } else {
