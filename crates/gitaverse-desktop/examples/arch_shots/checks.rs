@@ -63,6 +63,11 @@ pub(crate) const CHECKS: &[Check] = &[
 /// A place of the window and the controls that have to be whole inside it.
 type Bar = (&'static str, &'static [&'static str]);
 
+/// The search box of the graph's header says all it looks for in a header this wide
+/// (`gitaverse_ui_graph`, `metrics::header::SEARCH_HINT_FROM`), and needs this much room for it.
+const SEARCH_HINT_FROM: Pixels = px(870.0);
+const SEARCH_HINT_ROOM: Pixels = px(200.0);
+
 /// The bars whose controls make room for each other when a panel gets narrow.
 const BARS: [Bar; 7] = [
     (
@@ -149,6 +154,13 @@ fn controls_fit(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
                 .collect()
         });
         for (state, found) in &found {
+            let header = bounds_in(found, "stack-main").zip(bounds_in(found, "search-box"));
+            if let Some((header, search)) = header
+                && header.size.width >= SEARCH_HINT_FROM
+                && search.size.width < SEARCH_HINT_ROOM
+            {
+                wrong.push(format!("{state}: the search box cuts its hint"));
+            }
             for (bar, controls) in BARS {
                 let drawn = controls.first().and_then(|c| bounds_in(found, c));
                 let Some((_, inside)) = drawn.zip(bounds_in(found, bar)) else {

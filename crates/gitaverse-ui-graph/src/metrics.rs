@@ -21,7 +21,7 @@ pub mod header {
     // within each step, so a longer count or branch name does not cut anything off.
 
     /// The hint about the wheel shows from this width on.
-    pub const HINT_FROM: Pixels = px(1180.0);
+    pub const HINT_FROM: Pixels = px(1380.0);
     /// The loaded count and the words "Size by" show from this width on.
     pub const COUNT_FROM: Pixels = px(980.0);
     /// The search says all it looks for from this width on, "Search" below it.
