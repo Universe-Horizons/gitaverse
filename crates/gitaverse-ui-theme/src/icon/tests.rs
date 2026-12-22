@@ -81,7 +81,7 @@ const TS_ICON_NAMES: [&str; 70] = [
 ];
 
 /// Imagination's drawing and navigation tools (Rust addition): drawn for Gitaverse.
-const GITAVERSE_ICON_NAMES: [&str; 13] = [
+const GITAVERSE_ICON_NAMES: [&str; 16] = [
     "brush_airbrush",
     "brush_eraser",
     "brush_ink",
@@ -95,6 +95,9 @@ const GITAVERSE_ICON_NAMES: [&str; 13] = [
     "kind_frontend",
     "kind_storage",
     "kind_worker",
+    "panel_bottom",
+    "panel_left",
+    "panel_right",
 ];
 
 #[test]

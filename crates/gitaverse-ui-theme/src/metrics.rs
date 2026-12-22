@@ -218,8 +218,25 @@ pub mod layout {
     pub const NARROW_WINDOW: Pixels = px(1240.0);
     /// The left panel starts collapsed below this window width (`App.tsx`).
     pub const COLLAPSE_LEFT_BELOW: Pixels = px(1100.0);
-    /// The graph area takes at most this share of the main column (`.graph-area`).
+    /// The graph area takes at most this share of the main column (`.graph-area`), as long as
+    /// nobody chose a height for the bottom pane.
     pub const GRAPH_MAX_HEIGHT: f32 = 0.62;
+    /// The narrowest and the widest the left panel can be made (Rust addition).
+    pub const LEFT_PANEL_LIMITS: (Pixels, Pixels) = (px(160.0), px(480.0));
+    /// The narrowest and the widest the right panel can be made (Rust addition).
+    pub const RIGHT_PANEL_LIMITS: (Pixels, Pixels) = (px(240.0), px(640.0));
+    /// The lowest the bottom pane can be made (Rust addition).
+    pub const BOTTOM_PANE_MIN: Pixels = px(120.0);
+    /// The panels leave the graph at least this width (Rust addition).
+    pub const GRAPH_MIN_WIDTH: Pixels = px(360.0);
+    /// The area of a divider that reacts to the pointer, over the line (Rust addition).
+    pub const DIVIDER_GRIP: Pixels = px(9.0);
+    /// A divider's line while it is pointed at, dragged or focused (Rust addition).
+    pub const DIVIDER_ACTIVE: Pixels = px(2.0);
+    /// How far an arrow key moves a divider, and with Shift (Rust addition).
+    pub const DIVIDER_STEP: Pixels = px(16.0);
+    /// See [`DIVIDER_STEP`].
+    pub const DIVIDER_BIG_STEP: Pixels = px(64.0);
 }
 
 /// Controls: buttons, segments, inputs, chips.
@@ -257,6 +274,8 @@ pub mod control {
     pub const SEG_BUTTON_HEIGHT: Pixels = px(22.0);
     /// `.seg-btn` side padding.
     pub const SEG_BUTTON_PADDING: Pixels = px(8.0);
+    /// A `.seg-btn` that shows an icon in place of its word (Rust addition).
+    pub const SEG_ICON_PADDING: Pixels = px(4.0);
     /// `.zoom-btn`: 22 px square.
     pub const ZOOM_BUTTON: Pixels = px(22.0);
     /// `.field`: 34 px high, 10 px side padding.

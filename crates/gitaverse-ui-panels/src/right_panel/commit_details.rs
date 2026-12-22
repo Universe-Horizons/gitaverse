@@ -257,15 +257,23 @@ fn header(
     let (lane_label, lane_text) = lane_tag_text(s, c);
     let lane_tag = labelled("commit-lane", lane_label)
         .flex()
-        .flex_none()
+        .flex_shrink(1.0)
+        .min_w_0()
+        .ml_auto()
         .items_center()
         .gap(space::PX5)
         .font_family(fonts::MONO)
         .font_weight(font::MEDIUM)
         .text_size(font::LABEL)
         .text_color(t.muted)
-        .child(div().size(sizes::LANE_DOT).rounded_full().bg(lane_color))
-        .child(lane_text);
+        .child(
+            div()
+                .flex_none()
+                .size(sizes::LANE_DOT)
+                .rounded_full()
+                .bg(lane_color),
+        )
+        .child(div().min_w_0().truncate().child(lane_text));
 
     let co_authors = (!c.co.is_empty()).then(|| {
         div()
@@ -383,12 +391,14 @@ fn header(
         .child(
             div()
                 .flex()
+                // The lane goes below where a narrow panel has no room for it.
+                .flex_wrap()
                 .items_center()
                 .gap(space::PX8)
+                .pr(sizes::HIDE_BUTTON_ROOM - space::PX16)
                 .child(eyebrow("Commit", t))
                 .child(sha_button)
                 .children(verified)
-                .child(div().flex_1())
                 .child(lane_tag),
         )
         .child({

@@ -33,10 +33,11 @@ use gitaverse_ui_model::architecture::{
     PART_MENU_NAME, RENAME_FIELD, Status, arch_details, changes_list, curation_menu, curation_name,
     curation_note, details_back_label, element_name, step_details,
 };
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_theme::metrics::{control, font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
     Button, FocusRing as _, IconButton, MenuItem, bare_input, eyebrow_heading, filter_box, heading,
-    labelled, menu, pane_head, static_text,
+    hide_panel_button, labelled, menu, pane_head, static_text,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
 use gpui::{
@@ -1015,7 +1016,9 @@ impl Render for ArchDetails {
         // The head stays in place while the content scrolls under it.
         let head = pane_head(&t)
             .debug_selector(|| "arch-details-head".to_owned())
-            .child(eyebrow_heading("arch-details-heading", DETAILS, &t));
+            .child(eyebrow_heading("arch-details-heading", DETAILS, &t))
+            .child(div().flex_1())
+            .child(hide_panel_button(&store, Panel::Right, &t));
         div()
             .id("arch-details")
             .debug_selector(|| "arch-details".to_owned())

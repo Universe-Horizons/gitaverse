@@ -444,6 +444,7 @@ pub struct ChipButton {
     id: ElementId,
     label: SharedString,
     icon: Option<IconName>,
+    show_label: bool,
     on: bool,
     disabled: bool,
     title: Option<SharedString>,
@@ -457,6 +458,7 @@ impl ChipButton {
             id: id.into(),
             label: label.into(),
             icon: None,
+            show_label: true,
             on: false,
             disabled: false,
             title: None,
@@ -468,6 +470,14 @@ impl ChipButton {
     #[must_use]
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Whether the label is drawn. A chip without it needs an icon; the label stays its
+    /// accessible name.
+    #[must_use]
+    pub fn show_label(mut self, show: bool) -> Self {
+        self.show_label = show;
         self
     }
 
@@ -537,7 +547,7 @@ impl RenderOnce for ChipButton {
             .text_size(font::CODE)
             .whitespace_nowrap()
             .when_some(self.icon, |d, icon| d.child(Icon::new(icon).color(fg)))
-            .child(self.label)
+            .when(self.show_label, |d| d.child(self.label))
             .when(!self.disabled, |d| {
                 d.cursor_pointer()
                     .tab_index(0)

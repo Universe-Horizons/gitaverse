@@ -95,7 +95,7 @@ impl AppState {
         })
     }
 
-    /// The size chosen for `panel` in pixels at 100 % text size; `None` for the automatic one.
+    /// The size chosen for `panel` in pixels; `None` for the automatic one.
     pub const fn panel_size(&self, panel: Panel) -> Option<f32> {
         match panel {
             Panel::Left => self.left_width,

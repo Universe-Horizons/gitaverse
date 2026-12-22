@@ -23,10 +23,12 @@ mod tour;
 use std::sync::Arc;
 
 use gitaverse_ui_model::analysis::{Analysis, footer_lines};
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::{AnalysisStatus, AppState, AppStore, Board};
 use gitaverse_ui_theme::metrics::{font, space};
 use gitaverse_ui_theme::widgets::{
-    Button, IconButton, Tab, announced, labelled, pane_head, tab_list,
+    Button, IconButton, MeasuredWidth, Tab, announced, hide_panel_button, labelled, pane_head,
+    tab_list,
 };
 use gitaverse_ui_theme::{IconName, StoreHandle, Theme, theme};
 use gpui::{
@@ -35,7 +37,7 @@ use gpui::{
     Window, div, prelude::FluentBuilder as _,
 };
 
-use crate::DiffView;
+use crate::{DiffView, sizes};
 
 pub use self::impact::{EDGE_PATHS_NOTE, EdgePath, ImpactBoard, edge_paths};
 pub use self::ledger::{LEDGER_LIST, REMOVED_SHOWN};
@@ -52,6 +54,8 @@ pub struct AnalysisPane {
     diff: Entity<DiffView>,
     impact: Entity<ImpactBoard>,
     focus: FocusHandle,
+    /// The tab row's own width, which its words follow.
+    width: MeasuredWidth,
 }
 
 impl AnalysisPane {
@@ -68,6 +72,7 @@ impl AnalysisPane {
             diff,
             impact,
             focus: cx.focus_handle().tab_stop(true),
+            width: MeasuredWidth::default(),
         }
     }
 
@@ -92,7 +97,18 @@ pub fn live_text(s: &AppState) -> String {
     }
 }
 
-fn tabs(s: &AppState, store: &Arc<AppStore>) -> impl IntoElement {
+/// The icon of a board where the tab row has no room for its word.
+fn board_icon(b: Board) -> IconName {
+    match b {
+        Board::Diff => IconName::Difference,
+        Board::Impact => IconName::AltRoute,
+        Board::Ledger => IconName::AddBox,
+        Board::Tour => IconName::Visibility,
+    }
+}
+
+/// The boards' tabs. Without room for the words only the open tab keeps its own.
+fn tabs(s: &AppState, words: bool, store: &Arc<AppStore>) -> impl IntoElement {
     let current = s.analysis.board;
     tab_list("bottom-tabs", "Bottom pane").children(Board::ALL.map(|b| {
         let store = Arc::clone(store);
@@ -101,11 +117,12 @@ fn tabs(s: &AppState, store: &Arc<AppStore>) -> impl IntoElement {
             b.label(),
         )
         .active(current == b)
+        .icon((!words && current != b).then(|| board_icon(b)))
         .on_click(move |_, _, _| store.set_board(b))
     }))
 }
 
-fn analyse_button(s: &AppState, store: &Arc<AppStore>) -> Button {
+fn analyse_button(s: &AppState, words: bool, store: &Arc<AppStore>) -> Button {
     let busy = s.analysis.busy();
     let tip = if busy {
         RUNNING_TIP.to_owned()
@@ -119,7 +136,8 @@ fn analyse_button(s: &AppState, store: &Arc<AppStore>) -> Button {
         )
     };
     let store = Arc::clone(store);
-    Button::new("analyse", ANALYSE_LABEL)
+    Button::new("analyse", if words { ANALYSE_LABEL } else { "" })
+        .aria_label(ANALYSE_LABEL)
         .small()
         .primary()
         .icon(IconName::AutoAwesome)
@@ -197,12 +215,19 @@ impl Render for AnalysisPane {
         let s = self.store.read(cx).state();
         let store = self.app_store(cx);
         let t = *theme(cx);
+        let width = self.width.get();
         let head = pane_head(&t)
             .id("bottom-head")
+            .relative()
+            .child(self.width.probe(cx))
             .gap(space::PX8)
-            .child(tabs(&s, &store))
+            .child(tabs(&s, width >= sizes::TAB_WORDS_FROM, &store))
             .child(div().flex_1().min_w_0().child(live_region(&s, &t)))
-            .child(analyse_button(&s, &store))
+            .child(analyse_button(
+                &s,
+                width >= sizes::ANALYSE_WORDS_FROM,
+                &store,
+            ))
             .child({
                 let store = Arc::clone(&store);
                 IconButton::new(
@@ -211,7 +236,8 @@ impl Render for AnalysisPane {
                     "Claude analysis settings",
                 )
                 .on_click(move |_, _, _| store.open_analysis_settings())
-            });
+            })
+            .child(hide_panel_button(&store, Panel::Bottom, &t));
         let body: AnyElement = match s.analysis.board {
             Board::Diff => self.diff.clone().into_any_element(),
             board => match s.analysis.shown().cloned() {

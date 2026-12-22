@@ -19,6 +19,9 @@ use std::rc::Rc;
 
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::file_tree::TreeSide;
+use gitaverse_ui_model::panels::Panel;
+use gitaverse_ui_theme::metrics::radius;
+use gitaverse_ui_theme::widgets::hide_panel_button;
 use gitaverse_ui_theme::{StoreHandle, fonts, theme};
 use gpui::{
     AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
@@ -31,6 +34,7 @@ use crate::changed_files::ChangedFiles;
 use crate::composition_bar::BarMemo;
 use crate::details::{RightMode, right_mode};
 use crate::elements::{VirtualRows, arrow};
+use crate::sizes;
 
 pub use self::commit_details::CommitItem;
 pub use self::working_changes::WipItem;
@@ -325,6 +329,7 @@ impl Render for RightPanel {
         };
         div()
             .id("right-panel")
+            .relative()
             .debug_selector(|| "right-panel".to_owned())
             .role(Role::Complementary)
             .aria_label("Details")
@@ -342,5 +347,16 @@ impl Render for RightPanel {
                 }
             }))
             .child(body)
+            // Over the first row of every mode, which leaves room for it; it stays in its
+            // corner while the row scrolls.
+            .child(
+                div()
+                    .absolute()
+                    .top(sizes::HIDE_BUTTON_TOP)
+                    .right(sizes::HIDE_BUTTON_RIGHT)
+                    .rounded(radius::XS)
+                    .bg(t.panel)
+                    .child(hide_panel_button(&store, Panel::Right, &t)),
+            )
     }
 }

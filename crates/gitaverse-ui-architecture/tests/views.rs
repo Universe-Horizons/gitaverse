@@ -528,7 +528,8 @@ impl Win<'_> {
     /// A point of the canvas no card or label covers: its top left corner.
     fn empty_spot(&mut self) -> Point<Pixels> {
         let c = self.bounds("arch-canvas");
-        point(c.origin.x + px(3.0), c.origin.y + px(3.0))
+        // Clear of the outline's divider, which reacts a few pixels into the canvas.
+        point(c.origin.x + px(6.0), c.origin.y + px(3.0))
     }
 
     /// A drag with the left button from `from` by `by`, released at `to` (where the pointer

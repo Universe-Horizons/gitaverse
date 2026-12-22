@@ -32,7 +32,7 @@ use gpui::{
 
 const WIDTH: f32 = 1440.0;
 const HEIGHT: f32 = 1600.0;
-const SHORT_HEIGHT: f32 = 340.0;
+const SHORT_HEIGHT: f32 = 210.0;
 
 struct Ui<'a> {
     store: Arc<AppStore>,

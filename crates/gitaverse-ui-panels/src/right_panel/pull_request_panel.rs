@@ -59,6 +59,7 @@ pub(super) fn render(
                 .flex()
                 .items_center()
                 .gap(space::PX8)
+                .pr(sizes::HIDE_BUTTON_ROOM - space::PX16)
                 .child(
                     labelled("pr-state", format!("{} #{}", pr.state, pr.n))
                         .flex()

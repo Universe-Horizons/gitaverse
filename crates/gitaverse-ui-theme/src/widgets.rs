@@ -9,28 +9,36 @@
 
 mod a11y;
 mod button;
+mod divider;
 mod focus;
 mod input;
+mod measure;
 mod menu;
+mod panel_button;
 mod progress;
 mod scroll;
 mod seg;
 mod split;
+mod stack;
 mod starfield;
 mod toast;
 mod tooltip;
 
 pub use self::a11y::{announced, heading, labelled, static_text};
 pub use self::button::{Button, ButtonSize, ButtonVariant, ChipButton, ClickHandler, IconButton};
+pub use self::divider::Pane;
 pub use self::focus::{FocusRing, focus_ring_shadows};
 pub use self::input::{bare_input, field, filter_box, input_focused};
+pub use self::measure::MeasuredWidth;
 pub use self::menu::{
     ContextMenu, MenuItem, RichMenuItem, context_menu_origin, menu, menu_separator, menu_title,
 };
+pub use self::panel_button::{hide_panel_button, panel_icon};
 pub use self::progress::Progress;
 pub use self::scroll::{scroll_area, scroll_area_x};
 pub use self::seg::{Seg, SegButton, Tab, tab_list};
 pub use self::split::SplitPane;
+pub use self::stack::StackPane;
 pub use self::starfield::{
     NEBULAE, Nebula, NebulaColor, NebulaGlow, STAR_TILE, STARS, Star, StarColor, Starfield,
     nebula_color, nebula_glow, star_color, stars_in,

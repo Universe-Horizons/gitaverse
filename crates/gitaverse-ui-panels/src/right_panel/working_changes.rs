@@ -165,17 +165,21 @@ pub(super) fn render(
                 .items_center()
                 .gap(space::PX8)
                 .pt(space::PX14)
-                .px(space::PX16)
+                .pl(space::PX16)
+                .pr(sizes::HIDE_BUTTON_ROOM)
                 .pb(space::PX10)
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .child(
                     div()
+                        .flex_none()
                         .debug_selector(|| "working-changes".to_owned())
                         .child(eyebrow("Working changes", t)),
                 )
                 .child(
                     div()
+                        .min_w_0()
+                        .truncate()
                         .font_family(fonts::MONO)
                         .font_weight(font::MEDIUM)
                         .text_size(font::LABEL)

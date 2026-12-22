@@ -51,6 +51,14 @@ pub(crate) const STAR_GLOW_SPREAD: Pixels = px(2.0);
 pub(crate) const STAR_GLOW_ALPHA: f32 = 0.4;
 /// `RightPanel.tsx`: the files bar under the commit header (`height: 36`).
 pub(crate) const FILES_BAR: Pixels = px(36.0);
+/// The hide button in the top right corner of the right panel (Rust addition).
+pub(crate) const HIDE_BUTTON_TOP: Pixels = px(12.0);
+/// The hide button beside the left panel's filter, in the middle of its height.
+pub(crate) const LEFT_HIDE_BUTTON_TOP: Pixels = px(15.0);
+/// Their distance from the panel's edge.
+pub(crate) const HIDE_BUTTON_RIGHT: Pixels = px(10.0);
+/// The room the first row of each mode leaves for it, from the panel's edge.
+pub(crate) const HIDE_BUTTON_ROOM: Pixels = px(38.0);
 /// The author avatar of a folded commit's row (Rust addition).
 pub(crate) const FOLDED_AVATAR: Pixels = px(18.0);
 /// Its initials.

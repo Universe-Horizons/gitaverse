@@ -1,8 +1,9 @@
 """Draws Imagination's tool icons (the Rust addition's pencil, ink pen, marker, airbrush, eraser,
 paint bucket and the hand, zoom and rotate navigation tools, which Material Symbols has no
 glyphs for) and four kinds of the architecture view (kind_frontend, kind_worker,
-kind_database, kind_storage: the mock's browser window, sun, cylinder and bucket) as one
-filled path each in the
+kind_database, kind_storage: the mock's browser window, sun, cylinder and bucket) and the three
+buttons that hide and show the panels around the graph (panel_left, panel_bottom, panel_right:
+a window with the panel marked off, solid in the -fill icon) as one filled path each in the
 font's em box (viewBox "0 -960 960 960"): outlined, with 64-unit rings close to the font's
 weight 400, and filled (<name>-fill.svg).
 
@@ -200,7 +201,23 @@ KIND_STORAGE = (
      orient(ellipse((_rim[0][0], _rim[0][1]-HALF-GAP), _rim[1]+HALF, _rim[2], 180, 360), 1)],
 )
 
+# panels: a window, a frame (2.2, 3.2)-(13.8, 12.8), with a line where the panel ends; the
+# filled icon is the same window with the panel solid, the state of an open panel.
+_pane_win = grow(rect(2.2*K, 3.2*K, 13.8*K, 12.8*K), HALF)
+_px0, _py0, _px1, _py1 = 2.2*K-HALF, 3.2*K-HALF, 13.8*K+HALF, 12.8*K+HALF
+
+def panel(line, section):
+    frame = ring(_pane_win)
+    return (frame + [orient(line, 1)], frame + [orient(section, 1)])
+
+PANEL_LEFT = panel(rect(6.2*K-HALF, _py0, 6.2*K+HALF, _py1), rect(_px0, _py0, 6.2*K+HALF, _py1))
+PANEL_RIGHT = panel(rect(9.8*K-HALF, _py0, 9.8*K+HALF, _py1), rect(9.8*K-HALF, _py0, _px1, _py1))
+PANEL_BOTTOM = panel(rect(_px0, 9.2*K-HALF, _px1, 9.2*K+HALF), rect(_px0, 9.2*K-HALF, _px1, _py1))
+
 KINDS = {
+    "panel_left": PANEL_LEFT,
+    "panel_bottom": PANEL_BOTTOM,
+    "panel_right": PANEL_RIGHT,
     "kind_frontend": KIND_FRONTEND,
     "kind_worker": KIND_WORKER,
     "kind_database": KIND_DATABASE,

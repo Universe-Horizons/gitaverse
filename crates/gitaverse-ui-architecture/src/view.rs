@@ -26,12 +26,13 @@ use gitaverse_ui_model::architecture::{
     motion_chip, motion_on, nothing_found, phase_text, privacy_text, save_label, saved_state,
     since_label, since_menu, since_parts, since_tooltip, status_word, tab_flows,
 };
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::{AppState, AppStore};
-use gitaverse_ui_theme::metrics::{control, font, frame, icon, layout, radius, space};
+use gitaverse_ui_theme::metrics::{control, font, frame, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, ButtonSize, ChipButton, FocusRing as _, IconButton, MenuItem, Progress, SegButton,
-    SplitPane, Tab, announced, bare_input, card, empty_state, filter_box, labelled, menu,
-    menu_separator, menu_title, pane_head, static_text, tab_list, tooltip,
+    Button, ButtonSize, ChipButton, FocusRing as _, IconButton, MenuItem, Pane, Progress,
+    SegButton, SplitPane, Tab, announced, bare_input, card, empty_state, filter_box, labelled,
+    menu, menu_separator, menu_title, pane_head, static_text, tab_list, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, theme};
 use gpui::{
@@ -1436,20 +1437,22 @@ impl Render for ArchitectureView {
         // The outline is the view's own (closed as Architecture opens, Ctrl+J opens it: the
         // owner's decision D3 of 2026-12-17); the repository's left panel is left alone.
         if v.outline_open {
-            split = split.start(
+            split = split.start(Pane::new(
+                &store,
+                Panel::Left,
                 tab_group(4)
                     .size_full()
                     .child(self.outline.clone().cached(cached())),
-                layout::LEFT_PANEL,
-            );
+            ));
         }
         if s.right_open {
-            split = split.end(
+            split = split.end(Pane::new(
+                &store,
+                Panel::Right,
                 tab_group(5)
                     .size_full()
                     .child(self.details.clone().cached(cached())),
-                layout::RIGHT_PANEL,
-            );
+            ));
         }
         root.child(split).into_any_element()
     }

@@ -12,10 +12,13 @@ use gitaverse_ui_model::demo::merge_blocks;
 use gitaverse_ui_model::merge::{
     ConflictSide, OutputKind, OutputLine, merge_output, take_all, unresolved_count,
 };
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::{AppStore, BottomPane, MergeBlock, MergeChoices};
 use gitaverse_ui_theme::StoreHandle;
 use gitaverse_ui_theme::metrics::{self, diff as diff_metrics, font, line_height, row, space};
-use gitaverse_ui_theme::widgets::{Button, IconButton, labelled, pane_head, static_text};
+use gitaverse_ui_theme::widgets::{
+    Button, IconButton, hide_panel_button, labelled, pane_head, static_text,
+};
 use gitaverse_ui_theme::{
     Icon, IconName, StatusBadge, Theme, fonts, lane_color, palette, path_label, theme,
 };
@@ -94,6 +97,11 @@ impl Render for MergeTool {
 
         let head = pane_head(&t)
             .id("merge-head")
+            // Two rows where one has no room for the buttons.
+            .h_auto()
+            .min_h(metrics::frame::PANE_HEAD)
+            .py(space::PX4)
+            .flex_wrap()
             .child(StatusBadge::new("merge", "!"))
             .child(
                 labelled("merge-path", MERGE_PATH)
@@ -147,7 +155,8 @@ impl Render for MergeTool {
                             true
                         });
                     })
-            });
+            })
+            .child(hide_panel_button(&store, Panel::Bottom, &t));
 
         let shown = panes(s.show_base);
         let pane_row = div()

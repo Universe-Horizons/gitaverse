@@ -28,10 +28,11 @@ use gitaverse_ui_model::architecture::{
     ModelDiff, OutlineAction, OutlineItem, OutlineRow, OutlineSection, Override, SHOW_AGAIN_LABEL,
     Status, StatusChip, StatusFilter, arch_outline, confidence_chip, drawn_in_text, status_chips,
 };
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
     Button, FocusRing as _, TOOLTIP_DELAY, bare_input, eyebrow_heading, filter_box,
-    focus_ring_shadows, pane_head, static_text, tooltip,
+    focus_ring_shadows, hide_panel_button, pane_head, static_text, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, theme};
 use gpui::{
@@ -815,7 +816,9 @@ impl Render for ArchOutline {
             .child(
                 pane_head(&t)
                     .debug_selector(|| "arch-outline-head".to_owned())
-                    .child(eyebrow_heading("arch-outline-heading", OUTLINE, &t)),
+                    .child(eyebrow_heading("arch-outline-heading", OUTLINE, &t))
+                    .child(div().flex_1())
+                    .child(hide_panel_button(&self.app_store(cx), Panel::Left, &t)),
             )
             .child(filter)
             .children(status_row(v, &self.app_store(cx), &t))

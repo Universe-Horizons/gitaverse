@@ -27,6 +27,15 @@ pub(crate) const SIZE_MODES: [(SizeBy, &str); 3] = [
     (SizeBy::Uniform, "Same"),
 ];
 
+/// The icon of a star size where the header has no room for its word.
+fn size_icon(mode: SizeBy) -> IconName {
+    match mode {
+        SizeBy::Lines => IconName::Reorder,
+        SizeBy::Files => IconName::Description,
+        SizeBy::Uniform => IconName::FiberManualRecord,
+    }
+}
+
 /// The zoom level as the reset button shows it: `120%` (TS `Math.round(zoom * 100)%`).
 pub fn zoom_label(zoom: f64) -> String {
     format!("{}%", gitaverse_ui_model::demo::js_round(zoom * 100.0))
@@ -49,6 +58,9 @@ fn mode_id(mode: SizeBy) -> &'static str {
         SizeBy::Uniform => "size-uniform",
     }
 }
+
+/// The button that loads more of the history.
+const LOAD_OLDER: &str = "Load older";
 
 // The zoom gesture as each platform names it (the wheel handler takes Control or Command).
 const ZOOM_OUT_TITLE: &str = if cfg!(target_os = "macos") {
@@ -118,12 +130,17 @@ pub(crate) fn header(
     view: &Universe,
     s: &AppState,
     count: &str,
-    narrow: bool,
     t: &Theme,
     window: &Window,
     cx: &mut Context<'_, Universe>,
 ) -> AnyElement {
     let app = view.app(cx);
+    // The header fits its own width: the panels beside the graph can have any.
+    let width = view.width.get();
+    let hint = width >= header_metrics::HINT_FROM;
+    let counted = width >= header_metrics::COUNT_FROM;
+    let words = width >= header_metrics::WORDS_FROM;
+    let sizes = width >= header_metrics::SIZES_FROM;
     let active = !s.search.trim().is_empty();
     let search_box = div()
         .id("search-box")
@@ -161,6 +178,7 @@ pub(crate) fn header(
     let focus_app = app.clone();
     let focus_head = ChipButton::new("focus-head", FOCUS_HEAD_LABEL)
         .icon(IconName::FilterCenterFocus)
+        .show_label(words)
         .on(focused)
         .title(FOCUS_HEAD_TITLE)
         .on_click(move |_, _, _| {
@@ -174,7 +192,7 @@ pub(crate) fn header(
     let size_by = SIZE_MODES.iter().fold(
         Seg::new("star-size", "Star size")
             .title("Star size")
-            .when(!narrow, |seg| {
+            .when(counted, |seg| {
                 seg.child(
                     div()
                         .px(space::PX6)
@@ -187,6 +205,8 @@ pub(crate) fn header(
             let set = app.clone();
             seg.child(
                 SegButton::new(mode_id(mode), label)
+                    .icon((!sizes).then(|| size_icon(mode)))
+                    .when(!sizes, |b| b.title(label))
                     .on(s.size_by == mode)
                     .on_click(move |_, _, _| {
                         set.update(|s| {
@@ -266,8 +286,11 @@ pub(crate) fn header(
     let more = app.clone();
 
     gitaverse_ui_theme::widgets::pane_head(t)
-        .child(eyebrow("Universe", t))
-        .when(!narrow, |d| {
+        .relative()
+        .child(view.width.probe(cx))
+        .when(!words, |d| d.gap(space::PX6))
+        .when(sizes, |d| d.child(eyebrow("Universe", t)))
+        .when(hint, |d| {
             d.child(
                 div()
                     .text_size(font::CODE)
@@ -280,9 +303,14 @@ pub(crate) fn header(
         .child(size_by)
         .child(zoom_seg)
         .child(div().flex_1())
-        .when(!narrow, |d| d.child(loaded))
+        .when(counted, |d| d.child(loaded))
         .child(
-            Button::new("load-older-head", "Load older")
+            Button::new("load-older-head", if words { LOAD_OLDER } else { "" })
+                .when(!words, |b| {
+                    b.icon(IconName::History)
+                        .aria_label(LOAD_OLDER)
+                        .title(LOAD_OLDER)
+                })
                 .ghost()
                 .on_click(move |_, _, _| more.load_more()),
         )

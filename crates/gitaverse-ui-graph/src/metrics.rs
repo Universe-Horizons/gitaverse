@@ -16,12 +16,26 @@ pub mod header {
     pub const SEARCH_MIN_WIDTH: Pixels = px(18.0);
     /// The zoom reset button (`minWidth: 44`).
     pub const ZOOM_RESET_MIN_WIDTH: Pixels = px(44.0);
+
+    // What the header shows by its own width (Rust addition). The search box gives way first
+    // within each step, so a longer count or branch name does not cut anything off.
+
+    /// The hint about the wheel shows from this width on.
+    pub const HINT_FROM: Pixels = px(1180.0);
+    /// The loaded count and the words "Size by" show from this width on.
+    pub const COUNT_FROM: Pixels = px(860.0);
+    /// "Focus HEAD" and "Load older" are words from this width on, icons below it.
+    pub const WORDS_FROM: Pixels = px(620.0);
+    /// The title and the names of the star sizes show from this width on.
+    pub const SIZES_FROM: Pixels = px(480.0);
 }
 
 /// The canvas elements (`Universe.tsx`).
 pub mod canvas {
     use super::{Pixels, px};
 
+    /// The lane names take at most this share of the graph's own width (Rust addition).
+    pub const LANE_COLUMN_SHARE: f32 = 0.42;
     /// Month tick labels sit this far below the canvas top (`.tick-label { top: 10px }`).
     pub const TICK_TOP: Pixels = px(10.0);
     /// The "Load older" strip at the history's left edge (`.load-older { width: 22px }`).

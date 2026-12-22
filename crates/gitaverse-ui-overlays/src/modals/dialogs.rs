@@ -75,6 +75,7 @@ pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
         &[
             ("Ctrl J", "Toggle left panel"),
             ("Ctrl K", "Toggle right panel"),
+            ("Ctrl L", "Toggle bottom pane"),
             ("Ctrl Shift A", "Architecture"),
             ("Ctrl /", "This sheet"),
         ],

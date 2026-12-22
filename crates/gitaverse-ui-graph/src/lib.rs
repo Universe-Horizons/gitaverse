@@ -27,6 +27,6 @@ mod row;
 pub mod tooltip;
 pub mod universe;
 
-pub use crate::universe::Universe;
 pub use crate::universe::header::{loaded_suffix, zoom_label};
 pub use crate::universe::lanes::LaneDrag;
+pub use crate::universe::{Universe, least_height};

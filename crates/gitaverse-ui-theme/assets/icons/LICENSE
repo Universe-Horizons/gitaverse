@@ -1,13 +1,13 @@
 Icons in this folder
 ====================
 
-140 of the 166 SVG files in this folder are glyphs of Google's Material Symbols
+140 of the 172 SVG files in this folder are glyphs of Google's Material Symbols
 Rounded (the material-symbols 0.48.1 package, extracted with extract.py). They
 are Copyright Google LLC and licensed under the Apache License, Version 2.0,
 whose text follows.
 
-The other 26 were drawn by Gitaverse's own draw_tools.py, for tools and kinds
-of parts that Material Symbols has no glyph for. They are part of Gitaverse and
+The other 32 were drawn by Gitaverse's own draw_tools.py, for tools, kinds of
+parts and panels that Material Symbols has no glyph for. They are part of Gitaverse and
 licensed like its code, under MIT OR Apache-2.0 (LICENSE-MIT and LICENSE-APACHE
 at the root of the repository):
 
@@ -24,6 +24,9 @@ at the root of the repository):
   kind_frontend.svg    kind_frontend-fill.svg    a frontend (a browser window)
   kind_storage.svg     kind_storage-fill.svg     object storage (a bucket)
   kind_worker.svg      kind_worker-fill.svg      a worker (a sun)
+  panel_left.svg       panel_left-fill.svg       the left panel, hidden and open
+  panel_bottom.svg     panel_bottom-fill.svg     the bottom pane, hidden and open
+  panel_right.svg      panel_right-fill.svg      the right panel, hidden and open
 
 draw_tools.py and extract.py are part of Gitaverse too.
 

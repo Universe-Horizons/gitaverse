@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gitaverse_ui_model::ThemeKind;
-use gitaverse_ui_theme::metrics::{self, control, layout, overlay};
+use gitaverse_ui_theme::metrics::{self, control, overlay};
 use gitaverse_ui_theme::widgets::{
     Button, ChipButton, ContextMenu, DelayedShow, GRAPH_TIP_DELAY, IconButton, MenuItem, Progress,
     Seg, SegButton, SplitPane, Starfield, TOOLTIP_DELAY, Tab, ToastCard, ToastKindStyle,
@@ -371,40 +371,6 @@ fn delayed_show_waits_replaces_and_cancels(cx: &mut TestAppContext) {
     window.executor().advance_clock(GRAPH_TIP_DELAY * 2);
     window.run_until_parked();
     assert_eq!(shown(window, &view), None);
-}
-
-#[gpui::test]
-fn the_split_pane_sizes_its_side_panels_from_the_window(cx: &mut TestAppContext) {
-    let window = open(cx, |_, _| {
-        SplitPane::new("workspace", div().size_full())
-            .start(div().size_full(), layout::LEFT_PANEL)
-            .end(div().size_full(), layout::RIGHT_PANEL)
-            .into_any_element()
-    });
-    // 1280 px: 19vw = 243.2 px, 27vw = 345.6 px.
-    let start = bounds(window, "split-start");
-    let main = bounds(window, "split-main");
-    let end = bounds(window, "split-end");
-    // Layout snaps edges to whole device pixels.
-    let near = |a: gpui::Pixels, b: gpui::Pixels| (f32::from(a) - f32::from(b)).abs() <= 0.5;
-    assert!(near(
-        start.size.width,
-        layout::LEFT_PANEL.resolve(px(1280.0))
-    ));
-    assert!(near(
-        end.size.width,
-        layout::RIGHT_PANEL.resolve(px(1280.0))
-    ));
-    assert_eq!(
-        start.size.width + main.size.width + end.size.width,
-        px(1280.0)
-    );
-    assert_eq!(end.right(), px(1280.0));
-
-    window.simulate_resize(size(px(900.0), px(700.0)));
-    window.run_until_parked();
-    assert_eq!(bounds(window, "split-start").size.width, px(180.0));
-    assert_eq!(bounds(window, "split-end").size.width, px(270.0));
 }
 
 #[gpui::test]

@@ -28,13 +28,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gitaverse_kernel::Release;
-use gitaverse_ui_model::graph::clamp_zoom;
+use gitaverse_ui_model::graph::{clamp_zoom, geometry};
 use gitaverse_ui_model::{
     AppState, AppStore, ContextMenu, Selection, Shared, ToastAction, ToastOptions, ViewHooks,
 };
-use gitaverse_ui_theme::metrics::{font, line_height, radius, scrollbar, space};
+use gitaverse_ui_theme::metrics::{font, frame, line_height, radius, scrollbar, space};
 use gitaverse_ui_theme::widgets::{
-    DelayedShow, FocusRing as _, GRAPH_TIP_DELAY, title_label, tooltip,
+    DelayedShow, FocusRing as _, GRAPH_TIP_DELAY, MeasuredWidth, title_label, tooltip,
 };
 use gitaverse_ui_theme::{
     Avatar, Icon, IconName, StoreHandle, Theme, css_color, fonts, palette, theme,
@@ -61,6 +61,16 @@ use crate::tooltip::{TipAnchor, TipChurn, TipContent, tip_content, tooltip_posit
 /// The canvas is this much taller than the lanes: room for the horizontal scrollbar (TS
 /// `height: gh + 12`).
 const SCROLLBAR_BAND: f64 = 12.0;
+
+/// The rows a panel beside or below the graph always leaves in view.
+const LEAST_ROWS: f64 = 2.0;
+
+/// The least height the graph keeps when the pane below it grows: its header, the month axis
+/// and two rows at `zoom`.
+pub fn least_height(zoom: f64) -> Pixels {
+    let g = geometry(zoom);
+    frame::PANE_HEAD + pxf(g.axis + LEAST_ROWS * g.lh + SCROLLBAR_BAND)
+}
 /// A pointer drag pans once it moved this far (TS `Math.abs(dx) > 4`).
 const PAN_THRESHOLD: f32 = 4.0;
 /// Zoom factor of one wheel step with Ctrl or ⌘ (TS `1.1`).
@@ -180,6 +190,8 @@ pub struct Universe {
     scroll_y: f64,
     /// The canvas bounds of the last frame, in window pixels.
     canvas_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The view's own width, which the header's words follow.
+    width: MeasuredWidth,
     pan: Option<Pan>,
     thumb: Option<ThumbDrag>,
     suppress_click: bool,
@@ -187,9 +199,6 @@ pub struct Universe {
     /// The last frame's lanes did not all fit: the plain wheel moves through the branches
     /// (the header's hint says so).
     wheel_moves_lanes: bool,
-    /// The height of the column the view sits in (TS `.main`), when the window measured it:
-    /// the graph area takes at most 62 % of it, the header not counted (TS `.graph-area`).
-    column_height: Option<Pixels>,
     mailbox: Arc<Mailbox>,
     _registration: Release,
     _hooks: Task<()>,
@@ -308,12 +317,12 @@ impl Universe {
             scroll_x: None,
             scroll_y: 0.0,
             canvas_bounds: Rc::new(Cell::new(None)),
+            width: MeasuredWidth::default(),
             pan: None,
             thumb: None,
             suppress_click: false,
             zoom_anchor: None,
             wheel_moves_lanes: false,
-            column_height: None,
             mailbox,
             _registration: registration,
             _hooks: hooks_task,
@@ -352,17 +361,6 @@ impl Universe {
     /// The search input (TS `searchRef`).
     pub fn search_input(&self) -> &Entity<InputState> {
         &self.search
-    }
-
-    /// Tells the view the height of the column it sits in (TS `.main`, the graph's and the
-    /// bottom pane's parent), so the graph area takes at most 62 % of that column as TS
-    /// `.graph-area { max-height: 62% }` did, its header not included. Until a height is set
-    /// the whole view (header and graph area) takes at most 62 % of its parent.
-    pub fn set_column_height(&mut self, height: Pixels, cx: &mut Context<'_, Self>) {
-        if self.column_height != Some(height) {
-            self.column_height = Some(height);
-            cx.notify();
-        }
     }
 
     fn app(&self, cx: &App) -> Arc<AppStore> {
@@ -729,34 +727,31 @@ impl Render for Universe {
         let narrow =
             window.viewport_size().width <= gitaverse_ui_theme::metrics::layout::NARROW_WINDOW;
 
-        let head = header::header(self, &s, &count, narrow, &t, window, cx);
+        let head = header::header(self, &s, &count, &t, window, cx);
         let lane_col = lanes::lane_column(self, &s, &m, narrow, window, &t, cx);
         let graph = self.canvas_view(&s, plan, &t, cx);
         let tip = self.tooltip_card(&s, window, &t);
 
-        let cap = gitaverse_ui_theme::metrics::layout::GRAPH_MAX_HEIGHT;
-        let column = self.column_height;
+        // As tall as its rows, or as the room it gets (`StackPane`): the rows start at the top.
         div()
             .id("universe")
             .flex()
             .flex_col()
-            .flex_none()
+            .flex_grow(1.0)
+            .flex_shrink(1.0)
             .w_full()
             .min_h_0()
-            .when(column.is_none(), |d| d.max_h(relative(cap)))
             .child(head)
             .child(
                 div()
                     .id("graph-area")
                     .debug_selector(|| "graph-area".to_owned())
                     .flex()
+                    .flex_grow(1.0)
                     .flex_shrink(1.0)
                     .min_h_0()
                     .h(pxf(content_h))
-                    .when_some(column, |d, h| d.max_h(h * cap))
                     .overflow_hidden()
-                    .border_b_1()
-                    .border_color(t.line)
                     .child(lane_col)
                     .child(graph),
             )
@@ -799,10 +794,7 @@ impl Universe {
 
         // "Load older" at the left edge of the history.
         if vp.x < 22.0 {
-            let (x, y) = local(
-                0.0,
-                f64::from(f32::from(gitaverse_ui_theme::metrics::frame::AXIS_HEAD)),
-            );
+            let (x, y) = local(0.0, f64::from(f32::from(frame::AXIS_HEAD)));
             let app = self.app(cx);
             kids.push(
                 div()

@@ -11,10 +11,11 @@
 
 use std::sync::Arc;
 
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::{AppStore, RightPanelMode, ToastOptions};
 use gitaverse_ui_theme::metrics::{font, radius, row, space};
 use gitaverse_ui_theme::widgets::{
-    FocusRing as _, IconButton, bare_input, filter_box, title_label, tooltip,
+    FocusRing as _, IconButton, bare_input, filter_box, hide_panel_button, title_label, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, css_color, fonts, theme};
 use gpui::{
@@ -340,6 +341,7 @@ impl Render for LeftPanel {
         self.rows.set(tree_items(&s), focus_key, cx);
         let items = self.rows.items();
         let focus = self.rows.focus_handles();
+        let hide = hide_panel_button(&store, Panel::Left, &t);
         let tree = list(self.rows.state(), move |ix, _, cx| {
             let t = *theme(cx);
             let handle = focus.get(ix).and_then(Option::as_ref);
@@ -359,6 +361,7 @@ impl Render for LeftPanel {
         .size_full();
         div()
             .id("left-panel")
+            .relative()
             .role(Role::Complementary)
             .aria_label("Branches and references")
             .flex()
@@ -368,11 +371,16 @@ impl Render for LeftPanel {
             .text_color(t.text)
             .font_family(fonts::SANS)
             .child(
-                div().pt(space::PX10).px(space::PX10).pb(space::PX6).child(
-                    filter_box(IconName::FilterList, &t)
-                        .debug_selector(|| "left-filter".to_owned())
-                        .child(bare_input(&self.filter, FILTER_LABEL, &t, window, cx)),
-                ),
+                div()
+                    .pt(space::PX10)
+                    .pl(space::PX10)
+                    .pr(sizes::HIDE_BUTTON_ROOM)
+                    .pb(space::PX6)
+                    .child(
+                        filter_box(IconName::FilterList, &t)
+                            .debug_selector(|| "left-filter".to_owned())
+                            .child(bare_input(&self.filter, FILTER_LABEL, &t, window, cx)),
+                    ),
             )
             .child(
                 div()
@@ -393,6 +401,15 @@ impl Render for LeftPanel {
                         }
                     }))
                     .child(tree),
+            )
+            // Beside the filter, but after the tree for Tab, which goes from the filter
+            // straight into the tree.
+            .child(
+                div()
+                    .absolute()
+                    .top(sizes::LEFT_HIDE_BUTTON_TOP)
+                    .right(sizes::HIDE_BUTTON_RIGHT)
+                    .child(hide),
             )
     }
 }
