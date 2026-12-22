@@ -21,10 +21,15 @@
 //! Rust addition (F-197): Ctrl+Shift+A shows and hides Architecture on a repository or folder
 //! tab. While it is shown no repository key acts, as on a folder tab, and Ctrl+J and Ctrl+K hide
 //! and show its outline and details, also on a folder tab.
+//!
+//! Rust addition: Ctrl+L hides and shows the bottom pane, also while typing; L alone steps
+//! through time. The three panel keys do nothing on a tab without the panel
+//! ([`AppState::panel_open`](crate::state::AppState::panel_open)).
 
 pub mod imagination;
 
 use crate::fuzzy::{FUZZY_LIMIT, fuzzy_filter};
+use crate::panels::Panel;
 use crate::rebase::{action_for_key, move_item};
 use crate::state::{Modal, PaletteMode, Selection, TabKind};
 use crate::store::{AppStore, PaletteItem};
@@ -196,25 +201,20 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         store.focus_search();
         return KeyOutcome::HANDLED;
     }
-    // Ctrl+J: the outline while Architecture is shown (the owner's decision D3 of 2026-12-17),
-    // the repository's left panel otherwise.
-    if mods && kl == "j" && (!sketch || arch) {
-        if arch {
-            store.toggle_arch_outline();
+    // The panels around the graph, or Architecture's outline and details in their places.
+    // Ctrl+Shift+L is not one of them.
+    let panel = match kl {
+        "j" => Some(Panel::Left),
+        "k" => Some(Panel::Right),
+        "l" if !e.shift_key => Some(Panel::Bottom),
+        _ => None,
+    };
+    if let Some(panel) = panel.filter(|_| mods) {
+        return if store.toggle_panel(panel) {
+            KeyOutcome::HANDLED
         } else {
-            store.update(|s| {
-                s.left_open = !s.left_open;
-                true
-            });
-        }
-        return KeyOutcome::HANDLED;
-    }
-    if mods && kl == "k" && (!sketch || arch) {
-        store.update(|s| {
-            s.right_open = !s.right_open;
-            true
-        });
-        return KeyOutcome::HANDLED;
+            KeyOutcome::IGNORED
+        };
     }
     if mods && kl == "b" && !sketch && !arch {
         store.new_branch_here();
@@ -257,7 +257,8 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
                 blur: true,
             };
         }
-        if s.bottom == crate::state::BottomPane::Merge && !arch {
+        // A hidden merge tool stays as it is: there is nothing on screen to close.
+        if s.bottom == crate::state::BottomPane::Merge && s.bottom_open && !arch {
             store.update(|s| {
                 s.bottom = crate::state::BottomPane::Diff;
                 true

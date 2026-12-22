@@ -165,6 +165,26 @@ fn escape_blurs_inputs_then_closes_the_merge_tool() {
     assert_eq!(k.st().bottom, BottomPane::Diff);
 }
 
+/// Ctrl+L is the bottom pane, also while typing; L alone steps through time.
+#[test]
+fn ctrl_l_hides_the_bottom_pane_and_l_still_steps_through_time() {
+    let k = keys();
+    k.set(|s| s.sel = Selection::Commit("c10".to_owned()));
+    let sel = k.st().sel.clone();
+    assert!(k.key(&KeyInput::new("l").ctrl()).prevent_default);
+    assert!(!k.st().bottom_open);
+    assert!(k.key(&KeyInput::new("l").meta().typing()).prevent_default);
+    assert!(k.st().bottom_open);
+    assert_eq!(k.st().sel, sel, "no step");
+    // Typing an L types it.
+    assert!(!k.key(&KeyInput::new("l").typing()).prevent_default);
+    k.press("l");
+    assert!(k.st().bottom_open);
+    assert_ne!(k.st().sel, sel, "a step");
+    k.key(&KeyInput::new("l").ctrl().shift());
+    assert!(k.st().bottom_open, "Ctrl+Shift+L is not its key");
+}
+
 // ---------------------------------------------------------------- palette navigation
 
 #[test]

@@ -1139,6 +1139,8 @@ mod tests_folders;
 #[cfg(test)]
 mod tests_merged;
 #[cfg(test)]
+mod tests_panels;
+#[cfg(test)]
 mod tests_profile;
 #[cfg(test)]
 mod tests_real;

@@ -439,6 +439,7 @@ impl AppStore {
                     }));
                     s.mc = no_choices();
                     s.bottom = BottomPane::Merge;
+                    s.bottom_open = true;
                     s.sel = Selection::Wip;
                     s.rp = RightPanelMode::Auto;
                     true

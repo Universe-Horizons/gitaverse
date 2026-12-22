@@ -15,6 +15,7 @@ use gitaverse_testing::FakeClock;
 use crate::bridge::{GitBridge, RepoSnapshot};
 use crate::demo::DEMO_NOW;
 use crate::init::FolderSummary;
+use crate::panels::Panel;
 use crate::session::{
     ImaginationTabState, RepoTabState, SessionLayout, SessionOptions, SessionState, SessionTab,
     SessionTabKind, WindowGeometry, WindowMode,
@@ -773,6 +774,35 @@ fn a_preloaded_layout_wins_over_the_loaded_one() {
     let w = world(Some(saved), |_| {});
     assert_eq!(w.st().theme, ThemeKind::HighContrast);
     assert!(!w.st().left_open);
+}
+
+#[test]
+fn the_panels_come_back_as_they_were() {
+    let w = world(
+        Some(session(vec![tab(SessionTabKind::Repo, Some(SHOP))], 0)),
+        |_| {},
+    );
+    w.store.toggle_panel(Panel::Bottom);
+    w.store.toggle_panel(Panel::Right);
+    w.store.set_panel_size(Panel::Left, Some(312.0));
+    w.store.set_panel_size(Panel::Right, Some(420.0));
+    w.store.set_panel_size(Panel::Bottom, Some(260.0));
+    w.advance(500);
+    assert_eq!(w.saves(), 1);
+    let (saved, _) = w.bridge.lock().session_saves[0].clone();
+    let again = world(Some(saved), |_| {});
+    let s = again.st();
+    assert_eq!(
+        (s.left_open, s.bottom_open, s.right_open),
+        (true, false, false)
+    );
+    assert_eq!(s.panel_size(Panel::Left), Some(312.0));
+    assert_eq!(s.panel_size(Panel::Right), Some(420.0));
+    assert_eq!(s.panel_size(Panel::Bottom), Some(260.0));
+    // Choosing the size it has saves nothing.
+    again.store.set_panel_size(Panel::Left, Some(312.0));
+    again.advance(500);
+    assert_eq!(again.saves(), 0);
 }
 
 #[test]

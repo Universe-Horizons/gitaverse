@@ -36,6 +36,7 @@
 //! | (new) Flows with Claude on the Architecture view's Flows tab: the run, the sequence diagrams, and one consent dialog for two purposes (F-200; ADR-0009) | [`architecture::FlowsState`], [`architecture::flow_layout`], [`consent`], [`AppStore::find_flows`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
 //! | (new) reopening where you left off (F-020): the saved tabs, views, layout and window | [`session`], [`AppStore::start`], [`AppStore::flush_session`] |
+//! | (new) the three panels around the graph: hiding, showing and resizing them | [`panels`], [`AppStore::toggle_panel`], [`AppStore::set_panel_size`] |
 //! | (new) "What's new in Gitaverse" after an update (F-148): the release notes built in, in plain language, read and compared with what was seen, with "Show me" | [`whats_new`], [`AppStore::set_release_notes`], [`AppStore::open_whats_new`], [`AppStore::whats_new_show_me`] |
 
 pub mod analysis;
@@ -54,6 +55,7 @@ pub mod imagination;
 pub mod init;
 pub mod keyboard;
 pub mod merge;
+pub mod panels;
 pub mod profile;
 pub mod rebase;
 pub mod session;

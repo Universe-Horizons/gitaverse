@@ -159,8 +159,16 @@ impl AppStore {
     }
 
     /// Selects a file of the working copy or of the selected commit (TS `selectFile`); `area`
-    /// picks the staged or unstaged side of a working-copy file.
+    /// picks the staged or unstaged side of a working-copy file. Asking for a file asks for its
+    /// diff, so a hidden bottom pane comes back.
     pub fn select_file(&self, f: &FileChange, src: FileSource, area: Option<FileArea>) {
+        self.set(|s| s.bottom_open = true);
+        self.show_file(f, src, area);
+    }
+
+    /// [`AppStore::select_file`] for a file the app chose by itself: a hidden bottom pane stays
+    /// hidden.
+    pub(super) fn show_file(&self, f: &FileChange, src: FileSource, area: Option<FileArea>) {
         let selected = SelectedFile {
             p: f.p.clone(),
             s: f.s,

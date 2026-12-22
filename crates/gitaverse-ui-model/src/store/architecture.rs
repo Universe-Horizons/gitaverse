@@ -1326,8 +1326,8 @@ impl AppStore {
         });
     }
 
-    /// Opens or closes the outline of the active tab's Architecture (Ctrl+J and the palette's
-    /// "Toggle left panel" while Architecture is shown). Each tab keeps its choice while the app
+    /// Opens or closes the outline of the active tab's Architecture ([`AppStore::toggle_panel`] of
+    /// the left panel while Architecture is shown). Each tab keeps its choice while the app
     /// runs; the repository's left panel is not touched.
     pub fn toggle_arch_outline(&self) {
         self.edit_active_arch(|v| {

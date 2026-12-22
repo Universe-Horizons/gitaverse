@@ -983,6 +983,14 @@ pub struct AppState {
     pub left_open: bool,
     /// Right panel open.
     pub right_open: bool,
+    /// Bottom pane open (Rust addition).
+    pub bottom_open: bool,
+    /// The left panel's chosen width; `None` for the automatic one (Rust addition).
+    pub left_width: Option<f32>,
+    /// The right panel's chosen width; `None` for the automatic one (Rust addition).
+    pub right_width: Option<f32>,
+    /// The bottom pane's chosen height; `None` for the automatic one (Rust addition).
+    pub bottom_height: Option<f32>,
     /// Collapsed left-panel sections by title.
     pub collapsed: BTreeMap<String, bool>,
     /// Left-panel filter.
@@ -1171,6 +1179,10 @@ impl AppState {
             pull_mode: PullMode::Ff,
             left_open: true,
             right_open: true,
+            bottom_open: true,
+            left_width: None,
+            right_width: None,
+            bottom_height: None,
             collapsed: [
                 ("Submodules".to_owned(), true),
                 ("Worktrees".to_owned(), true),

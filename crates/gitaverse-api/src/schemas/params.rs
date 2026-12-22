@@ -5,8 +5,8 @@
 //! issue paths (rust-coding-standards.md §14.4).
 
 use gitaverse_application::{
-    GraphColumn, GraphOpenOrder, OpenTab, OpenTabKind, SessionVisibility, WhatsNewSeen,
-    WindowGeometry, WindowLayout,
+    GraphColumn, GraphOpenOrder, OpenTab, OpenTabKind, PANEL_SIZE_MAX, PANEL_SIZE_MIN,
+    SessionVisibility, WhatsNewSeen, WindowGeometry, WindowLayout,
 };
 use gitaverse_domain::{DiffAlgorithm, IgnoreWhitespace};
 use gitaverse_ports::{CommitTextField, PathspecMagic};
@@ -1427,6 +1427,15 @@ impl Validate for AppstateSetParams {
                     i.field("graphZoomMilli", |i| {
                         check::between(i, layout.graph_zoom_milli, 100, 10_000);
                     });
+                    for (name, size) in [
+                        ("leftWidth", layout.left_width),
+                        ("rightWidth", layout.right_width),
+                        ("bottomHeight", layout.bottom_height),
+                    ] {
+                        check::optional(i, name, size.as_ref(), |i, size| {
+                            check::between(i, *size, PANEL_SIZE_MIN, PANEL_SIZE_MAX);
+                        });
+                    }
                     i.field("sections", |i| {
                         check::max_items(i, layout.sections.len(), 64);
                         check::each(i, &layout.sections, |i, s| {

@@ -7,6 +7,7 @@ use super::AppStore;
 use crate::bridge::CheckoutPolicy;
 use crate::demo::lane;
 use crate::graph::{head_of, lane_commits, next_col};
+use crate::panels::Panel;
 use crate::state::{
     BottomPane, Callback, Confirm, Modal, PaletteMode, PullMode, Selection, TabKind, ThemeKind,
 };
@@ -168,14 +169,42 @@ impl AppStore {
         self.open_modal(Modal::Keys);
     }
 
-    /// The palette's "Toggle left panel": the outline while Architecture is shown (as Ctrl+J;
-    /// the owner's decision D3 of 2026-12-17), the repository's left panel otherwise.
-    pub fn toggle_left_panel(&self) {
-        if self.state().architecture_shown() {
-            self.toggle_arch_outline();
-        } else {
-            self.set(|s| s.left_open = !s.left_open);
+    /// Hides or shows `panel` on the active tab, and says whether the tab has it. While
+    /// Architecture is shown the left panel is its outline (the owner's decision D3 of
+    /// 2026-12-17), which keeps its own open state.
+    pub fn toggle_panel(&self, panel: Panel) -> bool {
+        let s = self.state();
+        if s.panel_open(panel).is_none() {
+            return false;
         }
+        match panel {
+            Panel::Left if s.architecture_shown() => self.toggle_arch_outline(),
+            Panel::Left => self.set(|s| s.left_open = !s.left_open),
+            Panel::Bottom => self.set(|s| s.bottom_open = !s.bottom_open),
+            Panel::Right => self.set(|s| s.right_open = !s.right_open),
+        }
+        true
+    }
+
+    /// Chooses the size of `panel` in pixels; `None` puts the automatic size back.
+    pub fn set_panel_size(&self, panel: Panel, size: Option<f32>) {
+        self.update(|s| {
+            let slot = match panel {
+                Panel::Left => &mut s.left_width,
+                Panel::Bottom => &mut s.bottom_height,
+                Panel::Right => &mut s.right_width,
+            };
+            std::mem::replace(slot, size) != size
+        });
+    }
+
+    /// Opens the merge tool over the working changes; a hidden bottom pane comes back.
+    pub fn open_merge_tool(&self) {
+        self.set(|s| {
+            s.sel = Selection::Wip;
+            s.bottom = BottomPane::Merge;
+            s.bottom_open = true;
+        });
     }
 
     /// Dark, then light, then high contrast (TS `cycleTheme`).
@@ -331,18 +360,21 @@ impl AppStore {
                 "",
                 self.callback(AppStore::open_whats_new),
             ),
-            item(
-                "Commands",
-                "Toggle left panel",
-                "Ctrl J",
-                self.callback(AppStore::toggle_left_panel),
-            ),
-            item(
-                "Commands",
-                "Toggle right panel",
-                "Ctrl K",
-                self.callback(|store| store.set(|s| s.right_open = !s.right_open)),
-            ),
+        ]);
+        // Only the panels this tab has: a command that does nothing is no command.
+        for panel in [Panel::Left, Panel::Bottom, Panel::Right] {
+            if s.panel_open(panel).is_some() {
+                items.push(item(
+                    "Commands",
+                    &format!("Toggle {}", panel.name()),
+                    &panel.keys().replace('+', " "),
+                    self.callback(move |store| {
+                        store.toggle_panel(panel);
+                    }),
+                ));
+            }
+        }
+        items.extend([
             item(
                 "Commands",
                 "Open in terminal",
@@ -517,6 +549,7 @@ impl AppStore {
                         s.sel = Selection::Wip;
                         s.sel_file = Some(selected);
                         s.bottom = BottomPane::Diff;
+                        s.bottom_open = true;
                     });
                     store.spawn(store.load_diff());
                 }),

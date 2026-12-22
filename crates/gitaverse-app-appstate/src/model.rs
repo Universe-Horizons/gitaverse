@@ -144,6 +144,11 @@ const WINDOW_SIDE_MAX: u32 = 100_000;
 const DISPLAY_MAX: usize = 64;
 const GRAPH_ZOOM_MILLI_MIN: u32 = 100;
 const GRAPH_ZOOM_MILLI_MAX: u32 = 10_000;
+/// The bounds of a saved panel size. The window draws a size within its own limits; these only
+/// refuse what no window can have.
+pub const PANEL_SIZE_MIN: u32 = 1;
+/// See [`PANEL_SIZE_MIN`].
+pub const PANEL_SIZE_MAX: u32 = 100_000;
 const SECTIONS_MAX: usize = 64;
 const SECTION_NAME_MAX: usize = 256;
 const BUILD_MAX: usize = 256;
@@ -462,6 +467,18 @@ pub struct WindowLayout {
     /// The right panel is open.
     #[serde(default = "yes")]
     pub right_open: bool,
+    /// The bottom pane is open.
+    #[serde(default = "yes")]
+    pub bottom_open: bool,
+    /// The left panel's chosen width in pixels; absent for the automatic one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_width: Option<u32>,
+    /// The right panel's chosen width in pixels; absent for the automatic one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_width: Option<u32>,
+    /// The bottom pane's chosen height in pixels; absent for the automatic one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom_height: Option<u32>,
     /// Unified or split diff.
     #[serde(default)]
     pub diff_mode: DiffModeName,
@@ -488,6 +505,10 @@ impl Default for WindowLayout {
             theme: ThemeName::Dark,
             left_open: true,
             right_open: true,
+            bottom_open: true,
+            left_width: None,
+            right_width: None,
+            bottom_height: None,
             diff_mode: DiffModeName::Unified,
             whitespace: false,
             list_tree: true,
@@ -1178,6 +1199,17 @@ impl Validate for WindowLayout {
             GRAPH_ZOOM_MILLI_MIN,
             GRAPH_ZOOM_MILLI_MAX,
         )
+        .or_else(|| {
+            [
+                ("leftWidth", self.left_width),
+                ("rightWidth", self.right_width),
+                ("bottomHeight", self.bottom_height),
+            ]
+            .into_iter()
+            .find_map(|(name, size)| {
+                size.and_then(|v| check_range(name, v, PANEL_SIZE_MIN, PANEL_SIZE_MAX))
+            })
+        })
         .or_else(|| check_len("sections", &self.sections, SECTIONS_MAX))
         .or_else(|| {
             self.sections

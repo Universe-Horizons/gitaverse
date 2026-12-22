@@ -4,8 +4,7 @@
 use std::sync::Arc;
 
 use gitaverse_ui_model::{
-    AppState, AppStore, BottomPane, ConflictChoice, ConflictId, MergeChoices, Selection,
-    ToastOptions,
+    AppState, AppStore, ConflictChoice, ConflictId, MergeChoices, ToastOptions,
 };
 use gitaverse_ui_theme::metrics::{font, icon, line_height, space};
 use gitaverse_ui_theme::widgets::{
@@ -68,9 +67,9 @@ fn take_button(
         .on_click(move |_, _, _| {
             act.update(|s| {
                 s.mc = take(current);
-                s.bottom = BottomPane::Merge;
                 true
             });
+            act.open_merge_tool();
         })
 }
 
@@ -149,13 +148,7 @@ pub(super) fn render(s: &AppState, store: &Arc<AppStore>, t: &Theme) -> impl Int
                 .child(
                     Button::new("open-merge-tool", "Open 3-pane merge tool")
                         .primary()
-                        .on_click(move |_, _, _| {
-                            open.update(|s| {
-                                s.bottom = BottomPane::Merge;
-                                s.sel = Selection::Wip;
-                                true
-                            });
-                        }),
+                        .on_click(move |_, _, _| open.open_merge_tool()),
                 )
                 .child(
                     GhostButton::new("open-in-meld", "Open in Meld", t.muted)

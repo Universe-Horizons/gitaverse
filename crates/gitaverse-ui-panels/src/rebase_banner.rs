@@ -2,7 +2,7 @@
 //! (`RebaseBanner`) or a real repository's merge, rebase, cherry-pick or revert
 //! (`OperationBanner`), with Skip, Abort and Continue.
 
-use gitaverse_ui_model::{BottomPane, Selection, ToastOptions};
+use gitaverse_ui_model::ToastOptions;
 use gitaverse_ui_theme::metrics::{font, icon, space};
 use gitaverse_ui_theme::widgets::Button;
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
@@ -158,13 +158,7 @@ impl Render for RebaseBanner {
                 .child(
                     Button::new("banner-merge-tool", "Open merge tool")
                         .medium()
-                        .on_click(move |_, _, _| {
-                            merge.update(|s| {
-                                s.bottom = BottomPane::Merge;
-                                s.sel = Selection::Wip;
-                                true
-                            });
-                        }),
+                        .on_click(move |_, _, _| merge.open_merge_tool()),
                 )
                 .child(
                     Button::new("banner-skip", "Skip commit")
