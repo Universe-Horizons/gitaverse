@@ -326,7 +326,7 @@ fn a_star_takes_clicks_in_24_px_of_its_own_row_at_every_zoom(cx: &mut TestAppCon
         let mut ui = open_with(cx, state);
         let commits = ui.st().commits.clone();
         let mut seen = 0;
-        for c in commits.iter() {
+        for c in &*commits {
             let Some(star) = ui.bounds(&format!("star-{}", c.id)) else {
                 continue;
             };

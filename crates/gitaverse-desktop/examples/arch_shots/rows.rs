@@ -342,7 +342,7 @@ pub(crate) fn show(store: &AppStore) {
     let h = history();
     let lanes = lanes(&h);
     store.update(|s: &mut AppState| {
-        s.tabs[0].name = "garden-planner".to_owned();
+        "garden-planner".clone_into(&mut s.tabs[0].name);
         s.lanes = lanes.into();
         s.commits = h.commits.into();
         s.folds = h.folds.into();
@@ -366,6 +366,7 @@ pub(crate) fn commit_on(s: &AppState, lane: usize, back: usize) -> String {
         .filter(|c| c.lane == lane)
         .rev()
         .nth(back)
-        .map(|c| c.id.clone())
         .unwrap_or_else(|| panic!("no commit {back} on row {lane}"))
+        .id
+        .clone()
 }

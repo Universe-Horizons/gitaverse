@@ -141,11 +141,20 @@ fn tab_on_the_start_screen_skips_what_the_screen_covers(cx: &mut TestAppContext)
 }
 
 /// TS `.graph-area { max-height: 62% }` of `.main`: the graph area alone (not its header)
-/// takes 62 % of the main column when the history is taller than that.
+/// takes 62 % of the main column when the history is taller than that, and only the height of
+/// its rows when they are fewer: the bottom pane has the rest.
 #[gpui::test]
 fn the_graph_area_takes_62_percent_of_the_main_column(cx: &mut TestAppContext) {
     let mut w = demo(cx);
     let main = w.must("main");
+    let rows = w.must("graph-area").size.height;
+    assert!(rows < main.size.height * 0.62, "the demo's six rows fit");
+    // The rows at the largest zoom do not.
+    w.store.update(|s| {
+        s.zoom = 3.0;
+        true
+    });
+    w.settle();
     let area = w.must("graph-area");
     let expected = f32::from(main.size.height) * 0.62;
     assert!(
