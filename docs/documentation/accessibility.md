@@ -45,7 +45,7 @@ There is no node for each of the commits off screen. ADR-0004 decision 9 was ame
 ### The panels and their dividers
 
 - Each line between a panel and the graph is a `Splitter`: "Left panel width", "Right panel width" and "Bottom pane height". It is a tab stop, after the content of its panel, and reports its size in pixels with the smallest and the largest one. The arrows along it change the size by 16 px (Shift: 64 px), Home and End go to the limits, Enter puts the automatic size back; a screen reader can also use its increase and decrease actions. While it has the focus the line is in the accent colour. The divider of a hidden panel does not exist, also not for Tab.
-- The button in each panel's corner is named "Hide the left panel", "Hide the bottom pane" or "Hide the right panel" with its key. The names of the toolbar's three buttons say what a press does ("Hide the left panel" while it is open, "Show the left panel" while it is hidden). One that can't act is disabled and its tooltip says why.
+- The button in each panel's corner is named "Hide the left panel", "Hide the bottom pane" or "Hide the right panel" with its key. The names of the toolbar's three buttons say what a press does ("Hide the left panel" while it is open, "Show the left panel" while it is hidden), and they are announced as expanded or not. One that can't act is disabled and its tooltip says why.
 - Hiding a panel that has the focus gives the focus to the window, so the next key still works.
 - In a narrow bar a button may show only its icon. Its name stays the same.
 

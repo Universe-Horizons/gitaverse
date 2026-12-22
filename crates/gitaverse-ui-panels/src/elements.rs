@@ -16,6 +16,16 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 
+/// How a [`ToolButton`] is drawn and whether it answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tone {
+    Plain,
+    /// `.tb-btn.off`: faint, still clickable.
+    Off,
+    Warn,
+    Disabled,
+}
+
 /// A toolbar button (`.tb-btn`, TS `ToolButton`): an 18 px glyph, the label (hidden in narrow
 /// windows, `.nh`), an optional count in the accent colour, faint when there is nothing to do
 /// (`.tb-btn.off`, still clickable as in TS). A button that switches a view on and off (Rust
@@ -26,13 +36,11 @@ pub(crate) struct ToolButton {
     icon: IconName,
     label: SharedString,
     title: SharedString,
-    off: bool,
-    warn: bool,
+    tone: Tone,
     /// `Some` for a toggle button: whether it is selected.
     on: Option<bool>,
     /// `Some` for a panel's button, which has no words: whether the panel is open.
     open: Option<bool>,
-    disabled: bool,
     count: String,
     split: bool,
     shortcut: Option<SharedString>,
@@ -51,11 +59,9 @@ impl ToolButton {
             icon,
             label: label.into(),
             title: title.into(),
-            off: false,
-            warn: false,
+            tone: Tone::Plain,
             on: None,
             open: None,
-            disabled: false,
             count: String::new(),
             split: false,
             shortcut: None,
@@ -65,13 +71,15 @@ impl ToolButton {
 
     /// `.tb-btn.off`.
     pub(crate) fn off(mut self, off: bool) -> Self {
-        self.off = off;
+        if off {
+            self.tone = Tone::Off;
+        }
         self
     }
 
     /// Drawn in the warning colour on its soft background (a folder tab's "Initialize git").
     pub(crate) fn warn(mut self) -> Self {
-        self.warn = true;
+        self.tone = Tone::Warn;
         self
     }
 
@@ -92,7 +100,7 @@ impl ToolButton {
     /// Faint, not clickable and not a tab stop; the tooltip says why (GPUI 0.3.9 has no
     /// accessible disabled state).
     pub(crate) fn disabled(mut self) -> Self {
-        self.disabled = true;
+        self.tone = Tone::Disabled;
         self
     }
 
@@ -127,14 +135,11 @@ impl RenderOnce for ToolButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = *theme(cx);
         let wide = window.viewport_size().width >= metrics::layout::TOOLBAR_WORDS_FROM;
-        let fg = if self.warn {
-            t.warn
-        } else if self.off || self.disabled {
-            t.faint
-        } else {
-            t.text
+        let fg = match self.tone {
+            Tone::Plain => t.text,
+            Tone::Off | Tone::Disabled => t.faint,
+            Tone::Warn => t.warn,
         };
-        let warn = self.warn;
         let selected = self.on == Some(true);
         let open = self.open == Some(true);
         let words = wide && self.open.is_none();
@@ -172,10 +177,10 @@ impl RenderOnce for ToolButton {
                 }
             })
             .text_color(fg)
-            .when(warn, |d| d.bg(t.warn_bg))
+            .when(self.tone == Tone::Warn, |d| d.bg(t.warn_bg))
             .when(selected, |d| d.bg(t.accent_soft))
             .text_size(font::UI)
-            .when(!self.disabled, |d| {
+            .when(self.tone != Tone::Disabled, |d| {
                 d.cursor_pointer()
                     .when(!selected, |d| d.hover(|s| s.bg(t.surface)))
                     .tab_index(0)

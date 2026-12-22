@@ -6,6 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use gitaverse_kernel::Release;
 use gitaverse_testing::FakeClock;
 use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::{AppState, AppStore, StoreDeps, ThemeKind};
@@ -75,6 +76,8 @@ struct Win<'a> {
     view: Entity<Workspace>,
     /// The left panel's chosen width each time it changed in the store.
     widths: Arc<Mutex<Vec<Option<f32>>>>,
+    /// Keeps `widths` up to date until the test ends.
+    _watch: Release,
 }
 
 fn open(cx: &mut TestAppContext) -> Win<'_> {
@@ -92,7 +95,7 @@ fn open(cx: &mut TestAppContext) -> Win<'_> {
     );
     let widths: Arc<Mutex<Vec<Option<f32>>>> = Arc::default();
     let (seen, weak) = (Arc::clone(&widths), Arc::downgrade(&store));
-    let subscription = store.subscribe(move || {
+    let watch = store.subscribe(move || {
         let Some(store) = weak.upgrade() else { return };
         let width = store.state().left_width;
         let mut seen = seen.lock().unwrap();
@@ -100,7 +103,6 @@ fn open(cx: &mut TestAppContext) -> Win<'_> {
             seen.push(width);
         }
     });
-    std::mem::forget(subscription);
     let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
     let (view, cx) = cx.add_window_view(|_, cx| {
         cx.observe(&handle, |_, _, cx| cx.notify()).detach();
@@ -114,6 +116,7 @@ fn open(cx: &mut TestAppContext) -> Win<'_> {
         store,
         view,
         widths,
+        _watch: watch,
     };
     win.resize(WINDOW.0, WINDOW.1);
     win
@@ -193,7 +196,7 @@ impl Win<'_> {
     }
 
     fn tab(&mut self) {
-        self.cx.update(|window, cx| window.focus_next(cx));
+        self.cx.update(Window::focus_next);
         self.cx.run_until_parked();
     }
 
