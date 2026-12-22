@@ -44,6 +44,7 @@ fn c_with(n: u64, parents: &[u64], subject: &str, email: &str) -> CommitSummaryD
             time: t,
             offset_minutes: 0,
         },
+        committed: Some(t),
         subject: subject.to_owned(),
     }
 }

@@ -58,7 +58,7 @@ fn moves_items_and_ignores_out_of_range_moves() {
 fn replays_a_lane_onto_another_commit_at_the_end_of_the_timeline() {
     let commits = make_commits();
     let lane: Vec<Commit> = lane_commits(&commits, 5).into_iter().cloned().collect();
-    let out = replay_lane(&commits, 5, "c24", &lane);
+    let out = replay_lane(&commits, 5, "c24", &lane, 7_000);
     let moved = lane_commits(&out, 5);
     assert_eq!(out.len(), commits.len());
     assert_eq!(
@@ -70,6 +70,12 @@ fn replays_a_lane_onto_another_commit_at_the_end_of_the_timeline() {
     assert_eq!(
         moved.iter().map(|c| c.col).collect::<Vec<_>>(),
         [27, 28, 29]
+    );
+    // Committed now, authored when they were.
+    assert!(moved.iter().all(|c| c.committed_at() == 7_000));
+    assert_eq!(
+        moved.iter().map(|c| c.ts).collect::<Vec<_>>(),
+        lane.iter().map(|c| c.ts).collect::<Vec<_>>()
     );
 }
 

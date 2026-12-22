@@ -61,6 +61,8 @@ pub(crate) async fn head_resolves_and_its_details_load(make: &Make, scenario: S)
     let oids: Vec<&Oid> = listed.iter().map(|c| &c.oid).collect();
     assert_eq!(oids, [&oid]);
     assert_eq!(listed[0].parents, commit.parents);
+    assert_eq!(listed[0].author, commit.author);
+    assert_eq!(listed[0].committed, Some(commit.committer.time));
 }
 
 pub(crate) async fn commit_details_identities_times_message_parts(make: &Make) {

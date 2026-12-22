@@ -893,7 +893,7 @@ pub fn unfold_merged(
         }));
     }
     // Time order; a commit stays after the commits drawn before it at the same time.
-    all.sort_by_key(|c| c.ts);
+    all.sort_by_key(Commit::committed_at);
     for (i, c) in all.iter_mut().enumerate() {
         c.col = u32::try_from(i).unwrap_or(u32::MAX);
     }

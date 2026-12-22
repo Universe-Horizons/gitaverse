@@ -617,6 +617,7 @@ impl AppStore {
                     author: "AR".to_owned(),
                     col: next_col(&s.commits),
                     ts: now,
+                    committed: None,
                     tags: Vec::new(),
                     co: Vec::new(),
                     files: Some(files),
@@ -794,6 +795,7 @@ impl AppStore {
                             let n = Commit {
                                 parents: vec![prev.clone()],
                                 col: mx,
+                                committed: Some(ts),
                                 ..c.clone()
                             };
                             prev.clone_from(&c.id);

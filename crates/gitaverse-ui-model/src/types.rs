@@ -192,6 +192,9 @@ pub struct Commit {
     pub col: u32,
     /// Author time, milliseconds since the Unix epoch (TS `ts`).
     pub ts: i64,
+    /// Committer time, milliseconds since the Unix epoch, where the core reports it
+    /// ([`Commit::committed_at`]).
+    pub committed: Option<i64>,
     /// Tag names at this commit.
     pub tags: Vec<String>,
     /// Message body.
@@ -204,6 +207,15 @@ pub struct Commit {
     pub churn: Option<Churn>,
     /// Real repositories: `Some(true)` when the signature verified as good.
     pub signed: Option<bool>,
+}
+
+impl Commit {
+    /// When it was committed, milliseconds since the Unix epoch: the graph's Time column and
+    /// its days. A rebase renews this time and keeps the author's, so only this one follows
+    /// the order of the graph. The author's time stands in where the committer's is not known.
+    pub fn committed_at(&self) -> i64 {
+        self.committed.unwrap_or(self.ts)
+    }
 }
 
 /// What a real repository loads for a commit after its history (its details when it is

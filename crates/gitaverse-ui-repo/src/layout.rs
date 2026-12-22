@@ -677,6 +677,7 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
                 author: key,
                 col: u32::try_from(col(&c.oid)).unwrap_or(u32::MAX),
                 ts: c.author.time.saturating_mul(1000),
+                committed: c.committed.map(|t| t.saturating_mul(1000)),
                 tags: tags_at.get(c.oid.as_str()).cloned().unwrap_or_default(),
                 body: String::new(),
                 co: Vec::new(),

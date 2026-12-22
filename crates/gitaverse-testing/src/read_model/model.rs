@@ -184,6 +184,7 @@ fn to_summary(c: &Commit) -> CommitSummary {
         oid: c.oid.clone(),
         parents: c.parents.clone(),
         author: c.author.clone(),
+        committed: Some(c.committer.time),
         subject: c.subject.clone(),
     }
 }

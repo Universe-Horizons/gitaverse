@@ -103,12 +103,14 @@ pub fn move_item<T: Clone>(list: &[T], from: usize, to: usize) -> Vec<T> {
 }
 
 /// Replaces the commits of `lane` with `items`, chained onto `onto_id` and appended at the end
-/// of the timeline: rebased commits are new commits (TS `replayLane`).
+/// of the timeline: rebased commits are new commits, committed at `now_ms`, by the same authors
+/// at the same author times (TS `replayLane`).
 pub fn replay_lane(
     commits: &[Commit],
     lane: usize,
     onto_id: &str,
     items: &[Commit],
+    now_ms: i64,
 ) -> Vec<Commit> {
     let mut col = max_col(commits);
     let mut prev = onto_id.to_owned();
@@ -127,6 +129,7 @@ pub fn replay_lane(
             parents: vec![prev.clone()],
             col: u32::try_from(col).unwrap_or(u32::MAX),
             lane,
+            committed: Some(now_ms),
             ..c.clone()
         };
         prev.clone_from(&n.id);
