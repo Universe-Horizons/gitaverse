@@ -315,6 +315,7 @@ impl AppStore {
             body,
             label: "Discard changes".to_owned(),
             danger: true,
+            undoable: true,
             run,
         });
     }
@@ -352,6 +353,7 @@ impl AppStore {
             ),
             label: "Discard hunk".to_owned(),
             danger: true,
+            undoable: true,
             run,
         });
     }
@@ -1129,6 +1131,7 @@ impl AppStore {
             ),
             label: "Drop stash".to_owned(),
             danger: true,
+            undoable: true,
             run,
         });
     }

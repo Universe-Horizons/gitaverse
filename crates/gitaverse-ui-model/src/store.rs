@@ -66,6 +66,7 @@ mod repos;
 mod session;
 mod slice;
 mod whats_new;
+mod worktrees;
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -291,6 +292,11 @@ struct Inner {
     /// from a session restore.
     bulk_open: folder_repos::BulkOpen,
     arch: architecture::ArchInner,
+    /// The running read of each repository's worktrees, by repository id (Rust addition,
+    /// F-066): it stops when the tab closes.
+    worktree_loads: HashMap<String, worktrees::WorktreeLoad>,
+    /// The repositories in background tabs whose worktrees changed: read again when shown.
+    worktrees_stale: HashSet<String>,
 }
 
 impl Inner {
@@ -530,6 +536,7 @@ impl AppStore {
             tokens.extend(inner.churn_loads.drain().map(|(_, l)| l.token));
             tokens.extend(Self::take_folder_tokens(&mut inner));
             tokens.extend(inner.arch.take_tokens());
+            tokens.extend(inner.worktree_loads.drain().map(|(_, l)| l.token));
             (
                 (
                     inner.op_timer.take(),
@@ -937,6 +944,7 @@ impl AppStore {
                 areas,
             } => {
                 self.repo_changed(repo_id, *generations, *areas);
+                self.worktrees_changed(repo_id, *areas);
                 self.folder_repo_changed(repo_id);
                 self.architecture_repo_changed(repo_id, *areas);
             }
@@ -993,19 +1001,38 @@ impl AppStore {
     /// The status bar shows `o.progress` until the core answers; then the snapshot is applied
     /// and the outcome toasted. Resolves to `None` when nothing ran or the operation failed.
     fn run(&self, op: RepoOp, o: RunOptions) -> BoxFuture<'static, Option<OpOutcome>> {
-        let Some((real, bridge)) = self.real_bridge() else {
+        match self.real() {
+            Some(real) => self.run_in(real.repo_id, op, o),
+            None => ready(None),
+        }
+    }
+
+    /// [`run`](Self::run) in the open repository `repo_id`, whichever tab is in front.
+    fn run_in(
+        &self,
+        repo_id: String,
+        op: RepoOp,
+        o: RunOptions,
+    ) -> BoxFuture<'static, Option<OpOutcome>> {
+        let Some(bridge) = self.deps.bridge.clone() else {
             return ready(None);
         };
         let label = o.progress.clone();
         self.set(|s| s.op = Some(Operation { label, pct: -1 }));
         // The operation's snapshot is the refresh: changes meanwhile wait for it.
-        let asked = self.begin_load(&real.repo_id);
-        let pending = bridge.run(real.repo_id.clone(), op, self.call_options());
+        let asked = self.begin_load(&repo_id);
+        let worktrees = op.touches_worktrees();
+        let pending = bridge.run(repo_id.clone(), op, self.call_options());
         let me = self.me.clone();
         Box::pin(async move {
             let result = pending.await;
             let store = me.upgrade()?;
-            store.finish_run(&real.repo_id, asked, result, o)
+            let outcome = store.finish_run(&repo_id, asked, result, o);
+            if worktrees {
+                // Also when it failed: git may have stopped half way.
+                store.load_worktrees(&repo_id, worktrees::Counts::All);
+            }
+            outcome
         })
     }
 
@@ -1148,3 +1175,5 @@ mod tests_session;
 mod tests_whats_new;
 #[cfg(test)]
 mod tests_window;
+#[cfg(test)]
+mod tests_worktrees;

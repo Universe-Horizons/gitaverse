@@ -34,6 +34,7 @@
 //! | (new) the repositories below a folder tab's folder: the scan, each one's branch, changes and last commit, opening one or many (F-195) | [`folder_repos`], [`AppStore::scan_folder_repos`], [`AppStore::open_folder_repos`] |
 //! | (new) Architecture, a second view of a repository or folder tab: the model, the diagrams, the evidence, the saved model and the export (F-197, F-198; ADR-0009) | [`architecture`], [`ArchView`], [`AppState::architecture`] |
 //! | (new) Flows with Claude on the Architecture view's Flows tab: the run, the sequence diagrams, and one consent dialog for two purposes (F-200; ADR-0009) | [`architecture::FlowsState`], [`architecture::flow_layout`], [`consent`], [`AppStore::find_flows`] |
+//! | (new) the worktrees of a repository: the list, what removing one loses, making one, the folder it suggests (F-066) | [`worktrees`], [`AppState::worktrees`], [`AppStore::open_new_worktree`], [`AppStore::ask_remove_worktree`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
 //! | (new) reopening where you left off (F-020): the saved tabs, views, layout and window | [`session`], [`AppStore::start`], [`AppStore::flush_session`] |
 //! | (new) "What's new in Gitaverse" after an update (F-148): the release notes built in, in plain language, read and compared with what was seen, with "Show me" | [`whats_new`], [`AppStore::set_release_notes`], [`AppStore::open_whats_new`], [`AppStore::whats_new_show_me`] |
@@ -62,6 +63,7 @@ pub mod state;
 pub mod store;
 pub mod types;
 pub mod whats_new;
+pub mod worktrees;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -130,6 +132,10 @@ pub use crate::whats_new::{
     NotesUpdate, ReleaseNote, ReleaseNotes, SeenNotes, ShowMe, ShownEntry, ShownGroup,
     WHATS_NEW_TITLE, WhatsNewMode, WhatsNewView, inline_runs, lint_release_notes, note_content,
     note_id, parse_release_notes,
+};
+pub use crate::worktrees::{
+    BranchChoice, NewWorktree, RemoveStage, RemoveWorktree, Worktree, WorktreeField, WorktreeLoss,
+    WorktreeSource, Worktrees,
 };
 /// The layers of the composition bar (`gitaverse-change-map`), re-exported so the view crates
 /// name it without depending on the change map.

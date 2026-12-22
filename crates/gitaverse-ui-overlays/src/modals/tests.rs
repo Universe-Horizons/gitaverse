@@ -16,6 +16,7 @@ fn confirm(title: &str) -> Confirm {
         body: String::new(),
         label: "OK".to_owned(),
         danger: false,
+        undoable: true,
         run: Callback::new(|| {}),
     }
 }

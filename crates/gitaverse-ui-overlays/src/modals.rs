@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::consent::ConsentPurpose;
 use gitaverse_ui_model::demo::short_sha;
+use gitaverse_ui_model::worktrees::NEW_WORKTREE_TITLE;
 use gitaverse_ui_model::{AppState, CredentialKind, Modal};
 use gitaverse_ui_theme::metrics::overlay;
 use gitaverse_ui_theme::metrics::radius;
@@ -89,6 +90,8 @@ impl Dialog {
         match s.modal? {
             Modal::Credential if s.credential.is_none() => None,
             Modal::WhatsNew if s.whats_new.view.is_none() => None,
+            Modal::NewWorktree if s.new_worktree.is_none() => None,
+            Modal::RemoveWorktree if s.remove_worktree.is_none() => None,
             modal => Some(Self::Modal(modal)),
         }
     }
@@ -115,6 +118,8 @@ impl Dialog {
                 Modal::WhatsNew => "whats-new",
                 Modal::ArchExport => "arch-export",
                 Modal::FlowsConsent => "flows-consent",
+                Modal::NewWorktree => "new-worktree",
+                Modal::RemoveWorktree => "remove-worktree",
             },
         }
     }
@@ -150,6 +155,8 @@ pub fn dialog_title(s: &AppState) -> Option<String> {
             Modal::WhatsNew => gitaverse_ui_model::WHATS_NEW_TITLE.to_owned(),
             Modal::ArchExport => gitaverse_ui_model::architecture::EXPORT_TITLE.to_owned(),
             Modal::FlowsConsent => FLOWS_CONSENT_TITLE.to_owned(),
+            Modal::NewWorktree => NEW_WORKTREE_TITLE.to_owned(),
+            Modal::RemoveWorktree => s.remove_worktree.as_ref()?.title(),
             Modal::Credential => {
                 let p = s.credential.as_ref()?;
                 if p.kind == CredentialKind::HostKey {
@@ -512,6 +519,8 @@ impl Render for Modals {
                 Modal::Init => self.init_dialog(&s, &store, window, cx),
                 Modal::WhatsNew => self.whats_new_dialog(&s, &store, window, cx),
                 Modal::ArchExport => self.arch_export_dialog(&s, &store, cx),
+                // Nothing opens these two yet: their dialogs come with the worktrees section.
+                Modal::NewWorktree | Modal::RemoveWorktree => div().into_any_element(),
             },
         };
         let t = *theme(cx);

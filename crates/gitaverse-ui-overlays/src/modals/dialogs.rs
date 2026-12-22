@@ -11,6 +11,7 @@ use gitaverse_ui_theme::widgets::{
     Button, IconButton, eyebrow_heading, field, kbd, labelled, static_text,
 };
 use gitaverse_ui_theme::{Icon, IconName, fonts, theme};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement,
     Pixels, SharedString, StatefulInteractiveElement as _, Styled, Window, div, linear_color_stop,
@@ -128,7 +129,9 @@ impl Modals {
         modal_body(dialog::CONFIRM)
             .child(modal_title(cf.title.clone()))
             .child(modal_text("confirm-text", cf.body.clone(), &t).child(cf.body.clone()))
-            .child(undo_hint("Undoable with Ctrl+Z", &t))
+            .when(cf.undoable, |d| {
+                d.child(undo_hint("Undoable with Ctrl+Z", &t))
+            })
             .child(
                 modal_actions()
                     .child(cancel_button(store))

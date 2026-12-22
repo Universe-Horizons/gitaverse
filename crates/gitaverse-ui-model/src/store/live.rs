@@ -7,6 +7,7 @@ use std::time::Duration;
 use gitaverse_kernel::Release;
 
 use super::AppStore;
+use super::worktrees::Counts;
 
 /// The safety-net poll while the window has focus, in milliseconds.
 pub const LIVE_POLL_MS: u64 = 60_000;
@@ -37,6 +38,9 @@ impl AppStore {
         drop(old);
         if active {
             self.check_live();
+            if let Some(real) = self.real() {
+                self.load_worktrees(&real.repo_id, Counts::All);
+            }
             // A shown Architecture whose files changed reads them again.
             self.arch_auto_refresh();
         }

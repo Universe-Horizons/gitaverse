@@ -1,0 +1,750 @@
+//! The worktrees of the open repositories in the store, behind a fake bridge.
+
+#![allow(
+    clippy::assert_is_empty,
+    reason = "tests: an empty call list reads best as is_empty"
+)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use gitaverse_testing::FakeClock;
+
+use crate::bridge::{
+    ChangedAreas, CheckoutPolicy, GitBridge, OpOutcome, OperationKind, RepoGenerations, RepoOp,
+    RepoSnapshot,
+};
+use crate::demo::DEMO_NOW;
+use crate::state::{AppState, Modal, Toast};
+use crate::store::{AppStore, StoreDeps};
+use crate::test_support::{FakeBridge, ManualExecutor, bridge_error, snapshot};
+use crate::worktrees::{RemoveStage, Worktree, WorktreeField, WorktreeLoss, WorktreeSource};
+
+const SHOP: &str = "/home/ana/code/shop";
+const LOGIN: &str = "/home/ana/code/shop-login";
+const CART: &str = "/home/ana/code/shop-cart";
+
+struct Shop {
+    ex: ManualExecutor,
+    bridge: Arc<FakeBridge>,
+    store: Arc<AppStore>,
+}
+
+fn row(path: &str, branch: &str) -> Worktree {
+    Worktree {
+        path: path.to_owned(),
+        branch: Some(branch.to_owned()),
+        is_main: path == SHOP,
+        ..Worktree::default()
+    }
+}
+
+fn rows(current: &str, list: &[Worktree]) -> Vec<Worktree> {
+    list.iter()
+        .cloned()
+        .map(|w| Worktree {
+            is_current: w.path == current,
+            ..w
+        })
+        .collect()
+}
+
+fn three() -> Vec<Worktree> {
+    vec![
+        row(SHOP, "main"),
+        row(LOGIN, "feature/login"),
+        row(CART, "feature/cart"),
+    ]
+}
+
+/// A store with `shop` open, its worktrees `list` read.
+fn shop_with(list: &[Worktree]) -> Shop {
+    let clock = FakeClock::starting_at(
+        Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
+        Duration::ZERO,
+    );
+    let ex = ManualExecutor::new();
+    let bridge = FakeBridge::new();
+    let store = AppStore::new(StoreDeps {
+        clock: Arc::new(clock),
+        bridge: Some(Arc::clone(&bridge) as Arc<dyn GitBridge>),
+        spawn: ex.spawner(),
+    });
+    let shop = Shop { ex, bridge, store };
+    shop.list(list);
+    {
+        let mut b = shop.bridge.lock();
+        for (id, path) in [("r2", LOGIN), ("r3", CART)] {
+            let snap = RepoSnapshot {
+                repo_id: id.to_owned(),
+                path: path.to_owned(),
+                name: path.rsplit('/').next().unwrap().to_owned(),
+                ..snapshot()
+            };
+            b.open_by_path.insert(path.to_owned(), Ok(snap));
+        }
+    }
+    shop.ex.run(shop.store.open_repository(SHOP));
+    shop
+}
+
+fn shop() -> Shop {
+    shop_with(&three())
+}
+
+impl Shop {
+    fn st(&self) -> Arc<AppState> {
+        self.store.state()
+    }
+
+    /// What git answers from now on, seen from each tab.
+    fn list(&self, list: &[Worktree]) {
+        let mut b = self.bridge.lock();
+        for (id, path) in [("r1", SHOP), ("r2", LOGIN), ("r3", CART)] {
+            b.worktrees
+                .lists
+                .insert(id.to_owned(), Ok(rows(path, list)));
+        }
+    }
+
+    fn losses(&self, losses: impl IntoIterator<Item = WorktreeLoss>) {
+        self.bridge.lock().worktrees.losses = losses.into_iter().map(Ok).collect();
+    }
+
+    fn tabs(&self) -> Vec<String> {
+        self.st().tabs.iter().map(|t| t.name.clone()).collect()
+    }
+
+    fn active(&self) -> String {
+        self.st().active_tab().unwrap().name.clone()
+    }
+
+    fn last_toast(&self) -> Toast {
+        self.st().toasts.last().cloned().expect("a toast")
+    }
+
+    fn act(&self, f: impl FnOnce(&AppStore)) {
+        f(&self.store);
+        self.ex.settle();
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.st()
+            .active_worktrees()
+            .map(|w| w.list.iter().map(|w| w.name().to_owned()).collect())
+            .unwrap_or_default()
+    }
+}
+
+fn changed(file: &str) -> WorktreeLoss {
+    WorktreeLoss {
+        branch: Some("feature/login".to_owned()),
+        unstaged: vec![file.to_owned()],
+        ..WorktreeLoss::default()
+    }
+}
+
+fn clean() -> WorktreeLoss {
+    WorktreeLoss {
+        branch: Some("feature/login".to_owned()),
+        ..WorktreeLoss::default()
+    }
+}
+
+fn removal(force: bool) -> RepoOp {
+    RepoOp::WorktreeRemove {
+        path: LOGIN.to_owned(),
+        force,
+        delete_branch: false,
+        force_delete_branch: false,
+    }
+}
+
+// ---------------------------------------------------------------------- the list
+
+#[test]
+fn an_opened_repository_lists_its_worktrees_and_counts_the_others_two_at_a_time() {
+    let mut list = three();
+    list.push(row("/home/ana/code/shop-a", "a"));
+    list.push(Worktree {
+        missing: Some("gone".to_owned()),
+        ..row("/gone/shop-b", "b")
+    });
+    let s = shop_with(&list);
+    s.bridge.lock().worktrees.changes = [(LOGIN.to_owned(), 3), (CART.to_owned(), 0)].into();
+    s.act(|st| st.set_window_active(true));
+    assert_eq!(
+        s.names(),
+        ["shop", "shop-a", "shop-b", "shop-cart", "shop-login"]
+    );
+    let calls = s.bridge.lock().worktrees.changes_calls.clone();
+    // Not the tab's own and not the missing one.
+    assert_eq!(
+        calls.last_chunk::<2>().unwrap(),
+        &[
+            vec!["/home/ana/code/shop-a".to_owned(), CART.to_owned()],
+            vec![LOGIN.to_owned()]
+        ]
+    );
+    let st = s.st();
+    let counts: Vec<Option<u32>> = st
+        .active_worktrees()
+        .unwrap()
+        .list
+        .iter()
+        .map(|w| st.worktree_changes(w))
+        .collect();
+    // The tab's own count is its working copy; one that can't be read is not known.
+    assert_eq!(counts, [Some(2), None, None, Some(0), Some(3)]);
+}
+
+#[test]
+fn a_list_that_cannot_be_read_shows_none_and_the_repository_opens() {
+    let s = shop();
+    s.bridge
+        .lock()
+        .worktrees
+        .lists
+        .insert("r1".to_owned(), Err(bridge_error("Git", "broken")));
+    s.act(|st| st.set_window_active(true));
+    assert!(s.st().active_worktrees().is_none());
+    assert_eq!(s.tabs(), ["shop"]);
+    assert!(s.st().toasts.is_empty());
+}
+
+#[test]
+fn counts_are_read_on_focus_but_not_after_every_change() {
+    let s = shop();
+    s.bridge.lock().worktrees.changes = [(LOGIN.to_owned(), 1), (CART.to_owned(), 1)].into();
+    s.act(|st| st.set_window_active(true));
+    let counted = || s.bridge.lock().worktrees.changes_calls.len();
+    let before = counted();
+    s.bridge.emit_changed("r1");
+    s.ex.settle();
+    assert_eq!(counted(), before);
+    // A worktree that appeared is counted, the others keep their numbers.
+    let mut list = three();
+    list.push(row("/home/ana/code/shop-new", "new"));
+    s.list(&list);
+    s.bridge.emit_changed("r1");
+    s.ex.settle();
+    assert_eq!(
+        s.bridge.lock().worktrees.changes_calls.last().unwrap(),
+        &["/home/ana/code/shop-new"]
+    );
+    let st = s.st();
+    assert_eq!(
+        st.active_worktrees().unwrap().at(LOGIN).unwrap().changes,
+        Some(1)
+    );
+    s.act(|st| st.set_window_active(false));
+    s.act(|st| st.set_window_active(true));
+    assert_eq!(counted(), before + 3);
+}
+
+#[test]
+fn a_change_that_the_snapshot_already_shows_still_reads_the_list() {
+    let s = shop();
+    let at = |n| Some(RepoGenerations([n; 8]));
+    // A load for another reason read the counters after the worktree was added.
+    s.bridge.lock().snap = RepoSnapshot {
+        generations: at(5),
+        ..snapshot()
+    };
+    s.bridge.emit_changed_in("r1", ChangedAreas::CONFIG, at(4));
+    s.ex.settle();
+    s.list(&three()[..2]);
+    s.bridge.emit_changed_in("r1", ChangedAreas::REFS, at(5));
+    s.ex.settle();
+    assert_eq!(s.names(), ["shop", "shop-login"]);
+}
+
+#[test]
+fn the_list_of_a_background_tab_is_read_again_when_it_is_shown() {
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    s.list(&three()[..2]);
+    let reads = || s.bridge.lock().worktrees.list_calls.len();
+    let before = reads();
+    s.bridge.emit_changed("r1");
+    s.ex.settle();
+    assert_eq!(reads(), before);
+    s.act(|st| st.activate_tab(0));
+    assert_eq!(s.names(), ["shop", "shop-login"]);
+}
+
+#[test]
+fn closing_the_tab_stops_the_counting() {
+    let s = shop();
+    s.bridge.lock().worktrees.hold_changes = true;
+    s.act(|st| st.set_window_active(true));
+    let running = s.bridge.lock().tokens_of("worktree_changes").pop().unwrap();
+    assert!(!running.is_cancelled());
+    s.act(|st| st.close_tab(0));
+    assert!(running.is_cancelled());
+    assert!(s.st().worktrees.is_empty());
+    let calls = s.bridge.lock().worktrees.changes_calls.len();
+    s.bridge.lock().worktrees.changes_held[0].open();
+    s.ex.settle();
+    assert_eq!(s.bridge.lock().worktrees.changes_calls.len(), calls);
+}
+
+// ---------------------------------------------------------------------- opening
+
+#[test]
+fn a_worktree_opens_beside_the_tab_of_its_repository_and_then_its_tab_is_shown() {
+    let s = shop();
+    s.act(AppStore::new_tab);
+    s.act(|st| st.activate_tab(0));
+    s.act(|st| st.open_worktree(LOGIN));
+    assert_eq!(s.tabs(), ["shop", "shop-login", "New tab"]);
+    assert_eq!(s.active(), "shop-login");
+    s.act(|st| st.activate_tab(0));
+    s.act(|st| st.open_worktree(LOGIN));
+    assert_eq!(s.active(), "shop-login");
+    assert_eq!(s.tabs().len(), 3);
+}
+
+#[test]
+fn a_missing_worktree_says_why_it_does_not_open() {
+    let mut list = three();
+    list[1].missing = Some("gone".to_owned());
+    let s = shop_with(&list);
+    s.act(|st| st.open_worktree(LOGIN));
+    assert_eq!(s.last_toast().msg, "shop-login can't be opened");
+    assert_eq!(s.tabs(), ["shop"]);
+}
+
+#[test]
+fn the_tab_of_a_worktree_removed_elsewhere_closes_unless_it_holds_a_message() {
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    s.store.update(|s| {
+        s.summary = "Half a message".to_owned();
+        true
+    });
+    s.act(|st| st.activate_tab(0));
+    s.act(|st| st.open_worktree(CART));
+    s.act(|st| st.activate_tab(0));
+    s.list(&three()[..1]);
+    s.bridge.emit_changed("r1");
+    s.ex.settle();
+    assert_eq!(s.tabs(), ["shop", "shop-login"]);
+    assert_eq!(
+        s.last_toast().msg,
+        "The worktree shop-cart was removed, so its tab is closed"
+    );
+}
+
+// ---------------------------------------------------------------------- a branch in use
+
+#[test]
+fn a_branch_of_another_worktree_is_not_asked_of_git() {
+    let s = shop();
+    assert_eq!(
+        s.st().worktree_of_branch("feature/login").unwrap().path,
+        LOGIN
+    );
+    assert!(s.st().worktree_of_branch("main").is_none());
+    s.act(|st| st.checkout_branch("feature/login", CheckoutPolicy::Refuse));
+    let toast = s.last_toast();
+    assert_eq!(
+        toast.msg,
+        "feature/login is checked out in the worktree shop-login"
+    );
+    assert_eq!(toast.actions[0].label, "Open it");
+    s.act(|st| st.delete_branch("feature/login"));
+    assert!(s.st().confirm.is_none());
+    assert!(s.bridge.ops().is_empty());
+    toast.actions[0].run.run();
+    s.ex.settle();
+    assert_eq!(s.active(), "shop-login");
+}
+
+#[test]
+fn a_branch_of_a_missing_worktree_offers_to_clean_up() {
+    let mut list = three();
+    list[1].missing = Some("gone".to_owned());
+    let s = shop_with(&list);
+    s.act(|st| st.checkout_branch("feature/login", CheckoutPolicy::Refuse));
+    let toast = s.last_toast();
+    assert!(toast.msg.ends_with("but its folder isn't there"));
+    toast.actions[0].run.run();
+    assert!(s.st().confirm.as_ref().unwrap().body.contains(LOGIN));
+}
+
+// ---------------------------------------------------------------------- making one
+
+#[test]
+fn a_new_worktree_is_made_in_the_suggested_folder_and_opens() {
+    let s = shop();
+    s.bridge
+        .lock()
+        .worktrees
+        .occupied
+        .push("/home/ana/code/shop-fix-totals".to_owned());
+    s.act(AppStore::open_new_worktree);
+    assert_eq!(s.st().modal, Some(Modal::NewWorktree));
+    s.act(|st| st.set_worktree_name("fix/totals"));
+    let made = "/home/ana/code/shop-fix-totals-2";
+    let form = s.st().new_worktree.clone().unwrap();
+    assert_eq!((form.start.as_str(), form.folder.as_str()), ("main", made));
+    s.bridge.lock().open_by_path.insert(
+        made.to_owned(),
+        Ok(RepoSnapshot {
+            repo_id: "r4".to_owned(),
+            path: made.to_owned(),
+            name: "shop-fix-totals-2".to_owned(),
+            ..snapshot()
+        }),
+    );
+    s.act(AppStore::submit_new_worktree);
+    assert_eq!(
+        s.bridge.ops(),
+        [RepoOp::WorktreeAdd {
+            path: made.to_owned(),
+            source: WorktreeSource::New {
+                name: "fix/totals".to_owned(),
+                at: "main".to_owned()
+            }
+        }]
+    );
+    assert_eq!((s.st().modal, &s.st().new_worktree), (None, &None));
+    assert_eq!(s.tabs(), ["shop", "shop-fix-totals-2"]);
+    assert_eq!(s.active(), "shop-fix-totals-2");
+    // The new tab has its own history, so an Undo here would not undo the creation.
+    assert!(s.st().toasts.iter().all(|t| !t.undo));
+}
+
+#[test]
+fn a_typed_or_picked_folder_no_longer_follows_the_branch() {
+    let s = shop();
+    s.act(|st| st.open_new_worktree_for("origin/topic"));
+    let folder = || s.st().new_worktree.clone().unwrap().folder;
+    assert_eq!(folder(), "/home/ana/code/shop-topic");
+    s.bridge.lock().folder = Some("/wt".to_owned());
+    s.act(AppStore::pick_worktree_folder);
+    assert_eq!(folder(), "/wt/shop-topic");
+    s.act(|st| st.set_worktree_new_branch(true));
+    s.act(|st| st.set_worktree_name("fix"));
+    assert_eq!(folder(), "/wt/shop-topic");
+    s.act(|st| st.set_worktree_folder(""));
+    s.act(|st| st.set_worktree_name("fixes"));
+    assert_eq!(folder(), "/home/ana/code/shop-fixes");
+}
+
+#[test]
+fn what_is_wrong_stays_in_the_dialog() {
+    let s = shop();
+    s.act(AppStore::open_new_worktree);
+    s.act(AppStore::submit_new_worktree);
+    let form = || s.st().new_worktree.clone().unwrap();
+    assert_eq!(form().errors[&WorktreeField::Name], "Enter a branch name.");
+    s.act(|st| st.set_worktree_name("fix"));
+    assert!(form().errors.is_empty());
+    s.act(|st| st.set_worktree_folder("/taken"));
+    s.bridge.lock().worktrees.occupied.push("/taken".to_owned());
+    s.act(AppStore::submit_new_worktree);
+    assert!(form().errors[&WorktreeField::Folder].starts_with("There is already something"));
+    assert!(s.bridge.ops().is_empty());
+    s.act(|st| st.set_worktree_folder("/free"));
+    s.bridge.lock().next_run = Some(Err(bridge_error("Git", "git said no")));
+    s.act(AppStore::submit_new_worktree);
+    assert_eq!(form().error.as_deref(), Some("git said no"));
+    assert!(!form().running);
+    s.act(AppStore::close_modal);
+    assert_eq!((s.st().modal, &s.st().new_worktree), (None, &None));
+}
+
+// ---------------------------------------------------------------------- removing one
+
+#[test]
+fn a_clean_worktree_is_removed_without_force_and_its_branch_stays() {
+    let s = shop();
+    s.losses([clean()]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    let q = s.st().remove_worktree.clone().unwrap();
+    assert_eq!(q.stage, RemoveStage::Asking);
+    assert!(q.lost().is_empty() && !q.delete_branch);
+    assert!(s.bridge.ops().is_empty());
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(s.bridge.ops(), [removal(false)]);
+    assert_eq!((s.st().modal, &s.st().remove_worktree), (None, &None));
+    let toast = s.last_toast();
+    assert_eq!(toast.msg, "Removed the worktree shop-login");
+    assert!(toast.undo);
+}
+
+#[test]
+fn changes_that_the_question_named_are_removed_with_force() {
+    let s = shop();
+    s.losses([changed("a.txt")]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(s.bridge.ops(), [removal(true)]);
+}
+
+#[test]
+fn something_new_right_before_the_removal_asks_again() {
+    let s = shop();
+    s.losses([changed("a.txt"), changed("b.txt")]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.act(AppStore::confirm_remove_worktree);
+    assert!(s.bridge.ops().is_empty());
+    let q = s.st().remove_worktree.clone().unwrap();
+    assert!(q.again && q.can_remove());
+    assert_eq!(q.lost(), ["1 changed file: b.txt"]);
+    // Agreed to the new numbers.
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(s.bridge.ops(), [removal(true)]);
+}
+
+#[test]
+fn a_refusal_of_git_asks_again_with_the_new_numbers_and_the_tab_comes_back() {
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    s.act(|st| st.activate_tab(0));
+    s.act(|st| st.open_worktree(CART));
+    s.act(|st| st.activate_tab(0));
+    assert_eq!(s.tabs(), ["shop", "shop-cart", "shop-login"]);
+    s.losses([clean(), clean(), changed("late.txt")]);
+    s.bridge.lock().next_run = Some(Err(bridge_error("UnstagedChanges", "contains changes")));
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(s.bridge.lock().closed, ["r2"]);
+    assert_eq!(s.bridge.ops(), [removal(false)]);
+    assert_eq!(s.tabs(), ["shop", "shop-cart", "shop-login"]);
+    assert_eq!(s.active(), "shop");
+    let q = s.st().remove_worktree.clone().unwrap();
+    assert!(q.again);
+    assert_eq!(q.lost(), ["1 changed file: late.txt"]);
+    assert_eq!(q.button(), "Lose the changes and remove");
+}
+
+#[test]
+fn another_failure_says_why_and_the_message_in_the_tab_is_kept() {
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    s.store.update(|s| {
+        s.summary = "Half a message".to_owned();
+        true
+    });
+    s.act(|st| st.activate_tab(0));
+    s.losses([clean()]);
+    s.bridge.lock().next_run = Some(Err(bridge_error("Io", "Permission denied")));
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    assert_eq!(
+        s.st().remove_worktree.as_ref().unwrap().lost(),
+        ["The commit message written in its tab"]
+    );
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(s.st().modal, None);
+    let toast = s.last_toast();
+    assert_eq!(toast.msg, "Could not remove shop-login");
+    assert_eq!(toast.fix.as_deref(), Some("Permission denied"));
+    s.act(|st| st.activate_tab(1));
+    assert_eq!(s.st().summary, "Half a message");
+}
+
+#[test]
+fn a_folder_that_git_could_only_forget_is_said_so() {
+    let s = shop();
+    s.losses([clean()]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.list(&[row(SHOP, "main"), row(CART, "feature/cart")]);
+    s.bridge.lock().next_run = Some(Err(bridge_error("Io", "Permission denied")));
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(s.st().modal, None);
+    assert_eq!(
+        s.last_toast().msg,
+        "Git forgot the worktree shop-login, but could not delete its folder"
+    );
+}
+
+#[test]
+fn a_message_started_while_the_question_was_open_asks_again() {
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    s.act(|st| st.activate_tab(0));
+    s.losses([clean()]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.store.update_with_inner(|s, inner| {
+        let id = s.tabs[1].id.clone();
+        inner.slices.get_mut(&id).unwrap().desc = "New words".to_owned();
+        true
+    });
+    s.act(AppStore::confirm_remove_worktree);
+    assert!(s.bridge.ops().is_empty());
+    assert!(s.st().remove_worktree.as_ref().unwrap().unsaved);
+}
+
+#[test]
+fn what_cannot_be_read_is_not_removed() {
+    let s = shop();
+    s.bridge.lock().worktrees.losses = [Err(bridge_error("Io", "Permission denied"))].into();
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    let q = s.st().remove_worktree.clone().unwrap();
+    assert!(!q.can_remove());
+    assert!(q.lead().contains("Permission denied"));
+    s.act(AppStore::confirm_remove_worktree);
+    assert!(s.bridge.ops().is_empty());
+}
+
+#[test]
+fn the_branch_goes_only_when_asked_and_with_force_only_when_its_commits_were_named() {
+    let s = shop();
+    let unmerged = WorktreeLoss {
+        branch_commits: 2,
+        ..clean()
+    };
+    s.losses([unmerged]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.act(|st| st.set_worktree_delete_branch(true));
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(
+        s.bridge.ops(),
+        [RepoOp::WorktreeRemove {
+            path: LOGIN.to_owned(),
+            force: false,
+            delete_branch: true,
+            force_delete_branch: true,
+        }]
+    );
+}
+
+#[test]
+fn the_main_folder_and_the_tab_s_own_worktree_are_not_removed() {
+    let s = shop();
+    s.act(|st| st.ask_remove_worktree(SHOP));
+    assert!(s.st().remove_worktree.is_none());
+    s.act(|st| st.open_worktree(LOGIN));
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    assert!(s.st().remove_worktree.is_none());
+    assert_eq!(
+        s.last_toast().msg,
+        "Open another folder of this repository to remove this one"
+    );
+}
+
+#[test]
+fn a_locked_worktree_says_why_and_is_unlocked_before_the_question() {
+    let mut list = three();
+    list[1].locked = true;
+    list[1].lock_reason = Some("on a USB disk".to_owned());
+    let s = shop_with(&list);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    assert!(s.st().remove_worktree.is_none());
+    let confirm = s.st().confirm.clone().unwrap();
+    assert!(confirm.body.contains("on a USB disk"));
+    assert_eq!(confirm.label, "Unlock");
+    s.list(&three());
+    s.act(AppStore::run_confirm);
+    assert_eq!(
+        s.bridge.ops(),
+        [RepoOp::WorktreeUnlock {
+            path: LOGIN.to_owned()
+        }]
+    );
+    assert_eq!(s.st().modal, Some(Modal::RemoveWorktree));
+}
+
+#[test]
+fn a_worktree_locked_while_the_question_was_open_is_not_removed() {
+    let s = shop();
+    let locked = WorktreeLoss {
+        locked: true,
+        ..changed("a.txt")
+    };
+    s.losses([changed("a.txt"), locked]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.act(AppStore::confirm_remove_worktree);
+    assert!(s.bridge.ops().is_empty());
+    assert_eq!(s.st().modal, None);
+    assert!(s.last_toast().msg.contains("was locked meanwhile"));
+}
+
+#[test]
+fn a_worktree_that_holds_another_one_is_not_removed() {
+    let mut list = three();
+    list.push(row("/home/ana/code/shop-login/inner", "inner"));
+    let s = shop_with(&list);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    assert!(s.st().remove_worktree.is_none());
+    assert_eq!(
+        s.last_toast().msg,
+        "The worktree inner is inside the folder of shop-login"
+    );
+}
+
+#[test]
+fn the_dialog_stays_open_while_the_worktree_is_removed() {
+    let s = shop();
+    s.losses([clean()]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.bridge.lock().hold = true;
+    s.act(AppStore::confirm_remove_worktree);
+    s.act(AppStore::close_modal);
+    assert_eq!(s.st().modal, Some(Modal::RemoveWorktree));
+    let last = s.bridge.lock().held.len() - 1;
+    s.bridge.release(last);
+    s.ex.settle();
+    assert_eq!(s.st().modal, None);
+}
+
+// ---------------------------------------------------------------------- locking, cleaning up
+
+#[test]
+fn locking_takes_an_optional_reason() {
+    let s = shop();
+    s.act(|st| st.lock_worktree(LOGIN, Some("  ".to_owned())));
+    s.act(|st| st.unlock_worktree(LOGIN));
+    s.act(|st| st.lock_worktree(SHOP, None));
+    assert_eq!(
+        s.bridge.ops(),
+        [
+            RepoOp::WorktreeLock {
+                path: LOGIN.to_owned(),
+                reason: None
+            },
+            RepoOp::WorktreeUnlock {
+                path: LOGIN.to_owned()
+            }
+        ]
+    );
+}
+
+#[test]
+fn clean_up_asks_again_when_another_one_is_missing_by_then() {
+    let mut list = three();
+    list[1].missing = Some("gone".to_owned());
+    let s = shop_with(&list);
+    s.act(AppStore::ask_clean_up_worktrees);
+    list[2].missing = Some("gone".to_owned());
+    s.list(&list);
+    s.act(AppStore::run_confirm);
+    assert!(s.bridge.ops().is_empty());
+    let body = s.st().confirm.clone().unwrap().body;
+    assert!(body.contains(LOGIN) && body.contains(CART));
+    s.act(AppStore::run_confirm);
+    assert_eq!(s.bridge.ops(), [RepoOp::WorktreePrune]);
+    assert_eq!(s.last_toast().msg, "Git forgot 2 worktrees");
+}
+
+#[test]
+fn warnings_of_a_removal_are_shown() {
+    let s = shop();
+    s.losses([clean()]);
+    s.act(|st| st.ask_remove_worktree(LOGIN));
+    s.bridge.lock().next_run = Some(Ok(OpOutcome {
+        message: String::new(),
+        warnings: vec!["The branch could not be deleted.".to_owned()],
+        conflicts: false,
+        snapshot: snapshot(),
+    }));
+    s.act(AppStore::confirm_remove_worktree);
+    assert_eq!(s.last_toast().msg, "The branch could not be deleted.");
+    assert_eq!(
+        s.st().repo.as_ref().unwrap().operation.kind,
+        OperationKind::None
+    );
+}

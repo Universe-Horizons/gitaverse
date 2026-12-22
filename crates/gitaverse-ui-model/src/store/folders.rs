@@ -9,6 +9,7 @@
 
 use gitaverse_kernel::BoxFuture;
 
+use super::repos::TabPlace;
 use super::slice::empty_slice;
 use super::{AppStore, RunOptions, ready};
 use crate::bridge::{BridgeError, PathSet, RepoOp};
@@ -74,6 +75,7 @@ impl AppStore {
                     body: WHOLE_FOLDER_BODY.to_owned(),
                     label: "Open folder".to_owned(),
                     danger: false,
+                    undoable: false,
                     run,
                 });
                 return false;
@@ -222,7 +224,7 @@ impl AppStore {
                 }
             };
             let repo_id = snap.repo_id.clone();
-            store.show_snapshot(&snap, asked, Some(&tab_id));
+            store.show_snapshot(&snap, asked, &TabPlace::Replace(tab_id));
             let Some(form) = form else { return true };
             store.toast(
                 format!("Initialized a git repository in {}", folder_name(&path)),

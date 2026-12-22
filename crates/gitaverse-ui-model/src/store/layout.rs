@@ -11,6 +11,7 @@ use crate::state::{
     BottomPane, Callback, Confirm, Modal, PaletteMode, PullMode, Selection, TabKind, ThemeKind,
 };
 use crate::types::LaneKind;
+use crate::worktrees::RemoveStage;
 
 /// An entry of the command palette (TS `PaletteItem`).
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +32,20 @@ fn close_arch_menu(s: &mut crate::state::AppState) {
         && let Some(v) = s.architecture.views.get_mut(&key)
     {
         v.menu = None;
+    }
+}
+
+/// The open dialog stays while what it was answered with is being done: a repository or a
+/// worktree is being made, or a worktree removed.
+fn stays_open(s: &crate::state::AppState) -> bool {
+    match s.modal {
+        Some(Modal::Init) => s.init.running,
+        Some(Modal::NewWorktree) => s.new_worktree.as_ref().is_some_and(|f| f.running),
+        Some(Modal::RemoveWorktree) => s
+            .remove_worktree
+            .as_ref()
+            .is_some_and(|q| q.stage == RemoveStage::Removing),
+        _ => false,
     }
 }
 
@@ -87,9 +102,10 @@ impl AppStore {
             if s.modal == Some(Modal::Init) {
                 s.init.error = None;
             }
-            // The init dialog stays while its repository is being created.
-            if !(s.modal == Some(Modal::Init) && s.init.running) {
+            if !stays_open(s) {
                 s.modal = None;
+                s.new_worktree = None;
+                s.remove_worktree = None;
             }
             s.confirm = None;
         });
@@ -150,9 +166,10 @@ impl AppStore {
             }
             s.palette = false;
             s.palette_mode = PaletteMode::Commands;
-            // The init dialog stays while its repository is being created.
-            if !(s.modal == Some(Modal::Init) && s.init.running) {
+            if !stays_open(s) {
                 s.modal = None;
+                s.new_worktree = None;
+                s.remove_worktree = None;
             }
             s.confirm = None;
             s.ctx = None;

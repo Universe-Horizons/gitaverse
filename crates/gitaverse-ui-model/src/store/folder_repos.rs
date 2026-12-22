@@ -918,6 +918,7 @@ impl AppStore {
                 body: OPEN_MANY_BODY.to_owned(),
                 label: "Open".to_owned(),
                 danger: false,
+                undoable: false,
                 run,
             });
             return;

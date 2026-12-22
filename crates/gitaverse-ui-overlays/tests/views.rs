@@ -13,7 +13,8 @@ mod support;
 use gitaverse_ui_model::demo::{lane, short_sha};
 use gitaverse_ui_model::rebase::plan_rebase;
 use gitaverse_ui_model::{
-    ContextMenu, KeyInput, Modal, RebaseAction, ResetMode, TabKind, ThemeKind, ToastOptions,
+    Callback, Confirm, ContextMenu, KeyInput, Modal, RebaseAction, ResetMode, TabKind, ThemeKind,
+    ToastOptions,
 };
 use gitaverse_ui_overlays::menus::context_entries;
 use gitaverse_ui_overlays::screens::{LOADING_TITLE, START_HEADING};
@@ -417,6 +418,24 @@ fn the_backdrop_and_the_close_buttons_close_dialogs(cx: &mut TestAppContext) {
     assert_eq!(w.st().modal, Some(Modal::Clone));
     w.click("button-dialog-cancel");
     assert!(w.st().modal.is_none());
+}
+
+#[gpui::test]
+fn a_question_promises_undo_only_when_it_is_true(cx: &mut TestAppContext) {
+    let mut w = open(cx, None);
+    for undoable in [true, false] {
+        w.set(|s| {
+            s.confirm = Some(Confirm {
+                title: "Clean up missing worktrees?".to_owned(),
+                body: "Git forgets these worktrees.\n/code/shop-login".to_owned(),
+                label: "Clean up".to_owned(),
+                danger: false,
+                undoable,
+                run: Callback::new(|| {}),
+            });
+        });
+        assert_eq!(w.has("undo-hint"), undoable);
+    }
 }
 
 #[gpui::test]

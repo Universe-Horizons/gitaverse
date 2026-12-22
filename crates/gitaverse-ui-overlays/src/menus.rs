@@ -533,6 +533,7 @@ pub fn run_menu_action(store: &Arc<AppStore>, action: &MenuAction) {
                 body: "Choose where to delete it. Its commits stay reachable through Undo (Ctrl+Z) for this session.".to_owned(),
                 label: "Delete local and remote".to_owned(),
                 danger: true,
+                undoable: true,
                 run: Callback::new(move || {
                     if let Some(store) = weak.upgrade() {
                         store.toast(

@@ -1,0 +1,365 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "tests: an empty list reads best as is_empty"
+)]
+
+use super::*;
+use crate::test_support::snapshot;
+
+fn row(path: &str, branch: &str) -> Worktree {
+    Worktree {
+        path: path.to_owned(),
+        branch: (!branch.is_empty()).then(|| branch.to_owned()),
+        head: Some("0123456789abcdef0123456789abcdef01234567".to_owned()),
+        ..Worktree::default()
+    }
+}
+
+fn main_row(path: &str) -> Worktree {
+    Worktree {
+        is_main: true,
+        ..row(path, "main")
+    }
+}
+
+fn list(rows: &[&str]) -> Worktrees {
+    let main = std::iter::once(main_row("/code/shop"));
+    Worktrees::new(main.chain(rows.iter().map(|p| row(p, "x"))).collect())
+}
+
+fn repo() -> RepoMeta {
+    let snap = snapshot();
+    RepoMeta {
+        path: "/code/shop".to_owned(),
+        name: snap.name,
+        head_name: snap.head_name,
+        head_state: snap.head_state,
+        branches: snap.branches,
+        tags: snap.tags,
+        remotes: snap.remotes,
+        operation: snap.operation,
+        conflicted: snap.conflicted,
+        journal: snap.journal,
+        complete: snap.complete,
+    }
+}
+
+fn files(names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| (*n).to_owned()).collect()
+}
+
+#[test]
+fn the_main_folder_is_first_then_the_others_by_name() {
+    let w = Worktrees::new(vec![
+        row("/z/apple", "a"),
+        row("/a/Zebra", "z"),
+        main_row("/code/shop"),
+        row("/b/apple", "b"),
+    ]);
+    let paths: Vec<&str> = w.list.iter().map(|w| w.path.as_str()).collect();
+    assert_eq!(paths, ["/code/shop", "/b/apple", "/z/apple", "/a/Zebra"]);
+}
+
+#[test]
+fn a_row_says_where_it_stands_and_what_it_cannot_do() {
+    let mut w = row("/code/shop-login", "feature/login");
+    assert_eq!(
+        (w.name(), w.place().as_str()),
+        ("shop-login", "feature/login")
+    );
+    assert_eq!(w.why_not_open(), None);
+    assert_eq!(w.why_not_remove(), None);
+    assert_eq!(w.why_not_lock(), None);
+    w.branch = None;
+    assert_eq!(w.place(), "0123456");
+    w.is_current = true;
+    assert_eq!(w.why_not_remove(), Some(REMOVE_CURRENT));
+    w.missing = Some("gone".to_owned());
+    assert_eq!(w.why_not_open(), Some(OPEN_MISSING));
+    let bare = Worktree {
+        is_bare: true,
+        branch: None,
+        ..main_row("/code/shop.git")
+    };
+    assert_eq!(bare.place(), "");
+    assert_eq!(bare.why_not_open(), Some(OPEN_BARE));
+    assert_eq!(bare.why_not_remove(), Some(REMOVE_MAIN));
+    assert_eq!(bare.why_not_lock(), Some(LOCK_MAIN));
+}
+
+#[test]
+fn a_worktree_inside_another_is_found_by_whole_folder_names() {
+    let w = list(&["/code/shop-a", "/code/shop-ab", "/code/shop-a/inner"]);
+    let outer = w.at("/code/shop-a").unwrap();
+    assert_eq!(w.inside(outer).unwrap().path, "/code/shop-a/inner");
+    assert!(w.inside(w.at("/code/shop-ab").unwrap()).is_none());
+}
+
+#[test]
+fn the_folder_is_suggested_where_the_other_worktrees_live() {
+    let suggest = |rows: &[&str], branch: &str| suggested_folder(&list(rows), "/code/shop", branch);
+    // Alone: beside the main folder.
+    assert_eq!(suggest(&[], "feature/login"), "/code/shop-feature-login");
+    assert_eq!(suggest(&["/wt/a", "/wt/b"], "fix"), "/wt/shop-fix");
+    // Spread over folders: beside the main folder.
+    assert_eq!(suggest(&["/wt/a", "/other/b"], "fix"), "/code/shop-fix");
+    // A folder the system empties is no place for work.
+    assert_eq!(suggest(&["/private/tmp/a"], "fix"), "/code/shop-fix");
+    assert_eq!(suggest(&["/tmpfiles/a"], "fix"), "/tmpfiles/shop-fix");
+    // A missing one says nothing about where they live.
+    let mut w = list(&["/gone/a"]);
+    w.list[1].missing = Some("gone".to_owned());
+    assert_eq!(suggested_folder(&w, "/code/shop", "fix"), "/code/shop-fix");
+    // Before the list is read, the repository's own path is used.
+    let none = Worktrees::default();
+    assert_eq!(suggested_folder(&none, "/shop", "fix"), "/shop-fix");
+    assert_eq!(
+        suggested_folder(&none, "/code/shop", ""),
+        "/code/shop-worktree"
+    );
+    assert_eq!(
+        suggested_folder(&none, "C:\\code\\shop", "fix"),
+        "C:\\code\\shop-fix"
+    );
+}
+
+#[test]
+fn a_suggested_name_is_safe_for_every_file_system() {
+    let name = |main: &str, branch: &str| suggested_name(main, branch);
+    assert_eq!(name("/c/Ana's shop", "fix/año ñu"), "Ana-s-shop-fix-año-ñu");
+    assert_eq!(name("/c/-shop", "a//b?*:\"<>|"), "shop-a-b");
+    assert_eq!(name("/c/shop", "🚀"), "shop");
+    assert_eq!(name("/c/shop", "v1.2_x."), "shop-v1.2_x");
+    assert_eq!(name("/c/shop.git", "fix"), "shop-fix");
+    assert_eq!(name("/c/shop/.bare", "fix"), "shop-fix");
+    assert_eq!(name("/c/shop", &"long".repeat(60)).chars().count(), 60);
+}
+
+#[test]
+fn the_dialog_offers_local_branches_then_the_remote_ones_without_one() {
+    let mut w = list(&[]);
+    w.list[0].is_current = true;
+    let choices = branch_choices(&repo(), &w);
+    let names: Vec<(&str, bool)> = choices
+        .iter()
+        .map(|c| (c.name.as_str(), c.remote))
+        .collect();
+    // `origin/main` has a local branch of its name.
+    assert_eq!(names, [("main", false), ("origin/topic", true)]);
+    assert_eq!(choices[0].used_by.as_deref(), Some("shop"));
+}
+
+#[test]
+fn the_form_says_in_words_what_is_wrong_with_each_field() {
+    let (repo, list) = (repo(), list(&["/code/shop-x"]));
+    let mut f = NewWorktree::at("r1", "");
+    f.name = "bad name".to_owned();
+    let errors = f.source(&repo, &list).unwrap_err();
+    assert_eq!(
+        errors.keys().copied().collect::<Vec<_>>(),
+        [
+            WorktreeField::Name,
+            WorktreeField::Start,
+            WorktreeField::Folder
+        ]
+    );
+    f.name = "main".to_owned();
+    f.start = "main".to_owned();
+    f.folder = "shop-fix".to_owned();
+    let errors = f.source(&repo, &list).unwrap_err();
+    assert_eq!(
+        errors[&WorktreeField::Name],
+        "The branch main exists already. Use \"Existing branch\" for it."
+    );
+    assert!(errors[&WorktreeField::Folder].starts_with("Enter the whole path"));
+    f.name = " fix ".to_owned();
+    f.folder = "/code/shop-x/".to_owned();
+    let errors = f.source(&repo, &list).unwrap_err();
+    assert_eq!(
+        errors[&WorktreeField::Folder],
+        "The worktree shop-x has this folder. Choose another one."
+    );
+    f.folder = "/code/shop-fix".to_owned();
+    assert_eq!(
+        f.source(&repo, &list).unwrap(),
+        WorktreeSource::New {
+            name: "fix".to_owned(),
+            at: "main".to_owned()
+        }
+    );
+    let unborn = RepoMeta {
+        head_state: HeadState::Unborn,
+        ..repo.clone()
+    };
+    assert!(f.source(&unborn, &list).unwrap_err()[&WorktreeField::Start].contains("no commits"));
+
+    f.new_branch = false;
+    assert_eq!(
+        f.source(&repo, &list).unwrap_err()[&WorktreeField::Branch],
+        "Choose a branch."
+    );
+    f.branch = "main".to_owned();
+    assert_eq!(
+        f.source(&repo, &list).unwrap_err()[&WorktreeField::Branch],
+        "main is checked out in the worktree shop."
+    );
+    f.branch = "origin/topic".to_owned();
+    assert_eq!(f.branch_name(&repo), "topic");
+    assert_eq!(
+        f.source(&repo, &list).unwrap(),
+        WorktreeSource::Remote {
+            branch: "origin/topic".to_owned(),
+            name: "topic".to_owned()
+        }
+    );
+}
+
+fn asking(loss: WorktreeLoss) -> RemoveWorktree {
+    RemoveWorktree {
+        stage: RemoveStage::Asking,
+        loss,
+        ..RemoveWorktree::of("r1", row("/code/shop-login", "feature/login"))
+    }
+}
+
+#[test]
+fn the_question_names_everything_that_is_lost() {
+    let q = RemoveWorktree {
+        unsaved: true,
+        ..asking(WorktreeLoss {
+            branch: Some("feature/login".to_owned()),
+            unstaged: files(&["a", "b", "c", "d", "e"]),
+            staged: files(&["s"]),
+            untracked: files(&["new.txt"]),
+            conflicted: files(&["x", "y"]),
+            operation: OperationKind::Rebase,
+            commits: 1,
+            branch_commits: 3,
+            settings: files(&[".env"]),
+            ignored: files(&["target/"]),
+            nested: files(&["lib/x"]),
+            submodule_data: true,
+            ..WorktreeLoss::default()
+        })
+    };
+    assert_eq!(q.title(), "Remove the worktree shop-login?");
+    assert_eq!(
+        q.lead(),
+        "The folder /code/shop-login is deleted with everything in it."
+    );
+    assert_eq!(
+        q.lost(),
+        [
+            "5 changed files: a, b, c and 2 more",
+            "1 staged file: s",
+            "1 new file: new.txt",
+            "2 files with conflicts: x, y",
+            "The rebase in progress",
+            "1 commit that no branch, tag or remote has",
+            "The commit message written in its tab",
+            "1 other repository inside it: lib/x",
+            "The repositories of its submodules",
+            "Local settings that git ignores: .env",
+            "Other ignored files, such as build output: target/",
+        ]
+    );
+    assert_eq!(q.undo_note(), Some(UNDO_COMMITTED));
+    assert_eq!(q.branch(), Some("feature/login"));
+    assert_eq!(
+        q.branch_note().unwrap(),
+        "feature/login isn't merged: 3 commits are only on it."
+    );
+    assert_eq!(q.button(), "Lose the changes and remove");
+    assert!(q.can_remove());
+}
+
+#[test]
+fn a_clean_missing_or_unreadable_worktree_has_its_own_words() {
+    let clean = asking(WorktreeLoss::default());
+    assert!(clean.lost().is_empty());
+    assert_eq!(clean.button(), "Remove worktree");
+    assert_eq!((clean.branch(), clean.branch_note()), (None, None));
+
+    let missing = asking(WorktreeLoss {
+        missing: true,
+        ..WorktreeLoss::default()
+    });
+    assert!(missing.lead().contains("connect the disk first"));
+    assert_eq!(missing.undo_note(), None);
+
+    let mut unreadable = clean;
+    unreadable.stage = RemoveStage::Unreadable("Permission denied.".to_owned());
+    assert!(
+        unreadable
+            .lead()
+            .contains("doesn't remove it. Permission denied.")
+    );
+    assert!(!unreadable.can_remove());
+}
+
+/// Something that changes while the question is open.
+type Change = fn(&mut WorktreeLoss);
+
+#[test]
+fn a_yes_covers_only_what_the_question_named() {
+    let named = WorktreeLoss {
+        head: Some("a".to_owned()),
+        branch: Some("fix".to_owned()),
+        unstaged: files(&["one"]),
+        commits: 1,
+        branch_commits: 1,
+        ..WorktreeLoss::default()
+    };
+    // The same file staged meanwhile, or fewer things: named.
+    let mut now = named.clone();
+    now.staged = now.unstaged.split_off(0);
+    assert!(named.covers(&now, true));
+    assert!(named.covers(
+        &WorktreeLoss {
+            branch: named.branch.clone(),
+            ..WorktreeLoss::default()
+        },
+        true
+    ));
+
+    let more = |change: Change| {
+        let mut now = named.clone();
+        change(&mut now);
+        now
+    };
+    let new: [(&str, Change); 9] = [
+        ("a new file", |l| l.untracked = files(&["two"])),
+        ("a conflict", |l| l.conflicted = files(&["two"])),
+        ("settings", |l| l.settings = files(&[".env"])),
+        ("the first build output", |l| {
+            l.ignored = files(&["target/"]);
+        }),
+        ("a repository inside", |l| l.nested = files(&["lib"])),
+        ("an operation", |l| l.operation = OperationKind::Merge),
+        ("a commit", |l| l.head = Some("b".to_owned())),
+        ("submodules", |l| l.has_submodules = true),
+        ("the folder came back", |l| l.missing = true),
+    ];
+    for (what, change) in new {
+        assert!(!named.covers(&more(change), false), "{what}");
+    }
+    // The branch matters only when it goes too.
+    let mut other_branch = named.clone();
+    other_branch.commits = 0;
+    other_branch.branch = Some("other".to_owned());
+    assert!(named.covers(&other_branch, false));
+    assert!(!named.covers(&other_branch, true));
+}
+
+#[test]
+fn clean_up_lists_the_missing_ones_and_leaves_locked_ones() {
+    let mut w = list(&["/wt/a", "/wt/b", "/wt/c"]);
+    w.list[1].missing = Some("gone".to_owned());
+    w.list[2].missing = Some("gone".to_owned());
+    w.list[2].locked = true;
+    let missing: Vec<Worktree> = w.to_clean_up().cloned().collect();
+    assert_eq!(missing.len(), 1);
+    let text = clean_up_text(&missing);
+    assert!(text.contains("\n/wt/a\n"), "{text}");
+    assert!(text.contains("disk that isn't connected"), "{text}");
+}

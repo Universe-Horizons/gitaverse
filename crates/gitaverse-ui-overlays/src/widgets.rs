@@ -51,6 +51,7 @@ pub fn modal_actions() -> Div {
 /// The green "Undoable with Ctrl+Z" line (TS `UndoHint`), read as its text.
 pub fn undo_hint(text: &'static str, t: &Theme) -> gpui::Stateful<Div> {
     labelled("undo-hint", text)
+        .debug_selector(|| "undo-hint".to_owned())
         .flex()
         .items_center()
         .gap(space::PX6)

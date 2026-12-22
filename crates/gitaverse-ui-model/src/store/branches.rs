@@ -94,6 +94,12 @@ impl AppStore {
             );
             return;
         }
+        if real
+            && let Some(target) = self.checkout_target(li)
+            && self.held_by_worktree(&target)
+        {
+            return;
+        }
         if !s.wip.is_empty() {
             self.set(|s| {
                 s.modal = Some(Modal::Checkout);
@@ -120,9 +126,10 @@ impl AppStore {
     }
 
     /// Checks out a branch by name in a real repository (TS `checkoutBranch`; TS defaulted the
-    /// policy to `refuse`).
+    /// policy to `refuse`). A branch that another worktree has is not asked of git, which would
+    /// refuse: a toast offers to open that worktree.
     pub fn checkout_branch(&self, name: &str, policy: CheckoutPolicy) {
-        if self.real().is_none() {
+        if self.real().is_none() || self.held_by_worktree(name) {
             return;
         }
         self.run_detached(
@@ -160,8 +167,12 @@ impl AppStore {
         );
     }
 
-    /// Asks to delete a local branch of a real repository (TS `deleteBranch`).
+    /// Asks to delete a local branch of a real repository (TS `deleteBranch`), unless another
+    /// worktree has it checked out.
     pub fn delete_branch(&self, name: &str) {
+        if self.held_by_worktree(name) {
+            return;
+        }
         let branch = name.to_owned();
         let run = self.callback(move |store| {
             store.run_detached(
@@ -181,6 +192,7 @@ impl AppStore {
             ),
             label: "Delete branch".to_owned(),
             danger: true,
+            undoable: true,
             run,
         });
     }
@@ -205,6 +217,10 @@ impl AppStore {
         self.set(|s| s.modal = None);
         if self.real().is_some() {
             let target = self.checkout_target(li).unwrap_or(name);
+            // Before the changes are stashed for nothing.
+            if self.held_by_worktree(&target) {
+                return;
+            }
             if mode == CheckoutMode::Bring {
                 self.checkout_branch(&target, CheckoutPolicy::Autostash);
                 return;
@@ -724,6 +740,7 @@ impl AppStore {
             ),
             label: "Revert".to_owned(),
             danger: false,
+            undoable: true,
             run,
         });
     }
@@ -768,6 +785,7 @@ impl AppStore {
             ),
             label: "Drop commit".to_owned(),
             danger: true,
+            undoable: true,
             run,
         });
     }
@@ -935,6 +953,7 @@ impl AppStore {
             body: "\"test · unit\" is failing (3 tests in auth/keychain.spec.ts). Lena Fischer requested changes. You can still squash-merge into develop.".to_owned(),
             label: "Squash and merge".to_owned(),
             danger: true,
+            undoable: true,
             run,
         });
     }

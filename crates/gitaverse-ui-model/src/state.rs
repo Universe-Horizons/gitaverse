@@ -36,6 +36,9 @@ use crate::types::{
     Author, Authors, BranchRef, Churn, Commit, ConflictId, FileChange, FileStat, FileStatus, Lane,
     Stash, WipFile,
 };
+use crate::worktrees::{
+    BranchChoice, NewWorktree, RemoveWorktree, Worktree, Worktrees, branch_choices,
+};
 
 /// A closure kept in state: a toast action, a confirmation (TS `() => void`).
 ///
@@ -158,6 +161,10 @@ pub enum Modal {
     /// F-200; [`FlowsState`](crate::architecture::FlowsState)). The analysis keeps
     /// [`AnalysisConsent`](Self::AnalysisConsent).
     FlowsConsent,
+    /// "New worktree": [`AppState::new_worktree`] (Rust addition, F-066).
+    NewWorktree,
+    /// "Remove the worktree x?": [`AppState::remove_worktree`] (Rust addition, F-066).
+    RemoveWorktree,
 }
 
 /// What the command palette lists (Rust addition).
@@ -454,6 +461,8 @@ pub struct Confirm {
     pub label: String,
     /// Destructive styling.
     pub danger: bool,
+    /// The dialog says "Undoable with Ctrl+Z" (Rust addition: TS said it in every one).
+    pub undoable: bool,
     /// What the button does.
     pub run: Callback,
 }
@@ -1062,6 +1071,13 @@ pub struct AppState {
     /// Architecture, a second view of a repository or folder tab, by the tab's folder path
     /// (Rust addition, F-197; [`crate::architecture`]).
     pub architecture: ArchitectureState,
+    /// The worktrees of each open repository, by repository id (Rust addition, F-066); no entry
+    /// until read, or when they can't be read.
+    pub worktrees: BTreeMap<String, Arc<Worktrees>>,
+    /// The "New worktree" dialog's form, while it is open.
+    pub new_worktree: Option<NewWorktree>,
+    /// The question about removing a worktree, while it is open.
+    pub remove_worktree: Option<RemoveWorktree>,
     /// The system asks for reduced motion (Rust addition): the window sets it, and nothing in
     /// Architecture moves while it is set.
     pub reduce_motion: bool,
@@ -1225,6 +1241,9 @@ impl AppState {
             no_git: std::collections::BTreeSet::new(),
             whats_new: WhatsNewState::default(),
             architecture: ArchitectureState::default(),
+            worktrees: BTreeMap::new(),
+            new_worktree: None,
+            remove_worktree: None,
             reduce_motion: false,
         }
     }
@@ -1243,6 +1262,36 @@ impl AppState {
     /// The active tab.
     pub fn active_tab(&self) -> Option<&Tab> {
         self.tabs.get(self.active)
+    }
+
+    /// The worktrees of the active tab's repository; `None` until read, when they can't be read,
+    /// and in the demo.
+    pub fn active_worktrees(&self) -> Option<&Worktrees> {
+        let repo_id = self.active_tab()?.repo_id.as_ref()?;
+        self.worktrees.get(repo_id).map(Arc::as_ref)
+    }
+
+    /// The other worktree of the active tab's repository that has the local branch `name`
+    /// checked out: the branch can be neither checked out nor deleted here.
+    pub fn worktree_of_branch(&self, name: &str) -> Option<&Worktree> {
+        self.active_worktrees()?.with_branch(name)
+    }
+
+    /// The changed files of `worktree`, a row of [`active_worktrees`](Self::active_worktrees);
+    /// `None` when not known. The tab's own are the ones its working copy shows.
+    pub fn worktree_changes(&self, worktree: &Worktree) -> Option<u32> {
+        if worktree.is_current && !worktree.is_bare {
+            return u32::try_from(self.wip.len()).ok();
+        }
+        worktree.changes
+    }
+
+    /// The branches the "New worktree" dialog offers under "Existing branch".
+    pub fn worktree_branch_choices(&self) -> Vec<BranchChoice> {
+        let none = Worktrees::default();
+        self.repo.as_ref().map_or_else(Vec::new, |repo| {
+            branch_choices(repo, self.active_worktrees().unwrap_or(&none))
+        })
     }
 
     /// The folder of the active tab when it is a folder tab ([`TabKind::Folder`]).
