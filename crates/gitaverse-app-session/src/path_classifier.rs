@@ -43,6 +43,9 @@ const OP_STATE_FILES: [&str; 8] = [
 /// Directories of a git dir whose content marks an in-progress operation.
 const OP_STATE_DIRS: [&str; 3] = ["rebase-merge", "rebase-apply", "sequencer"];
 
+/// Files of `worktrees/<name>` that `git worktree list` shows.
+const WORKTREE_LIST_FILES: [&str; 3] = ["HEAD", "gitdir", "locked"];
+
 /// Classifies watcher paths for one session (one worktree of a repository).
 ///
 /// Paths are native absolute paths; both separators are accepted and Windows paths (drive or
@@ -58,7 +61,7 @@ const OP_STATE_DIRS: [&str; 3] = ["rebase-merge", "rebase-apply", "sequencer"];
 /// | `refs/stash` (common dir) | `stash` (ref `refs/stash`) |
 /// | `refs/**` (common dir; `refs/bisect`, `refs/worktree` in the git dir) | `refs` with the ref name |
 /// | `packed-refs`, `reftable/**` | `refs` |
-/// | `worktrees/<other>/HEAD`, and the main worktree's `HEAD` seen from a linked one (common dir) | `refs` (which branch is checked out where) |
+/// | `worktrees`, `worktrees/<name>` and its `HEAD`, `gitdir`, `locked`, and the main worktree's `HEAD` seen from a linked one (common dir) | `refs` (which worktrees there are, with which branch) |
 /// | `info/exclude`, `info/sparse-checkout` | `worktree` |
 /// | `shallow` | `objects` |
 /// | anything in the worktree outside its `.git` | `worktree` |
@@ -99,7 +102,7 @@ impl PathClassifier {
     pub fn classify(&self, changed_path: &str) -> Option<PathClassification> {
         let path = normalise_path(changed_path);
         if let Some(in_git_dir) = relative_to(&self.git_dir, &path) {
-            if let Own::Classified(own) = Self::own_git_dir_file(&in_git_dir) {
+            if let Own::Classified(own) = Self::own_git_dir_file(&in_git_dir, self.linked) {
                 return own;
             }
             // In the main worktree the git dir is the common dir: fall through to shared files.
@@ -124,7 +127,11 @@ impl PathClassifier {
     }
 
     /// Files private to this worktree's git dir.
-    fn own_git_dir_file(rel: &str) -> Own {
+    fn own_git_dir_file(rel: &str, linked: bool) -> Own {
+        // A linked worktree's own entry in the list: it is removed, moved or locked.
+        if linked && matches!(rel, "" | "gitdir" | "locked") {
+            return Own::Classified(Some(PathClassification::area(ChangeArea::Refs)));
+        }
         if rel.is_empty() || is_lock_file(rel) {
             return Own::Classified(None);
         }
@@ -191,8 +198,15 @@ impl PathClassifier {
             "info" if rel == "info/exclude" || rel == "info/sparse-checkout" => {
                 area(ChangeArea::Worktree)
             }
-            // Another worktree's HEAD decides which branches are checked out elsewhere.
-            "worktrees" if segments.len() == 3 && segments.get(2) == Some(&"HEAD") => {
+            // The list of worktrees: a folder that appears or goes, where it is, its lock, and
+            // its HEAD (which branches are checked out elsewhere).
+            "worktrees"
+                if match segments.as_slice() {
+                    [_] | [_, _] => true,
+                    [_, _, file] => WORKTREE_LIST_FILES.contains(file),
+                    _ => false,
+                } =>
+            {
                 area(ChangeArea::Refs)
             }
             _ => None,
@@ -299,6 +313,10 @@ mod tests {
             ("/repo/.git/info/exclude", c(Worktree)),
             ("/repo/.git/info/sparse-checkout", c(Worktree)),
             ("/repo/.git/worktrees/a/HEAD", c(Refs)),
+            ("/repo/.git/worktrees/a/gitdir", c(Refs)),
+            ("/repo/.git/worktrees/a/locked", c(Refs)),
+            ("/repo/.git/worktrees/a", c(Refs)),
+            ("/repo/.git/worktrees", c(Refs)),
             ("/repo/src/a.ts", c(Worktree)),
             ("/repo/dir with spaces/ünïcödé ✓.txt", c(Worktree)),
             ("/repo/.gitignore", c(Worktree)),
@@ -334,8 +352,9 @@ mod tests {
             "/repo/.git/refs/gitaverse/undo",
             "/repo/.git/refs/gitaverse",
             "/repo/.git/worktrees/a/index",
-            "/repo/.git/worktrees/a",
-            "/repo/.git/worktrees",
+            "/repo/.git/worktrees/a/index.lock",
+            "/repo/.git/worktrees/a/ORIG_HEAD",
+            "/repo/.git/worktrees/a/logs/HEAD",
             "/repo/.git/info/attributes",
             "/repo/.git/config/odd",
             "/repo/.git/packed-refs/odd",
@@ -373,6 +392,11 @@ mod tests {
                 r(Refs, "refs/bisect/good-1"),
             ),
             ("/repo/.git/worktrees/b/HEAD", c(Refs)),
+            ("/repo/.git/worktrees/b", c(Refs)),
+            ("/repo/.git/worktrees/b/locked", c(Refs)),
+            ("/repo/.git/worktrees/a/gitdir", c(Refs)),
+            ("/repo/.git/worktrees/a/locked", c(Refs)),
+            ("/repo/.git/worktrees/a", c(Refs)),
             // The main worktree's HEAD: which branch is checked out there.
             ("/repo/.git/HEAD", c(Refs)),
             ("/repo/.git/refs/heads/a", r(Refs, "refs/heads/a")),
@@ -395,8 +419,7 @@ mod tests {
             "/repo/.git/MERGE_HEAD",
             "/repo/.git/worktrees/a/logs/HEAD",
             "/repo/.git/worktrees/a/index.lock",
-            "/repo/.git/worktrees/a/gitdir",
-            "/repo/.git/worktrees/a",
+            "/repo/.git/worktrees/b/index",
             "/wt/a/.git",
             "/repo/src/a.ts",
         ] {
