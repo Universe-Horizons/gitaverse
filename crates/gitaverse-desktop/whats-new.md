@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### Improved: A branch that is open in another folder
+<!-- id: branch-in-worktree; icon: account_tree -->
+Git lets a repository have several folders, called worktrees, each on its own branch. When you check out or delete a branch that another folder has, Gitaverse now says which folder and **Open it** takes you there.
+
 ### New: The key flows of a repository, with Claude
 <!-- id: architecture-flows; show: analysis-settings; icon: auto_awesome -->
 On the Flows tab of Architecture, press **Find flows with Claude** to see how sign-in, payments and webhooks work, as sequence diagrams. You see the files, the lines and the exact prompt first, every time, and choose what goes; nothing is sent before you press **Send**.

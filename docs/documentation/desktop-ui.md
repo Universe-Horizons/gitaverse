@@ -421,6 +421,22 @@ With the mouse: while the branches do not all fit, the wheel over the graph scro
 | Stashes | Stash all (including untracked files), pop, drop |
 | Terminal | Opens the platform terminal in the repository folder |
 
+### Worktrees of a repository
+
+A worktree is a second folder of the same repository with another branch checked out (F-066; Rust addition). An open repository knows its worktrees; the state is `gitaverse_ui_model::worktrees`, the actions are in `store/worktrees.rs`.
+
+- **What is known of each.** The folder, its branch or short commit, whether this tab shows it, whether it is the main folder, bare, locked (with the reason) or missing, and the number of its changed files. The main folder comes first, then by name. The list is read apart from the repository: when git can't list the worktrees there is none, and the repository opens as always.
+- **Counting changes.** Two folders at a time in the background, when the list is first shown, after an operation on worktrees and when the window gets the focus; a worktree that appears is counted alone. Closing the tab stops it. A folder that can't be read has no number.
+- **Outside changes.** A worktree that a terminal or a coding agent adds, removes, locks or unlocks shows by itself, from the main folder and from a linked one. A folder that is simply deleted leaves git's data alone, so it is seen as missing when the window gets the focus. The tab of a worktree that was removed closes and a message says so, unless it is in front or holds a commit message that was not used.
+- **A branch of another worktree.** Checking out or deleting it is not asked of git: "feature/x is checked out in the worktree shop-x", with **Open it** (or **Clean up** when its folder is missing).
+- **New worktree.** A new branch from a branch, tag or commit, an existing local branch, or a remote one, which gets a local branch that follows it. The suggested folder is where the other worktrees live when they share a parent folder (a folder the system empties, such as `/tmp`, is passed over), else beside the main folder. It is named `<repository>-<branch>`, in letters, digits, `.`, `_` and `-`, with a number when that name is taken. The new worktree opens in a tab beside its repository's. Its creation is undone from the tab it was made in: every worktree has its own Undo history.
+- **Removing one** deletes its folder, so what is there is read first and the question names it: changed, staged, new and conflicted files, an operation in progress, commits that no branch, tag or remote has, repositories inside, a commit message written in its tab, ignored files that look like local settings (`.env` and the like) and other ignored files. Undo brings back the committed files only, and the question says so.
+  - Right before the removal the state is read again. Anything the question did not name asks again. Git is forced only when the question named changes that git refuses to delete.
+  - What can't be read is not removed. A locked worktree says why it is locked and offers to unlock it first. The main folder, the worktree of the tab in front and one that has another worktree inside it are not removed.
+  - Its tab closes first and comes back, with its commit message, when the removal fails. When git can delete only a part of the folder it forgets the worktree all the same, and the error says so.
+  - Deleting the branch too is a separate choice, off by default; it says how many commits are only on that branch.
+- **Clean up** makes git forget the missing worktrees, listed with their paths. One on a disk that isn't connected looks missing too; locked ones stay. It can't be undone.
+
 ### Not connected yet
 
 These are demo-only in the Rust app as they were in the Electron prototype; the core has them all. When one of these is used on a real repository, the app says so instead of pretending:
@@ -432,7 +448,7 @@ These are demo-only in the Rust app as they were in the Electron prototype; the 
 - pull requests and hosting accounts;
 - restoring a file from a commit;
 - file history;
-- worktree and submodule panels;
+- submodule panels, and the left panel's Worktrees section (what is under it works on real repositories: [Worktrees](#worktrees-of-a-repository));
 - the 3-pane merge tool for real conflicts (resolve in an editor, then stage).
 
 ## Tests
