@@ -5,6 +5,7 @@
 //! the store through the demo repository, a merge's folded commits, the same work shown on a
 //! row of the branch bar ("Show merged work"), the command palette, Go to branch, every dialog
 //! the demo can open,
+//! the menu of a worktree, "New worktree" and the question before one is removed,
 //! the profile editor (with a fictional profile and SSH key, then with an error on its email,
 //! an error on its SSH public key, and signing with a GPG key),
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
@@ -48,8 +49,9 @@ use gitaverse_ui_model::{
     AnalysisStatus, AppStore, Board, BuildInfo, FileArea, FolderHome, FolderRepo, FolderRepoKind,
     FolderRepoRow, FolderRepoSummary, FolderRepos, FolderSummary, GitIdentity, InitForm,
     InitTemplates, LastCommit, Modal, ProfileField, ProfileSaveError, ProfileSshState, ProfileView,
-    ScanStatus, ServicesState, SigningChoice, SshKeyChoice, SshKeyDraft, SummaryState, Tab,
-    TabKind, ThemeKind, folder_tab_id, parse_release_notes, services_line,
+    RemoveStage, RemoveWorktree, ScanStatus, ServicesState, SigningChoice, SshKeyChoice,
+    SshKeyDraft, SummaryState, Tab, TabKind, ThemeKind, WorktreeLoss, folder_tab_id,
+    parse_release_notes, services_line,
 };
 use gpui::{Context, Window};
 
@@ -69,7 +71,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 53] = [
+pub(crate) const SCREENS: [Screen; 57] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -170,6 +172,35 @@ pub(crate) const SCREENS: [Screen; 53] = [
                 store.open_interactive_rebase(lane, store.state().head);
             }
         },
+    },
+    // The worktrees of the demo (F-066): the menu of one, "New worktree" with a new and with an
+    // existing branch, and the question before one is removed.
+    Screen {
+        name: "worktree-menu",
+        show: |store| {
+            store.close_all_overlays();
+            store.open_worktree_menu(DUMP_WORKTREE, 260.0, 200.0);
+        },
+    },
+    Screen {
+        name: "dialog-new-worktree",
+        show: |store| {
+            store.close_all_overlays();
+            store.open_new_worktree();
+            // Nothing is typed yet, so it says what is missing.
+            store.submit_new_worktree();
+        },
+    },
+    Screen {
+        name: "dialog-new-worktree-existing",
+        show: |store| {
+            store.set_worktree_new_branch(false);
+            store.step_worktree_branch(true);
+        },
+    },
+    Screen {
+        name: "dialog-remove-worktree",
+        show: show_dump_remove_worktree,
     },
     // The profile editor (the title bar's profile button) over a fictional profile: the demo
     // has no profiles, so the state is set as the bridge would fill it.
@@ -480,6 +511,33 @@ pub(crate) const SCREENS: [Screen; 53] = [
         show: show_dump_whats_new,
     },
 ];
+
+/// The demo's worktree of the menu and the question.
+const DUMP_WORKTREE: &str = "/home/ana/code/gitaverse-demo-oauth";
+
+/// The question before [`DUMP_WORKTREE`] is removed, with changes and local settings that are
+/// lost: the demo has no folders to remove, so the state is set as the bridge would fill it.
+fn show_dump_remove_worktree(store: &AppStore) {
+    store.close_all_overlays();
+    store.update(|s| {
+        let rows = s.worktree_rows().unwrap_or_default();
+        let Some(worktree) = rows.at(DUMP_WORKTREE).cloned() else {
+            return false;
+        };
+        let mut question = RemoveWorktree::of("demo", worktree);
+        question.loss = WorktreeLoss {
+            branch: question.worktree.branch.clone(),
+            unstaged: vec!["src/auth/oauth.ts".to_owned()],
+            settings: vec![".env".to_owned()],
+            branch_commits: 1,
+            ..WorktreeLoss::default()
+        };
+        question.stage = RemoveStage::Asking;
+        s.remove_worktree = Some(question);
+        s.modal = Some(Modal::RemoveWorktree);
+        true
+    });
+}
 
 /// The demo's Architecture on its Overview (the analysis run of the screen before is gone).
 fn show_dump_architecture(store: &AppStore) {
@@ -1130,7 +1188,7 @@ mod tests {
     #[test]
     fn the_steps_open_the_palette_every_dialog_a_confirmation_and_a_toast() {
         let store = demo_store();
-        let expected: [(&str, Option<Modal>); 14] = [
+        let expected: [(&str, Option<Modal>); 15] = [
             ("dialog-keys", Some(Modal::Keys)),
             ("dialog-branch", Some(Modal::Branch)),
             ("dialog-clone", Some(Modal::Clone)),
@@ -1140,6 +1198,7 @@ mod tests {
             ("dialog-reset", Some(Modal::Reset)),
             ("dialog-checkout", Some(Modal::Checkout)),
             ("dialog-ir", Some(Modal::InteractiveRebase)),
+            ("dialog-remove-worktree", Some(Modal::RemoveWorktree)),
             ("dialog-profile", Some(Modal::Profile)),
             ("dialog-profile-ssh-error", Some(Modal::Profile)),
             ("dialog-profile-gpg", Some(Modal::Profile)),
@@ -1158,6 +1217,17 @@ mod tests {
                     assert!(s.fold_at("c11").is_some());
                 }
                 "opening" => assert!(s.opening.is_some()),
+                "worktree-menu" => {
+                    assert_eq!(s.worktree_menu.as_ref().unwrap().path, DUMP_WORKTREE);
+                }
+                "dialog-new-worktree" => {
+                    assert_eq!(s.modal, Some(Modal::NewWorktree));
+                    assert!(!s.new_worktree.as_ref().unwrap().errors.is_empty());
+                }
+                "dialog-new-worktree-existing" => {
+                    let form = s.new_worktree.as_ref().unwrap();
+                    assert!(!form.new_branch && !form.branch.is_empty());
+                }
                 "dialog-profile-error" => {
                     assert_eq!(s.modal, Some(Modal::Profile));
                     let e = s.profile.error.as_ref().unwrap();

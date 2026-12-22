@@ -339,6 +339,77 @@ pub const RULES: &[Rule] = &[
         why: "every dialog has the Dialog role, a name and the focus",
     },
     Rule {
+        screens: Screens::Named("worktree-menu"),
+        expect: Expect::Node(&["Menu"], Name::NonEmpty),
+        why: "the menu of a worktree has a name",
+    },
+    Rule {
+        screens: Screens::Named("worktree-menu"),
+        expect: Expect::Node(&["MenuItem"], Name::Is("Remove…")),
+        why: "the actions of a worktree are named menu items",
+    },
+    Rule {
+        screens: Screens::Named("dialog-new-worktree"),
+        expect: Expect::Node(&["Dialog"], Name::Is("New worktree")),
+        why: "the dialog is named by its title",
+    },
+    Rule {
+        screens: Screens::Named("dialog-new-worktree"),
+        expect: Expect::Node(&["TextInput"], Name::Is("Branch name")),
+        why: "the new branch is a named text field",
+    },
+    Rule {
+        screens: Screens::Named("dialog-new-worktree"),
+        expect: Expect::Node(&["ComboBox"], Name::Is("Starts at")),
+        why: "where the branch starts is a named picker",
+    },
+    Rule {
+        screens: Screens::Named("dialog-new-worktree"),
+        expect: Expect::Node(&["TextInput"], Name::Is("Folder")),
+        why: "the folder is a named text field",
+    },
+    Rule {
+        screens: Screens::Named("dialog-new-worktree"),
+        expect: Expect::Node(&["Alert"], Name::NonEmpty),
+        why: "what is wrong with a field is an alert",
+    },
+    Rule {
+        screens: Screens::Named("dialog-new-worktree-existing"),
+        expect: Expect::Node(&["ComboBox"], Name::Is("Filter branches")),
+        why: "the filter of the branches is named",
+    },
+    Rule {
+        screens: Screens::Named("dialog-new-worktree-existing"),
+        expect: Expect::Node(
+            &["ListBoxOption"],
+            Name::Is("feature/oauth-login, checked out in gitaverse-demo-oauth"),
+        ),
+        why: "a branch in use says where in its name",
+    },
+    Rule {
+        screens: Screens::Named("dialog-remove-worktree"),
+        expect: Expect::Node(
+            &["Dialog"],
+            Name::Is("Remove the worktree gitaverse-demo-oauth?"),
+        ),
+        why: "the question names the worktree",
+    },
+    Rule {
+        screens: Screens::Named("dialog-remove-worktree"),
+        expect: Expect::Node(&["Label"], Name::Is("1 changed file: src/auth/oauth.ts")),
+        why: "each thing that is lost is exposed as text",
+    },
+    Rule {
+        screens: Screens::Named("dialog-remove-worktree"),
+        expect: Expect::Node(&["CheckBox"], Name::StartsWith("Also delete the branch ")),
+        why: "the branch goes only with a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-remove-worktree"),
+        expect: Expect::Node(&["Button"], Name::Is("Lose the changes and remove")),
+        why: "the button says what it does",
+    },
+    Rule {
         screens: Screens::Prefix("dialog-profile"),
         expect: Expect::Node(&["Dialog"], Name::Is("Profile and git identity")),
         why: "the profile editor is a dialog named by its title",

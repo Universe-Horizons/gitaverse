@@ -247,6 +247,53 @@ fn dialog(name: &str) -> Value {
     )
 }
 
+/// The menu of a worktree, "New worktree" with a new or an existing branch, and the question
+/// before one is removed.
+fn worktree_screen(screen: &str) -> Value {
+    let name = match screen {
+        "worktree-menu" => "Actions for gitaverse-demo-oauth",
+        "dialog-remove-worktree" => "Remove the worktree gitaverse-demo-oauth?",
+        _ => "New worktree",
+    };
+    let top = if screen == "worktree-menu" {
+        "Menu"
+    } else {
+        "Dialog"
+    };
+    let children = match screen {
+        "worktree-menu" => vec![control("MenuItem", "Remove…")],
+        "dialog-new-worktree" => vec![
+            control("TextInput", "Branch name"),
+            control("ComboBox", "Starts at"),
+            control("TextInput", "Folder"),
+            node(
+                &json!({ "role": "Alert", "label": "Enter a branch name." }),
+                &[],
+            ),
+        ],
+        "dialog-new-worktree-existing" => vec![
+            control("ComboBox", "Filter branches"),
+            control(
+                "ListBoxOption",
+                "feature/oauth-login, checked out in gitaverse-demo-oauth",
+            ),
+        ],
+        _ => vec![
+            node(
+                &json!({ "role": "Label", "label": "1 changed file: src/auth/oauth.ts" }),
+                &[],
+            ),
+            control("CheckBox", "Also delete the branch feature/oauth-login"),
+            button("Lose the changes and remove"),
+        ],
+    };
+    let ids: Vec<String> = (0..children.len()).map(|i| format!("n{i}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut nodes = vec![("d", node(&json!({ "role": top, "label": name }), &ids))];
+    nodes.extend(ids.iter().copied().zip(children));
+    tree(&nodes, &["d"], ids.last().copied())
+}
+
 /// The profile editor over the dump's fictional profile, with the title bar's profile button;
 /// `error` adds the alert under the email.
 fn profile_dialog(error: bool) -> Value {
@@ -1206,6 +1253,13 @@ fn passing() -> Value {
             { "name": "merged-lanes", "tree": merged_lanes() },
             { "name": "palette-branches", "tree": palette_branches() },
             { "name": "dialog-keys", "tree": dialog("Keyboard shortcuts") },
+            { "name": "worktree-menu", "tree": worktree_screen("worktree-menu") },
+            { "name": "dialog-new-worktree", "tree": worktree_screen("dialog-new-worktree") },
+            {
+                "name": "dialog-new-worktree-existing",
+                "tree": worktree_screen("dialog-new-worktree-existing"),
+            },
+            { "name": "dialog-remove-worktree", "tree": worktree_screen("dialog-remove-worktree") },
             { "name": "dialog-profile", "tree": profile_dialog(false) },
             { "name": "dialog-profile-error", "tree": profile_dialog(true) },
             {
@@ -1281,7 +1335,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 45);
+    assert_eq!(dump.screens.len(), 49);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -1537,7 +1591,8 @@ fn a_dump_that_stopped_early_fails() {
     let mut dump = passing();
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
-    // opening, palette, dialogs, the seventeen of the profile editor, confirm, toast, the three
+    // opening, palette, dialogs, the thirteen of the worktrees' menu and dialogs, the seventeen
+    // of the profile editor, confirm, toast, the three
     // of merged-work, the two of merged-lanes, the four of Go to branch, the five of the
     // changed-files screens, the seventeen of the analysis screens, the thirty-one of
     // Architecture's (eleven of its two screens, seven of its Containers diagram and thirteen
@@ -1545,7 +1600,7 @@ fn a_dump_that_stopped_early_fails() {
     // of the dialog that asks before lines are sent, the thirty-four of Imagination's,
     // the two of the diff pane's drawing, the ten of the folder home, the ten of the init dialog
     // and the nine of "What's new".
-    assert_eq!(f.len(), 168, "{f:?}");
+    assert_eq!(f.len(), 181, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1624,7 +1679,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 45 screens, 370 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 49 screens, 388 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1838,6 +1893,25 @@ fn the_gpg_screen_needs_its_field() {
     assert_eq!(f.len(), 1, "{f:?}");
     assert!(f[0].starts_with("dialog-profile-gpg:"), "{f:?}");
     assert!(f[0].contains("GPG key id (user.signingkey)"), "{f:?}");
+}
+
+#[test]
+fn the_worktree_screens_need_their_names() {
+    for (screen, name) in [
+        ("worktree-menu", "Remove…"),
+        ("dialog-new-worktree", "Starts at"),
+        ("dialog-new-worktree-existing", "checked out in"),
+        ("dialog-remove-worktree", "1 changed file"),
+    ] {
+        let dump = with_tree(passing(), screen, dialog("Something else"));
+        let found = messages(&findings(&dump));
+        assert!(
+            found
+                .iter()
+                .any(|m| m.starts_with(screen) && m.contains(name)),
+            "{screen}: {found:?}"
+        );
+    }
 }
 
 #[test]
