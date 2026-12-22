@@ -15,7 +15,6 @@
 //! by position in its index, so a frame does no folding work.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fmt::Write as _;
 
 use crate::types::{Churn, Commit, Lane, LaneKind};
 
@@ -374,18 +373,20 @@ pub fn commits_label(n: usize) -> String {
     format!("{n} {}", if n == 1 { "commit" } else { "commits" })
 }
 
-/// The chip of a merge commit: `feature/x · 3 commits · +120 −14`, the sizes only when known.
-pub fn chip_label(fold: &Fold, churn: Option<Churn>) -> String {
-    let mut out = format!("{} · {}", fold.name, commits_label(fold.commits.len()));
-    if let Some(ch) = churn {
-        let _ = write!(
-            out,
-            " · +{} −{}",
-            crate::graph::kfmt(ch.add),
-            crate::graph::kfmt(ch.del)
-        );
-    }
-    out
+/// What the chip of a merge commit says after the name of the work, the longest first:
+/// `3 commits · +120 −14` (the sizes only when known), `3 commits`, `3`.
+pub fn chip_tails(fold: &Fold, churn: Option<Churn>) -> [String; 3] {
+    let n = fold.commits.len();
+    let commits = commits_label(n);
+    let sizes = churn.map(|ch| {
+        let (add, del) = (crate::graph::kfmt(ch.add), crate::graph::kfmt(ch.del));
+        format!("{commits} · +{add} −{del}")
+    });
+    [
+        sizes.unwrap_or_else(|| commits.clone()),
+        commits,
+        n.to_string(),
+    ]
 }
 
 /// What the details header says of a folded commit in place of its lane (which is its

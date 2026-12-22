@@ -61,11 +61,14 @@ fn open(cx: &mut TestAppContext) -> Ui<'_> {
 }
 
 /// The demo window made low: the graph area shows about three lanes, so the lanes
-/// scroll.
+/// scroll. It starts at the first one, not where the selected row took it as the window got lower.
 fn open_short(cx: &mut TestAppContext) -> Ui<'_> {
-    let ui = open(cx);
+    let mut ui = open(cx);
     ui.window.simulate_resize(size(px(WIDTH), px(SHORT_HEIGHT)));
     ui.window.run_until_parked();
+    let spot = ui.canvas_spot();
+    ui.wheel(spot, 500.0, Modifiers::none());
+    assert_eq!(ui.scroll_y(), 0.0);
     ui
 }
 
@@ -331,7 +334,13 @@ fn a_star_takes_clicks_in_24_px_of_its_own_row_at_every_zoom(cx: &mut TestAppCon
                 continue;
             };
             let row = ui.must(&format!("lane-row-{}", c.lane));
-            assert!(star.size.width >= px(24.0) && star.size.height >= px(24.0));
+            // The chip under a merge takes its own clicks: see the test after this one.
+            let least = if ui.bounds(&format!("fold-chip-{}", c.id)).is_some() {
+                px(21.0)
+            } else {
+                px(24.0)
+            };
+            assert!(star.size.width >= px(24.0) && star.size.height >= least);
             assert!(
                 star.top() >= row.top() && star.bottom() <= row.bottom(),
                 "{} at {zoom}: {star:?} in {row:?}",
@@ -347,6 +356,82 @@ fn a_star_takes_clicks_in_24_px_of_its_own_row_at_every_zoom(cx: &mut TestAppCon
         ui.settle();
         assert_eq!(ui.st().sel, Selection::Commit(ELECTRON.to_owned()));
     }
+}
+
+/// The chip and the star's area lie edge to edge: the pointer is on one of them, never on both.
+#[gpui::test]
+fn a_merges_chip_and_its_star_react_on_their_own(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    ui.store.select("c11");
+    ui.settle();
+    let (star, chip) = (ui.must("star-c11"), ui.must("fold-chip-c11"));
+    assert!(star.size.height >= px(24.0), "{star:?}");
+    let above = point(star.center().x, chip.top() - px(1.0));
+    let below = point(star.center().x, chip.top() + px(1.0));
+    ui.move_to(above);
+    assert_eq!(ui.st().hover_node.as_deref(), Some("c11"));
+    ui.move_to(below);
+    assert_eq!(ui.st().hover_node, None);
+    ui.wait(300);
+    assert_eq!(ui.tooltip_commit(), None, "the chip has its own tooltip");
+
+    ui.store.update(|s| {
+        s.right_open = false;
+        true
+    });
+    ui.store.select("c12");
+    ui.settle();
+    let (x, edge) = (
+        ui.must("star-c11").center().x,
+        ui.must("fold-chip-c11").top(),
+    );
+    ui.window
+        .simulate_click(point(x, edge - px(1.0)), Modifiers::none());
+    ui.settle();
+    assert_eq!(ui.st().sel, Selection::Commit("c11".to_owned()));
+    assert!(!ui.st().right_open, "the star only selects");
+    // Selecting it moved the graph.
+    let (x, edge) = (
+        ui.must("star-c11").center().x,
+        ui.must("fold-chip-c11").top(),
+    );
+    ui.window
+        .simulate_click(point(x, edge + px(1.0)), Modifiers::none());
+    ui.settle();
+    assert!(ui.st().right_open, "the chip lists the folded commits");
+}
+
+/// A graph that gets lower keeps the selected row in view, unless it was scrolled away.
+#[gpui::test]
+fn a_lower_graph_keeps_the_selected_row_in_view(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    let last = ui.st().visible_lanes().len() - 1;
+    let id = head_of(&ui.st().commits, ui.st().visible_lanes()[last])
+        .unwrap()
+        .id
+        .clone();
+    ui.store.select(&id);
+    ui.settle();
+    let row = format!("lane-row-{last}");
+    let resize = |ui: &mut Ui<'_>, height: f32| {
+        ui.window.simulate_resize(size(px(WIDTH), px(height)));
+        ui.settle();
+    };
+    for height in [300.0, SHORT_HEIGHT] {
+        resize(&mut ui, height);
+        let (row, area) = (ui.must(&row), ui.must("graph-area"));
+        assert!(
+            row.top() >= area.top() && row.bottom() <= area.bottom(),
+            "{height}: {row:?} in {area:?}"
+        );
+    }
+    // Scrolled to the first rows, the selected one stays out of view.
+    resize(&mut ui, 260.0);
+    let spot = ui.canvas_spot();
+    ui.wheel(spot, 2_000.0, Modifiers::none());
+    assert_eq!(ui.scroll_y(), 0.0);
+    resize(&mut ui, SHORT_HEIGHT);
+    assert_eq!(ui.scroll_y(), 0.0);
 }
 
 #[gpui::test]

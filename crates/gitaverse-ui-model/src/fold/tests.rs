@@ -256,15 +256,15 @@ fn fold(n: usize) -> Fold {
 
 #[test]
 fn the_chip_counts_commits_and_shows_sizes_when_known() {
-    assert_eq!(chip_label(&fold(1), None), "feature/x · 1 commit");
+    assert_eq!(chip_tails(&fold(1), None), ["1 commit", "1 commit", "1"]);
     let churn = Churn {
         add: 1900,
         del: 14,
         files: 3,
     };
     assert_eq!(
-        chip_label(&fold(3), Some(churn)),
-        "feature/x · 3 commits · +1.9k −14"
+        chip_tails(&fold(3), Some(churn)),
+        ["3 commits · +1.9k −14", "3 commits", "3"]
     );
     assert_eq!(fold_a11y(&fold(3)), "merged feature/x, 3 commits");
 }
@@ -518,7 +518,7 @@ fn an_unknown_merge_is_named_after_its_target() {
     let f = &folded.folds[0];
     assert_eq!(f.name, "merged into main");
     assert!(!f.named);
-    assert_eq!(chip_label(f, None), "merged into main · 2 commits");
+    assert_eq!(chip_tails(f, None)[0], "2 commits");
     assert_eq!(
         fold_a11y(f),
         "merged into main, branch name unknown, 2 commits"
@@ -607,7 +607,6 @@ fn no_label_says_deleted_branch() {
         let (mut commits, mut lanes) = (commits, lanes);
         for f in fold_merged(&mut commits, &mut lanes).folds {
             assert!(!f.name.contains("deleted"));
-            assert!(!chip_label(&f, None).contains("deleted"));
             assert!(!fold_a11y(&f).contains("deleted"));
             assert!(!f.name.contains("merged branch"));
         }

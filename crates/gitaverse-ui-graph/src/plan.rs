@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use gitaverse_ui_model::demo::{DEMO_NOW, churn, lane as demo_lane, relative_date, short_sha};
-use gitaverse_ui_model::fold::{chip_label, commits_label, fold_a11y, fold_churn};
+use gitaverse_ui_model::fold::{chip_tails, commits_label, fold_a11y, fold_churn};
 use gitaverse_ui_model::graph::{
     GraphGeometry, PathCommand, Point, STAR_GRADIENT, StarStopColor, churn_known, col_x, edge_path,
     geometry, is_merge, kfmt, matches_search, node_size, remote_markers,
@@ -27,7 +27,7 @@ use crate::index::GraphIndex;
 use crate::row::{self, Mark, Row};
 
 /// Content drawn past the visible edges, so labels and pills of stars just outside still show.
-const CULL_MARGIN: f64 = 160.0;
+const CULL_MARGIN: f64 = row::PILLS_REACH;
 /// And at least this many columns: a chip reaches over one, and the two commits next to it
 /// decide where it ends.
 const CULL_COLUMNS: f64 = 3.0;
@@ -47,6 +47,9 @@ const LABEL_MIN_COLUMN: f64 = 64.0;
 const CHIP_MIN_WIDTH: f64 = 120.0;
 /// The working-changes node with its selection ring reaches this far from its centre.
 const WIP_REACH: f64 = 18.0;
+/// The newest end keeps the working-changes node at least this far from the left edge of a
+/// narrow view, so that the node is whole and its label has the rest.
+const WIP_FROM_LEFT: f64 = 36.0;
 /// A star takes clicks at least this wide, however small it is drawn.
 const MIN_TARGET: f64 = 24.0;
 
@@ -152,9 +155,15 @@ impl GraphMetrics {
         (lo, hi)
     }
 
+    /// The width of the canvas that a viewport `width` wide scrolls through: a narrow one stops
+    /// before the working-changes node leaves it.
+    pub fn scroll_width(&self, width: f64) -> f64 {
+        self.width.min(self.x(self.wip_col) - WIP_FROM_LEFT + width)
+    }
+
     /// The largest horizontal scroll offset for a viewport `width` wide.
     pub fn max_scroll_x(&self, width: f64) -> f64 {
-        (self.width - width).max(0.0)
+        (self.scroll_width(width) - width).max(0.0)
     }
 
     /// The largest vertical scroll offset for a viewport `height` high.
@@ -295,14 +304,18 @@ pub struct Pill {
 
 /// The chip of a merge commit with folded work (Rust addition,
 /// [`gitaverse_ui_model::fold`]): `feature/x · 3 commits · +120 −14` in place of the star's
-/// label. Merges side by side (folding puts them in neighbouring columns) put their chips
+/// label. With less room it says `feature/x · 3`, then cuts the name; the number of commits is
+/// always whole. Merges side by side (folding puts them in neighbouring columns) put their chips
 /// below and above their stars in turn, so they do not cover each other.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChipPlan {
     /// The merge commit.
     pub merge: String,
-    /// What it says.
-    pub label: String,
+    /// The name of the work, cut with an ellipsis where it is too long; empty in a chip too
+    /// narrow for it.
+    pub name: String,
+    /// What follows it: `· 3 commits · +120 −14`, `· 3 commits` or `· 3`; `3` without a name.
+    pub tail: String,
     /// Its accessible name and tooltip: `Show 3 commits merged from feature/x`.
     pub title: String,
     /// Centre x: the star's, or beside it when a neighbour's marks leave more room there.
@@ -310,7 +323,7 @@ pub struct ChipPlan {
     /// Top edge.
     pub top: f64,
     /// Width: the text's, at most two columns and up to the marks of the commits beside it
-    /// (longer text is cut with an ellipsis).
+    /// (it then says less).
     pub width: f64,
 }
 
@@ -377,10 +390,15 @@ pub struct StarPlan {
     pub chip: Option<ChipPlan>,
     /// Left edge of the pill row.
     pub pills_left: f64,
-    /// Its width.
+    /// Its width; the last pill is cut where they ask for more ([`StarPlan::pills_cut`]).
     pub pills_width: f64,
     /// Its top edge.
     pub pills_top: f64,
+    /// Top edge of the area that takes its clicks.
+    pub target_top: f64,
+    /// The area's height: that of the drawn star, 24 px at least. Only a merge with a chip has
+    /// less, where a zoomed-out row has no more room beside the chip.
+    pub target_height: f64,
     /// Accessible name, one row per commit (rust-coding-standards.md §15.5, ADR-0006 decision
     /// 5): `Summary, author, relative date, refs, lane <lane>`, with a merge's folded work
     /// before the lane (`merged feature/x, 3 commits`). TS named the button
@@ -416,9 +434,34 @@ impl StarPlan {
         self.size * self.scale
     }
 
-    /// The side of the square that takes its clicks, centred on it.
+    /// The width of the area that takes its clicks, centred on it.
     pub fn target_size(&self) -> f64 {
         self.drawn_size().max(MIN_TARGET)
+    }
+
+    /// Whether the last pill has less room than its text asks for.
+    pub fn pills_cut(&self) -> bool {
+        self.pills_width < row::pills_width(&self.pills)
+    }
+
+    /// Puts the click area of a star in the row `row` over it. A chip takes the clicks on
+    /// itself, so the area of a star with one begins or ends there and reaches further to the
+    /// other side.
+    fn place_target(&mut self, row: Row) {
+        let size = self.target_size();
+        let (mut top, mut bottom) = (self.cy - size / 2.0, self.cy + size / 2.0);
+        if let Some(chip) = &self.chip {
+            let half = row.lh / 2.0;
+            if chip.top < self.cy {
+                top = top.max(chip.top + row::CHIP_HEIGHT);
+                bottom = (top + size).min(row.y + half);
+            } else {
+                bottom = bottom.min(chip.top);
+                top = (bottom - size).max(row.y - half);
+            }
+        }
+        self.target_top = top;
+        self.target_height = bottom - top;
     }
 }
 
@@ -825,6 +868,8 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
     let mut stars = Vec::new();
     // What each star puts on its row; `row::arrange` says where.
     let mut marks: Vec<Mark> = Vec::new();
+    // The name and the texts of each chip, in the order of the stars.
+    let mut chip_words = Vec::new();
     for (rank, pos) in index.ranked_commits_in(lo, hi) {
         let Some(c) = s.commits.get(pos) else {
             continue;
@@ -844,16 +889,19 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
         let size = node_size(c, loaded, s.size_by, geo.star);
         let cx = m.x(f64::from(c.col));
         let row = Row { y, lh: geo.lh };
-        // The chip's place comes with the row's arrangement below.
+        // The chip's place and words come with the row's arrangement below.
         let chip = fold.map(|f| {
             let churn = fold_churn(f, loaded.or(c.churn), |x| {
                 churn_known(x, s.loaded_churn(&x.id)).then(|| churn(x, s.loaded_churn(&x.id)))
             });
-            let label = chip_label(f, churn);
-            let width = row::chip_width(&label).min((geo.cw * 2.0 - 8.0).max(CHIP_MIN_WIDTH));
+            let tails = chip_tails(f, churn);
+            let width = row::chip_width(&f.name, &row::chip_tail(&tails[0]))
+                .min((geo.cw * 2.0 - 8.0).max(CHIP_MIN_WIDTH));
+            chip_words.push((f.name.as_str(), tails));
             ChipPlan {
                 merge: c.id.clone(),
-                label,
+                name: String::new(),
+                tail: String::new(),
                 title: if f.named {
                     format!(
                         "Show {} merged from {}",
@@ -931,6 +979,7 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             col: c.col,
             cx,
             pills: pills_width,
+            pills_least: row::pills_least_width(&pills),
             stashes: stashes_at.get(&pos).map_or(0, Vec::len),
             label: label_width,
             chip: chip.as_ref().map(|chip| chip.width),
@@ -958,6 +1007,8 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             pills_left: cx - pills_width / 2.0,
             pills_width,
             pills_top: row.above(size, row::PILL_HEIGHT),
+            target_top: 0.0,
+            target_height: 0.0,
             pills,
             chip,
             name,
@@ -967,19 +1018,25 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
 
     let node = wip_y.map(|_| (m.wip_lane, wip_x - WIP_REACH));
     let mut stashes = Vec::new();
+    let mut chip_words = chip_words.into_iter();
     for (star, place) in stars.iter_mut().zip(row::arrange(&marks, geo.cw, node)) {
-        star.pills_left = place.pills_left;
+        let row = Row {
+            y: star.cy,
+            lh: geo.lh,
+        };
+        star.pills_left = place.pills.left;
+        star.pills_width = place.pills.width;
         if let (Some(chip), Some(at)) = (&mut star.chip, place.chip) {
             chip.cx = at.cx;
             chip.width = at.width;
+            if let Some((name, tails)) = chip_words.next() {
+                (chip.name, chip.tail) = row::chip_text(name, &tails, at.width);
+            }
             if at.above {
-                chip.top = Row {
-                    y: star.cy,
-                    lh: geo.lh,
-                }
-                .above(star.size, row::CHIP_HEIGHT);
+                chip.top = row.above(star.size, row::CHIP_HEIGHT);
             }
         }
+        star.place_target(row);
         // The stash markers stand in the line of the pills, right of them.
         let Some(at_star) = stashes_at.get(&star.pos) else {
             continue;

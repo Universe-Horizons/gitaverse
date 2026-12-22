@@ -28,7 +28,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gitaverse_kernel::Release;
-use gitaverse_ui_model::graph::{clamp_zoom, geometry};
+use gitaverse_ui_model::graph::{clamp_zoom, geometry, selected_lane};
 use gitaverse_ui_model::{
     AppState, AppStore, ContextMenu, Selection, Shared, ToastAction, ToastOptions, ViewHooks,
 };
@@ -189,6 +189,8 @@ pub struct Universe {
     /// `scrollWidth`).
     scroll_x: Option<f64>,
     scroll_y: f64,
+    /// The height of the canvas in the last frame, once it was measured.
+    height: Option<f64>,
     /// The canvas bounds of the last frame, in window pixels.
     canvas_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The view's own width, which the header's words follow.
@@ -321,6 +323,7 @@ impl Universe {
             cache: Cache::default(),
             scroll_x: None,
             scroll_y: 0.0,
+            height: None,
             canvas_bounds: Rc::new(Cell::new(None)),
             width: MeasuredWidth::default(),
             pan: None,
@@ -706,6 +709,17 @@ impl Render for Universe {
         if self.scroll_x.is_some() {
             self.scroll_x = Some(scroll_x);
         }
+        // A panel that opens below, or its divider dragged up, does not cover the selected row.
+        let before = std::mem::replace(
+            &mut self.height,
+            self.canvas_bounds.get().is_some().then_some(height),
+        );
+        if let Some(before) = before
+            && height < before
+            && let Some(y) = selected_lane(&s).and_then(|lane| m.y(lane))
+        {
+            self.scroll_y = still_in_view(self.scroll_y, y, m.g.lh, before, height);
+        }
         let content_h = m.height + SCROLLBAR_BAND;
         let max_y = (content_h - height).max(0.0);
         self.scroll_y = self.scroll_y.clamp(0.0, max_y);
@@ -1032,8 +1046,9 @@ impl Universe {
 
         let thumbs = Thumbs {
             x: (metrics.width > vp.width).then(|| {
+                let content = metrics.scroll_width(vp.width);
                 #[expect(clippy::cast_possible_truncation, reason = "shares of the track")]
-                let share = |v: f64| (v / metrics.width) as f32;
+                let share = |v: f64| (v / content) as f32;
                 (share(vp.x), share(vp.width))
             }),
             y: {
@@ -1167,12 +1182,12 @@ impl Universe {
     }
 
     /// The transparent, interactive target over a painted star (TS `.star` button): at least
-    /// 24 px wide, which is less than any row's height.
+    /// 24 px wide, inside its row and beside its chip ([`StarPlan::target_top`]).
     fn star_target(star: &StarPlan, vp: Viewport, cx: &mut Context<'_, Self>) -> AnyElement {
-        let d = star.target_size();
+        let (d, height) = (star.target_size(), star.target_height);
         let left = pxf(star.cx - d / 2.0 - vp.x);
-        let top = pxf(star.cy - d / 2.0 - vp.y);
-        let local = Bounds::new(point(left, top), gpui::size(pxf(d), pxf(d)));
+        let top = pxf(star.target_top - vp.y);
+        let local = Bounds::new(point(left, top), gpui::size(pxf(d), pxf(height)));
         let id = star.id.clone();
         let (hover_id, click_id, menu_id) = (id.clone(), id.clone(), id.clone());
         let selector = format!("star-{id}");
@@ -1190,7 +1205,8 @@ impl Universe {
             .absolute()
             .left(left)
             .top(top)
-            .size(pxf(d))
+            .w(pxf(d))
+            .h(pxf(height))
             .rounded_full()
             .cursor_pointer()
             .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
@@ -1254,6 +1270,8 @@ impl Universe {
                     .text_size(font::PILL)
                     .whitespace_nowrap()
                     .cursor_pointer()
+                    // The chip reacts alone, not the star's area or the canvas under it too.
+                    .block_mouse_except_scroll()
                     .tab_index(0)
                     .focus_ring(t)
                     .child(
@@ -1261,7 +1279,10 @@ impl Universe {
                             .size(pm::CHIP_ICON)
                             .color(t.muted),
                     )
-                    .child(div().min_w_0().truncate().child(chip.label.clone()))
+                    .when(!chip.name.is_empty(), |d| {
+                        d.child(div().min_w_0().truncate().child(chip.name.clone()))
+                    })
+                    .child(div().flex_none().child(chip.tail.clone()))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, _, _| app.open_fold(&merge)),
             )
@@ -1436,6 +1457,7 @@ fn ground(t: &Theme) -> gpui::Rgba {
 
 /// The ref pills above a star (TS `.ref-pills`).
 fn pill_row(star: &StarPlan, vp: Viewport, t: &Theme) -> AnyElement {
+    let cut = star.pills_cut().then(|| star.pills.len() - 1);
     div()
         .absolute()
         .left(pxf(star.pills_left - vp.x))
@@ -1445,11 +1467,13 @@ fn pill_row(star: &StarPlan, vp: Viewport, t: &Theme) -> AnyElement {
         .justify_center()
         .gap(pm::GAP)
         .opacity(star.opacity)
-        .children(star.pills.iter().map(|p| {
+        .children(star.pills.iter().enumerate().map(|(k, p)| {
             let (bg, fg, bd) = p.kind.colors(t);
+            let cut = cut == Some(k);
             div()
                 .flex()
                 .flex_none()
+                .when(cut, |d| d.flex_initial().min_w_0())
                 .items_center()
                 .gap(pm::GAP)
                 .h(pm::HEIGHT)
@@ -1464,7 +1488,13 @@ fn pill_row(star: &StarPlan, vp: Viewport, t: &Theme) -> AnyElement {
                 .text_size(font::PILL)
                 .whitespace_nowrap()
                 .child(Icon::new(p.kind.icon()).size(pm::ICON).color(fg))
-                .child(p.text.clone())
+                .map(|d| {
+                    if cut {
+                        d.child(div().min_w_0().truncate().child(p.text.clone()))
+                    } else {
+                        d.child(p.text.clone())
+                    }
+                })
         }))
         .into_any_element()
 }
@@ -1483,6 +1513,17 @@ pub(crate) fn keep_in_view(scroll_y: f64, y: f64, lh: f64, height: f64) -> f64 {
         scroll_y
     } else {
         y - height / 2.0
+    }
+}
+
+/// The vertical scroll after the viewport's height went from `before` to `height`: a row (its
+/// centre `y`, `lh` high) that was in view stays whole above the horizontal scrollbar. One that
+/// was out of view stays there, because it was scrolled away.
+pub(crate) fn still_in_view(scroll_y: f64, y: f64, lh: f64, before: f64, height: f64) -> f64 {
+    if (scroll_y..=scroll_y + before).contains(&y) {
+        scroll_y.max(y + lh / 2.0 + SCROLLBAR_BAND - height)
+    } else {
+        scroll_y
     }
 }
 

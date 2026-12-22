@@ -411,6 +411,19 @@ fn the_working_changes_node_sits_after_the_newest_commit_on_heads_lane() {
     assert_eq!(plan(&s, None, None).wip.unwrap().title, "Clean");
 }
 
+/// In the narrowest graph the newest end shows the whole working-changes node, not its label
+/// alone; a wider one is as before.
+#[test]
+fn a_narrow_view_ends_at_the_working_changes_node() {
+    let m = plan(&demo(), None, None).metrics;
+    let node = m.x(m.wip_col);
+    for width in [150.0, 209.0, 250.0] {
+        let left = node - WIP_REACH - m.max_scroll_x(width);
+        assert!((10.0..=30.0).contains(&left), "{width}: {left}");
+    }
+    assert_eq!(m.max_scroll_x(600.0), m.width - 600.0);
+}
+
 #[test]
 fn stashes_hang_above_their_base_commit() {
     let s = demo();
@@ -568,9 +581,8 @@ fn a_merge_with_folded_work_shows_a_chip_in_place_of_its_label() {
     assert!(chip.width <= p.metrics.g.cw * 2.0 - 8.0);
     assert_eq!(chip.merge, "c11");
     assert!(
-        chip.label.starts_with("feature/word-diff · 3 commits · +"),
-        "{}",
-        chip.label
+        chip.name == "feature/word-diff" && chip.tail.starts_with("· 3"),
+        "{chip:?}"
     );
     assert_eq!(chip.title, "Show 3 commits merged from feature/word-diff");
     assert!(
@@ -701,7 +713,8 @@ fn an_unnamed_fold_says_where_it_was_merged() {
     let p = plan(&s, None, None);
     let chip = star(&p, "c11").chip.as_ref().expect("a chip");
     assert_eq!(chip.title, "Show 3 commits merged into develop");
-    assert!(chip.label.starts_with("merged into develop · 3 commits"));
+    assert_eq!(chip.name, "merged into develop");
+    assert!(chip.tail.starts_with("· 3"));
 }
 
 #[test]

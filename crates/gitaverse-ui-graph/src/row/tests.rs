@@ -15,10 +15,19 @@ const COLS: usize = 24;
 const HEAD: usize = 3;
 const ZOOMS: [f64; 7] = [0.5, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0];
 
+fn stash_on(id: &str) -> Stash {
+    Stash {
+        base: id.to_owned(),
+        msg: "WIP".to_owned(),
+        files: Vec::new(),
+    }
+}
+
 /// A repository denser than a real one: every row has a commit in every column, so the marks
 /// of a row and of the rows beside it are as close as they can be. Rows take turns: large
 /// commits; tags and remote marks; merges with folded work side by side; stashes, two on one
-/// commit.
+/// commit. HEAD's newest commit, next to the working-changes node, has all that can stand above
+/// a star; that may reach far to the left, so the commits before it have no stash.
 fn dense(zoom: f64) -> AppState {
     let mut s = initial_state(false);
     let id = |lane: usize, col: usize| format!("d{lane}-{col}");
@@ -68,14 +77,17 @@ fn dense(zoom: f64) -> AppState {
                         }],
                     });
                 }
-                3 if col % 4 == 1 => {
-                    for _ in 0..=(col % 8) / 5 {
-                        s.stashes.push(Stash {
-                            base: c.id.clone(),
-                            msg: "WIP".to_owned(),
-                            files: Vec::new(),
-                        });
-                    }
+                3 if col % 4 == 1 && col + 6 < COLS => {
+                    s.stashes
+                        .extend((0..=(col % 8) / 5).map(|_| stash_on(&c.id)));
+                }
+                3 if lane == HEAD && col == COLS - 1 => {
+                    c.tags.push("v3.0".to_owned());
+                    s.refs.push(BranchRef {
+                        name: "feature/practice-mode".to_owned(),
+                        at: c.id.clone(),
+                    });
+                    s.stashes.extend([stash_on(&c.id), stash_on(&c.id)]);
                 }
                 _ => {}
             }
@@ -86,7 +98,7 @@ fn dense(zoom: f64) -> AppState {
         .map(|k| Lane {
             name: format!("b{k}"),
             color: "#56B4E9".to_owned(),
-            remote: (k % 4 == 1).then(|| id(k, COLS - 1)),
+            remote: (k % 4 == 1 || k == HEAD).then(|| id(k, COLS - 1)),
             ..Lane::default()
         })
         .collect::<Vec<_>>()
@@ -310,15 +322,95 @@ fn a_chip_or_a_stash_covers_nothing_of_the_commits_beside_it() {
     }
 }
 
+/// Whatever stands above HEAD's newest commit ends before the working-changes node.
+#[test]
+fn nothing_reaches_into_the_working_changes_node() {
+    let node_of = |p: &FramePlan| {
+        let boxes = boxes(p);
+        let node = boxes.iter().find(|b| b.what == What::WorkingChanges);
+        (node.unwrap().clone(), boxes)
+    };
+    for zoom in ZOOMS {
+        for (tag, branch, stashes) in [
+            (true, true, 2),
+            (false, true, 0),
+            (false, false, 1),
+            (true, false, 2),
+        ] {
+            let mut s = dense(zoom);
+            let newest = format!("d{HEAD}-{}", COLS - 1);
+            if !tag {
+                let mut commits = s.commits.to_vec();
+                commits.last_mut().unwrap().tags.clear();
+                for c in commits.iter_mut().filter(|c| c.id == newest) {
+                    c.tags.clear();
+                }
+                s.commits = commits.into();
+            }
+            if !branch {
+                s.refs.retain(|r| r.at != newest);
+            }
+            let mut left = stashes;
+            s.stashes.retain(|st| {
+                let keep = st.base != newest || left > 0;
+                left -= usize::from(st.base == newest && left > 0);
+                keep
+            });
+            let p = plan(&s);
+            let (node, boxes) = node_of(&p);
+            for b in boxes.iter().filter(|b| b.what != What::WorkingChanges) {
+                assert!(!b.meets(&node), "zoom {zoom}: {b:?} covers {node:?}");
+            }
+            // The pills still touch their own star, and only the last one is ever cut.
+            let star = p.stars.iter().find(|st| st.id == newest).unwrap();
+            let right = star.pills_left + star.pills_width;
+            assert!(star.pills_left < star.cx + star.size / 2.0);
+            assert!(right > star.cx - 40.0, "zoom {zoom}: {right}");
+            assert!(star.pills_width >= pills_least_width(&star.pills));
+        }
+    }
+}
+
 #[test]
 fn a_star_is_easy_to_hit_and_keeps_to_its_row() {
     for zoom in ZOOMS {
         let p = plan(&dense(zoom));
         for s in &p.stars {
             assert!(s.target_size() >= 24.0 && s.target_size() >= s.drawn_size());
-            assert!(s.target_size() <= p.metrics.g.lh, "zoom {zoom}");
+            let (top, bottom) = (s.target_top, s.target_top + s.target_height);
+            let half = p.metrics.g.lh / 2.0;
+            assert!(top >= s.cy - half && bottom <= s.cy + half, "zoom {zoom}");
+            assert!(top < s.cy && bottom > s.cy, "zoom {zoom}: {}", s.id);
+            // Beside a chip, which takes its own clicks, the lowest rows have a bit less room.
+            let least = if s.chip.is_some() && zoom < 0.65 {
+                21.0
+            } else {
+                24.0
+            };
+            assert!(s.target_height >= least, "zoom {zoom}: {}", s.target_height);
+            if let Some(chip) = &s.chip {
+                assert!(bottom <= chip.top || top >= chip.top + CHIP_HEIGHT);
+            }
         }
     }
+}
+
+#[test]
+fn a_chip_always_says_how_many_commits_it_holds() {
+    let tails = ["12 commits · +1.9k −240", "12 commits", "12"].map(str::to_owned);
+    let at = |width| chip_text("fix/bed-overlap", &tails, width);
+    let says = |name: &str, tail: &str| (name.to_owned(), tail.to_owned());
+    let whole = chip_width("fix/bed-overlap", "· 12 commits · +1.9k −240");
+    assert_eq!(
+        at(whole),
+        says("fix/bed-overlap", "· 12 commits · +1.9k −240")
+    );
+    assert_eq!(at(whole - 1.0), says("fix/bed-overlap", "· 12 commits"));
+    let short = chip_width("fix/bed-overlap", "· 12");
+    assert_eq!(at(short), says("fix/bed-overlap", "· 12"));
+    // Then the name is cut where it is drawn, down to nothing.
+    assert_eq!(at(short - 30.0), says("fix/bed-overlap", "· 12"));
+    assert_eq!(at(45.0), says("", "12"));
 }
 
 /// A chip says at least what fits in a column, and more where there is room.
@@ -352,6 +444,7 @@ fn marks_keep_their_place_while_the_graph_scrolls() {
                 }
                 if shows(full.pills_left, full.pills_width) {
                     assert_eq!(star.pills_left, full.pills_left, "zoom {zoom}, x {x}");
+                    assert_eq!(star.pills_width, full.pills_width, "zoom {zoom}, x {x}");
                 }
             }
         }
@@ -364,6 +457,7 @@ fn mark(col: u32) -> Mark {
         col,
         cx: f64::from(col) * 96.0,
         pills: 0.0,
+        pills_least: 0.0,
         stashes: 0,
         label: 60.0,
         chip: None,
@@ -447,11 +541,43 @@ fn pills_move_aside_for_the_pills_before_them() {
     let pills = |col, pills| Mark { pills, ..mark(col) };
     // Room for both: each centred on its star.
     let apart = arrange(&[pills(1, 60.0), pills(2, 60.0)], 96.0, None);
-    assert_eq!(apart[1].pills_left, 192.0 - 30.0);
+    assert_eq!(apart[1].pills.left, 192.0 - 30.0);
     let close = arrange(&[pills(1, 120.0), pills(2, 100.0)], 96.0, None);
-    assert_eq!(close[0].pills_left, 96.0 - 60.0);
-    assert_eq!(close[1].pills_left, 96.0 + 60.0 + PILL_GAP);
+    assert_eq!(close[0].pills.left, 96.0 - 60.0);
+    assert_eq!(close[1].pills.left, 96.0 + 60.0 + PILL_GAP);
     // But they never leave their star.
     let far = arrange(&[pills(1, 400.0), pills(2, 100.0)], 96.0, None);
-    assert!(far[1].pills_left < 192.0);
+    assert!(far[1].pills.left < 192.0);
+}
+
+#[test]
+fn the_marks_of_the_newest_commit_move_left_for_the_working_changes_node() {
+    let node = 192.0 - 18.0;
+    let at = |m: Mark| arrange(&[m], 96.0, Some((0, node)))[0];
+    let m = Mark {
+        pills: 180.0,
+        pills_least: 90.0,
+        ..mark(1)
+    };
+    // The last mark ends a gap before the node.
+    assert_eq!(at(m).pills.left + 180.0, node - GAP);
+    let stashed = at(Mark { stashes: 2, ..m });
+    assert_eq!(stashed.stash_left + 2.0 * STASH_STEP, node - GAP);
+    assert_eq!(stashed.pills.left + 180.0 + PILL_GAP, stashed.stash_left);
+    // Too many pills for the reach: they are cut, but for what they need at least.
+    let wide = at(Mark { pills: 400.0, ..m });
+    assert_eq!(wide.pills.left, m.cx - PILLS_REACH);
+    assert_eq!(wide.pills.left + wide.pills.width, node - GAP);
+    let full = at(Mark {
+        pills: 400.0,
+        pills_least: 300.0,
+        ..m
+    });
+    assert_eq!(full.pills.width, 300.0);
+    // A stash without pills too.
+    let alone = at(Mark {
+        stashes: 4,
+        ..mark(1)
+    });
+    assert_eq!(alone.stash_left + 4.0 * STASH_STEP, node - GAP);
 }

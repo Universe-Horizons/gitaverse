@@ -76,6 +76,13 @@ pub(crate) fn search_hint(width: Pixels) -> SharedString {
 /// The button that loads more of the history.
 const LOAD_OLDER: &str = "Load older";
 
+/// Its name and tooltip, with how much is loaded: a header without room for the count says it
+/// here only.
+pub(crate) fn load_older_title(s: &AppState) -> String {
+    let loaded = fmt_thousands(s.loaded as u64);
+    format!("{LOAD_OLDER} (loaded {loaded} {})", loaded_suffix(s))
+}
+
 // The zoom gesture as each platform names it (the wheel handler takes Control or Command).
 const ZOOM_OUT_TITLE: &str = if cfg!(target_os = "macos") {
     "Zoom out (⌘ scroll)"
@@ -322,14 +329,26 @@ pub(crate) fn header(
         .when(counted, |d| d.child(loaded))
         .child(
             Button::new("load-older-head", if words { LOAD_OLDER } else { "" })
-                .when(!words, |b| {
-                    b.icon(IconName::History)
-                        .aria_label(LOAD_OLDER)
-                        .title(LOAD_OLDER)
-                })
+                .aria_label(load_older_title(s))
+                .title(load_older_title(s))
+                .when(!words, |b| b.icon(IconName::History))
                 .ghost()
                 .on_click(move |_, _, _| more.load_more()),
         )
         .text_color(t.text)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use gitaverse_ui_model::initial_state;
+
+    use super::*;
+
+    #[test]
+    fn load_older_says_how_much_is_loaded() {
+        let mut s = initial_state(false);
+        s.loaded = 2_000;
+        assert_eq!(load_older_title(&s), "Load older (loaded 2,000 of 48,213)");
+    }
 }
