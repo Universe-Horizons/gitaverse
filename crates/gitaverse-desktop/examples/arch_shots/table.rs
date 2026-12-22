@@ -24,11 +24,13 @@ pub(crate) enum Group {
     Flows,
     /// The rows of the commit graph.
     Rows,
+    /// The panels around the commit graph: their sizes, and hiding them.
+    Panels,
 }
 
 impl Group {
     /// Every group, in the order of `index.html`.
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Wave3,
         Self::Since,
         Self::Moments,
@@ -39,6 +41,7 @@ impl Group {
         Self::Decisions,
         Self::Flows,
         Self::Rows,
+        Self::Panels,
     ];
 
     /// The section's heading.
@@ -54,6 +57,7 @@ impl Group {
             Self::Decisions => "The owner's decisions of 2026-12-17 (D3 to D8)",
             Self::Flows => "Wave 5: flows and curation",
             Self::Rows => "The rows of the commit graph",
+            Self::Panels => "The panels around the commit graph",
         }
     }
 
@@ -121,6 +125,11 @@ impl Group {
                  pull requests, a conflict, remote branches, merges with folded work side by \
                  side, tags and stashes. The window has 1512 x 945 points, and 1728 x 1117 once."
             }
+            Self::Panels => {
+                "The left panel, the right panel and the bottom pane over the repository of the \
+                 rows: open, hidden, made wide, low and as small as they go, in windows of \
+                 1512, 1240, 1100 and 960 points, and Architecture with the same widths."
+            }
         }
     }
 }
@@ -172,14 +181,33 @@ pub(crate) enum Scene {
     Rows,
     /// The same at 1728 x 1117.
     RowsLarge,
+    /// The panels around the graph.
+    Panels,
+    /// The panels in a window 1240 points wide.
+    Panels1240,
+    /// The panels in a window 1100 points wide.
+    Panels1100,
+    /// The panels in a window 960 points wide.
+    Panels960,
 }
 
 impl Scene {
+    /// The windows of [`Group::Panels`].
+    pub(crate) const PANELS: [Self; 4] = [
+        Self::Panels,
+        Self::Panels1240,
+        Self::Panels1100,
+        Self::Panels960,
+    ];
+
     /// A window of a fixed size, whatever `--size` says.
     pub(crate) fn fixed_size(self) -> Option<(f32, f32)> {
         match self {
             Self::Large | Self::ModelLarge | Self::DecisionsLarge | Self::RowsLarge => Some(LARGE),
-            Self::Rows => Some(LAPTOP),
+            Self::Rows | Self::Panels => Some(LAPTOP),
+            Self::Panels1240 => Some((1240.0, 800.0)),
+            Self::Panels1100 => Some((1100.0, 760.0)),
+            Self::Panels960 => Some((960.0, 700.0)),
             _ => None,
         }
     }
@@ -1179,6 +1207,123 @@ pub(crate) const STATES: &[State] = &[
             "The same rows at 1728 x 1117",
         ),
         100,
+    ),
+    // The panels around the graph.
+    s(
+        "panels-open-dark",
+        G::Panels,
+        S::Panels,
+        "The three panels at their automatic sizes",
+    ),
+    s(
+        "panels-divider-dark",
+        G::Panels,
+        S::Panels,
+        "The pointer on the left panel's divider",
+    ),
+    s("panels-open-light", G::Panels, S::Panels, "The light theme"),
+    s(
+        "panels-open-hc",
+        G::Panels,
+        S::Panels,
+        "The high-contrast theme",
+    ),
+    s(
+        "panels-left-hidden-dark",
+        G::Panels,
+        S::Panels,
+        "The left panel hidden",
+    ),
+    s(
+        "panels-right-hidden-dark",
+        G::Panels,
+        S::Panels,
+        "The right panel hidden",
+    ),
+    s(
+        "panels-bottom-hidden-dark",
+        G::Panels,
+        S::Panels,
+        "The bottom pane hidden: the graph has the whole column",
+    ),
+    s(
+        "panels-graph-only-dark",
+        G::Panels,
+        S::Panels,
+        "All three hidden",
+    ),
+    s(
+        "panels-wide-right-dark",
+        G::Panels,
+        S::Panels,
+        "The right panel as wide as it goes",
+    ),
+    s(
+        "panels-short-bottom-dark",
+        G::Panels,
+        S::Panels,
+        "The bottom pane as low as it goes",
+    ),
+    s(
+        "panels-smallest-dark",
+        G::Panels,
+        S::Panels,
+        "Every panel as small as it goes",
+    ),
+    s(
+        "panels-smallest-commit-dark",
+        G::Panels,
+        S::Panels,
+        "The same with a commit's details",
+    ),
+    s("panels-merge-dark", G::Panels, S::Panels, "The merge tool"),
+    s(
+        "panels-architecture-dark",
+        G::Panels,
+        S::Panels,
+        "Architecture with its outline open and the same widths",
+    ),
+    s(
+        "panels-architecture-smallest-dark",
+        G::Panels,
+        S::Panels,
+        "Its outline and details as small as they go",
+    ),
+    s(
+        "panels-1240-dark",
+        G::Panels,
+        S::Panels1240,
+        "A window 1240 points wide",
+    ),
+    s(
+        "panels-1100-dark",
+        G::Panels,
+        S::Panels1100,
+        "A window 1100 points wide",
+    ),
+    s(
+        "panels-960-dark",
+        G::Panels,
+        S::Panels960,
+        "A window 960 points wide",
+    ),
+    s(
+        "panels-960-narrow-dark",
+        G::Panels,
+        S::Panels960,
+        "The graph as narrow as it goes, 360 points",
+    ),
+    s(
+        "panels-960-narrow-merge-dark",
+        G::Panels,
+        S::Panels960,
+        "The merge tool as narrow as it goes",
+    ),
+    s(
+        "panels-960-architecture-dark",
+        G::Panels,
+        S::Panels960,
+        "Architecture's canvas as narrow as it goes",
     ),
 ];
 

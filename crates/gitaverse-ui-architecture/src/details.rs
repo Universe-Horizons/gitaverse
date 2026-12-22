@@ -839,10 +839,12 @@ impl ArchDetails {
                         .children(a.refs.iter().map(|r| {
                             let pick = Arc::clone(store);
                             let id = r.clone();
+                            let name = element_name(model, r);
                             Button::new(
                                 SharedString::from(format!("arch-attr-ref-{r}")),
-                                element_name(model, r),
+                                name.clone(),
                             )
+                            .title(name)
                             .link()
                             .small()
                             .on_click(move |_, _, _| pick.select_arch_element(Some(id.clone())))

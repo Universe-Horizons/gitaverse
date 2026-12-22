@@ -13,6 +13,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::metrics::canvas::LANE_COLUMN_SHARE;
 use gitaverse_ui_model::demo::lane as demo_lane;
 use gitaverse_ui_model::graph::{
     ahead_behind_label, lane_description, lane_tooltip, selected_lane,
@@ -161,7 +162,10 @@ pub(crate) fn lane_column(
 ) -> AnyElement {
     let app = view.app(cx);
     let scroll_y = pxf(view.scroll_y);
-    let width = layout::LANE_COLUMN.resolve(window.viewport_size().width);
+    let width = layout::LANE_COLUMN
+        .resolve(window.viewport_size().width)
+        .min(view.width.get() * LANE_COLUMN_SHARE)
+        .max(layout::LANE_COLUMN.min);
     let hl = s.hover_lane;
     let head_lane = if s.rebase.is_some() {
         demo_lane::CRLF

@@ -184,6 +184,7 @@ fn panel_button(
 fn toolbar_frame(label: &'static str, t: &Theme) -> gpui::Stateful<gpui::Div> {
     div()
         .id("toolbar")
+        .debug_selector(|| "tool-bar".to_owned())
         .role(Role::Toolbar)
         .aria_label(label)
         .flex()
@@ -300,16 +301,13 @@ impl Render for Toolbar {
                     .size(sizes::PALETTE_ICON)
                     .color(t.muted),
             )
-            .when(!narrow, |d| {
-                d.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(PALETTE_TRIGGER_TEXT),
-                )
-            })
-            .child(div().flex_1())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(!narrow, |d| d.child(PALETTE_TRIGGER_TEXT)),
+            )
             .child(kbd("Ctrl P", &t).bg(t.raised).border_color(t.line))
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();

@@ -31,7 +31,7 @@ use gitaverse_ui_model::architecture::{
 use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, FocusRing as _, TOOLTIP_DELAY, bare_input, eyebrow_heading, filter_box,
+    Button, FocusRing as _, MeasuredWidth, TOOLTIP_DELAY, bare_input, eyebrow_heading, filter_box,
     focus_ring_shadows, hide_panel_button, pane_head, static_text, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, theme};
@@ -47,8 +47,8 @@ use gpui_component::{VirtualListScrollHandle, v_virtual_list};
 use crate::labels::{FILTER_NAME, NO_MATCH, OUTLINE, STATUS_CHIPS};
 use crate::paint::{badge, chip, chip_shape, outline_age_mark, status_color, status_glyph};
 use crate::sizes::{
-    OUTLINE_INDENT, OUTLINE_NAME_MIN, OUTLINE_ROW, OUTLINE_SECTION, SMALL_CHIP, SMALL_CHIP_ICON,
-    STATUS_SQUARE,
+    OUTLINE_INDENT, OUTLINE_NAME_MIN, OUTLINE_ROW, OUTLINE_SECTION, OUTLINE_WORDS_FROM, SMALL_CHIP,
+    SMALL_CHIP_ICON, STATUS_SQUARE,
 };
 
 /// The rows of one model, comparison, history, filter and set of collapsed sections, with their
@@ -92,6 +92,7 @@ pub struct ArchOutline {
     scroll: VirtualListScrollHandle,
     filter: Entity<InputState>,
     rows: Option<Rc<Listed>>,
+    width: MeasuredWidth,
     /// The keyboard's row (its key).
     active: Option<String>,
     /// The keyboard's row moved: scroll it into view.
@@ -138,6 +139,7 @@ impl ArchOutline {
             scroll: VirtualListScrollHandle::new(),
             filter,
             rows: None,
+            width: MeasuredWidth::default(),
             active: None,
             pending_scroll: false,
             renders: 0,
@@ -350,6 +352,7 @@ impl ArchOutline {
         };
         let focused = self.focus.is_focused(window);
         let total = rows.rows.len();
+        let words = self.width.get() >= OUTLINE_WORDS_FROM;
         range
             .filter_map(|ix| {
                 let row = rows.rows.get(ix)?;
@@ -361,7 +364,18 @@ impl ArchOutline {
                     }
                     OutlineRow::Item(item) => {
                         let floor = name_floor(&item.name, window);
-                        item_row(item, ix, total, active && focused, floor, v, &store, &t, cx)
+                        item_row(
+                            item,
+                            ix,
+                            total,
+                            active && focused,
+                            floor,
+                            words,
+                            v,
+                            &store,
+                            &t,
+                            cx,
+                        )
                     }
                 })
             })
@@ -456,6 +470,7 @@ fn item_row(
     total: usize,
     ring: bool,
     name_floor: Pixels,
+    words: bool,
     v: &ArchView,
     store: &Arc<AppStore>,
     t: &Theme,
@@ -554,18 +569,23 @@ fn item_row(
                 .text_color(t.faint)
                 .child(item.detail.clone()),
         )
-        .children(confidence_chip(item.confidence).map(|c| {
+        // Where the two do not fit, the badge says what matters more; Details say both.
+        .children(
+            confidence_chip(item.confidence)
+                .filter(|_| words || item.status.is_none())
+                .map(|c| {
             div()
                 .flex_none()
                 .text_size(font::CAPTION)
                 .font_weight(font::SEMIBOLD)
                 .text_color(t.warn)
                 .child(c)
-        }))
+        }),
+        )
         .children(item.status.and_then(|s| {
             let key = item.key.clone();
             let word = gitaverse_ui_model::architecture::status_word(s);
-            badge(Some(s), 1.0, true, t)
+            badge(Some(s), 1.0, words, t)
                 .map(|b| b.debug_selector(move || format!("arch-outline-{key}-badge-{word}")))
         }))
         .children(
@@ -816,6 +836,8 @@ impl Render for ArchOutline {
             .child(
                 pane_head(&t)
                     .debug_selector(|| "arch-outline-head".to_owned())
+                    .relative()
+                    .child(self.width.probe(cx))
                     .child(eyebrow_heading("arch-outline-heading", OUTLINE, &t))
                     .child(div().flex_1())
                     .child(hide_panel_button(&self.app_store(cx), Panel::Left, &t)),

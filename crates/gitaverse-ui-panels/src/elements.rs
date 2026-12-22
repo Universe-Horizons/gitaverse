@@ -126,7 +126,7 @@ impl ToolButton {
 impl RenderOnce for ToolButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = *theme(cx);
-        let narrow = window.viewport_size().width <= metrics::layout::NARROW_WINDOW;
+        let wide = window.viewport_size().width >= metrics::layout::TOOLBAR_WORDS_FROM;
         let fg = if self.warn {
             t.warn
         } else if self.off || self.disabled {
@@ -137,7 +137,7 @@ impl RenderOnce for ToolButton {
         let warn = self.warn;
         let selected = self.on == Some(true);
         let open = self.open == Some(true);
-        let words = !narrow && self.open.is_none();
+        let words = wide && self.open.is_none();
         let debug = format!("tool-{}", self.id);
         // Tests see the selected state through a selector of its own on the glyph.
         let debug_on = format!("tool-{}-on", self.id);

@@ -278,7 +278,13 @@ impl RenderOnce for Button {
             .gap(control::BUTTON_GAP)
             .h(height)
             .px(padding)
-            .when(link, |d| d.mx(-control::LINK_PADDING))
+            // A link may be long: it ends in an ellipsis where its row has no more room.
+            .when(link, |d| {
+                d.mx(-control::LINK_PADDING)
+                    .flex_initial()
+                    .min_w_0()
+                    .max_w_full()
+            })
             .rounded(corner)
             .bg(bg)
             .text_color(fg)
@@ -294,7 +300,13 @@ impl RenderOnce for Button {
             .when_some(self.icon, |d, icon| {
                 d.child(Icon::new(icon).size(metrics::icon::BUTTON).color(fg))
             })
-            .child(self.label)
+            .map(|d| {
+                if link {
+                    d.child(div().min_w_0().truncate().child(self.label))
+                } else {
+                    d.child(self.label)
+                }
+            })
             .when(!self.disabled, |d| {
                 let d = match &self.focus {
                     Some(handle) => d.track_focus(handle),

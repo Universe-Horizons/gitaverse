@@ -15,7 +15,8 @@ use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::{AppStore, RightPanelMode, ToastOptions};
 use gitaverse_ui_theme::metrics::{font, radius, row, space};
 use gitaverse_ui_theme::widgets::{
-    FocusRing as _, IconButton, bare_input, filter_box, hide_panel_button, title_label, tooltip,
+    FocusRing as _, IconButton, MeasuredWidth, bare_input, filter_box, hide_panel_button,
+    title_label, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, css_color, fonts, theme};
 use gpui::{
@@ -32,6 +33,8 @@ use crate::tree::{Row, RowAction, TreeItem, tree_items};
 
 /// The filter's placeholder.
 pub const FILTER_PLACEHOLDER: &str = "Filter  (Ctrl+Alt+F)";
+/// The placeholder where the panel is too narrow for the keys.
+const FILTER_PLACEHOLDER_SHORT: &str = "Filter";
 /// The filter's accessible name.
 pub const FILTER_LABEL: &str = "Filter branches, tags and stashes";
 
@@ -72,6 +75,9 @@ pub struct LeftPanel {
     store: Entity<StoreHandle>,
     filter: Entity<InputState>,
     rows: VirtualRows<TreeItem>,
+    width: MeasuredWidth,
+    /// Whether the panel was last drawn too narrow for its details.
+    compact: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -112,6 +118,8 @@ impl LeftPanel {
             store,
             filter,
             rows: VirtualRows::new(),
+            width: MeasuredWidth::default(),
+            compact: false,
             _subscriptions: vec![typed, synced],
         }
     }
@@ -185,6 +193,9 @@ fn section_head(
                 )
                 .child(
                     div()
+                        .flex_initial()
+                        .min_w_0()
+                        .truncate()
                         .text_size(font::LABEL)
                         .font_weight(font::SEMIBOLD)
                         .child(title.to_uppercase()),
@@ -220,7 +231,15 @@ fn section_head(
         .into_any_element()
 }
 
-fn tree_row(r: &Row, focus: Option<&FocusHandle>, t: &Theme, store: &Arc<AppStore>) -> AnyElement {
+/// A row. In a `compact` panel a row with tools leaves out what stands beside its name (how a
+/// branch stands to its remote, which the graph shows too), so that the name can be read.
+fn tree_row(
+    r: &Row,
+    focus: Option<&FocusHandle>,
+    compact: bool,
+    t: &Theme,
+    store: &Arc<AppStore>,
+) -> AnyElement {
     let id = tree_row_id(&r.key);
     let debug = id.clone();
     let icon_color = css_color(&r.icon_color, t).unwrap_or(t.muted);
@@ -310,16 +329,18 @@ fn tree_row(r: &Row, focus: Option<&FocusHandle>, t: &Theme, store: &Arc<AppStor
                 })
                 .child(r.label.clone()),
         )
-        .child(
-            div()
-                .flex_none()
-                .font_family(fonts::MONO)
-                .font_weight(font::MEDIUM)
-                .text_size(font::CAPTION)
-                .text_color(meta_color)
-                .whitespace_nowrap()
-                .child(r.meta.clone()),
-        )
+        .when(!compact || r.tools.is_empty(), |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .font_family(fonts::MONO)
+                    .font_weight(font::MEDIUM)
+                    .text_size(font::CAPTION)
+                    .text_color(meta_color)
+                    .whitespace_nowrap()
+                    .child(r.meta.clone()),
+            )
+        })
         .children(tools)
         .into_any_element()
 }
@@ -338,6 +359,17 @@ impl Render for LeftPanel {
         let s = handle.state();
         let store = handle.store().clone();
         let t = *theme(cx);
+        let compact = self.width.get() < sizes::TREE_DETAILS_FROM;
+        if self.compact != compact {
+            self.compact = compact;
+            let hint = if compact {
+                FILTER_PLACEHOLDER_SHORT.into()
+            } else {
+                SharedString::from(title_label(FILTER_PLACEHOLDER))
+            };
+            self.filter
+                .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
+        }
         self.rows.set(tree_items(&s), focus_key, cx);
         let items = self.rows.items();
         let focus = self.rows.focus_handles();
@@ -347,7 +379,7 @@ impl Render for LeftPanel {
             let handle = focus.get(ix).and_then(Option::as_ref);
             let item = match items.get(ix) {
                 Some(item @ TreeItem::Head { .. }) => section_head(item, handle, &t, &store),
-                Some(TreeItem::Row(r)) => tree_row(r, handle, &t, &store),
+                Some(TreeItem::Row(r)) => tree_row(r, handle, compact, &t, &store),
                 None => div().into_any_element(),
             };
             // TS `padding: 0 6px 12px` on the scrolling tree: the bottom padding follows the
@@ -370,6 +402,7 @@ impl Render for LeftPanel {
             .min_h_0()
             .text_color(t.text)
             .font_family(fonts::SANS)
+            .child(self.width.probe(cx))
             .child(
                 div()
                     .pt(space::PX10)

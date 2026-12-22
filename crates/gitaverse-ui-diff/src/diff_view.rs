@@ -792,14 +792,14 @@ fn hunk_head(
         .when(cursor.ring, |d| d.shadow(cursor_shadows(t)))
         .child(
             div()
-                .flex_none()
+                .flex_1()
+                .min_w_0()
+                .truncate()
                 .text_color(t.muted)
                 .text_size(font::SMALL)
-                .whitespace_nowrap()
                 .font_family(fonts::MONO)
                 .child(header.to_owned()),
         )
-        .child(div().flex_1())
         .when_some(discard, |d, discard| {
             let discard_store = Arc::clone(store);
             let stage_store = Arc::clone(store);

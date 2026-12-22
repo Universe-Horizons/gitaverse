@@ -4,12 +4,14 @@
 
 use std::rc::Rc;
 
-use gitaverse_ui_model::ThemeKind;
 use gitaverse_ui_model::architecture::{
     ArchDocument, ArchMenu, Diagram, ElementId, FLOW_REST_MS, LegendKey, Since, Status,
     StatusFilter, Tone, evidence_of,
 };
+use gitaverse_ui_model::panels::Panel;
+use gitaverse_ui_model::store::snapshot_of;
 use gitaverse_ui_model::test_support::FakeBridge;
+use gitaverse_ui_model::{BottomPane, RebaseState, ThemeKind};
 use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
 
 use crate::driver::{Driver, Open, card_selector, part_in, titles};
@@ -48,6 +50,10 @@ pub(crate) fn run<D: Driver>(run: &Rc<Run>, scene: Scene) {
         Scene::Curation => curation::<D>(run),
         Scene::Rows => rows_laptop::<D>(run),
         Scene::RowsLarge => rows_large::<D>(run),
+        Scene::Panels => panels::<D>(run),
+        Scene::Panels1240 => drop(panels_window::<D>(run, scene, "panels-1240-dark")),
+        Scene::Panels1100 => drop(panels_window::<D>(run, scene, "panels-1100-dark")),
+        Scene::Panels960 => panels_narrow::<D>(run),
     }
 }
 
@@ -895,4 +901,122 @@ fn rows_laptop<D: Driver>(run: &Rc<Run>) {
 fn rows_large<D: Driver>(run: &Rc<Run>) {
     let mut d = rows_window::<D>(run, Scene::RowsLarge);
     d.shot("rows-large-dark");
+}
+
+/// Shows the panels `open` names and hides the others.
+fn show_panels<D: Driver>(d: &mut D, open: &[Panel]) {
+    for panel in PANELS {
+        if d.st().panel_open(panel) != Some(open.contains(&panel)) {
+            d.store().toggle_panel(panel);
+        }
+    }
+    d.settle();
+    d.rest();
+}
+
+/// Sets the sizes of the left panel, the bottom pane and the right panel.
+fn panel_sizes<D: Driver>(d: &mut D, sizes: [Option<f32>; 3]) {
+    for (panel, size) in PANELS.into_iter().zip(sizes) {
+        d.store().set_panel_size(panel, size);
+    }
+    d.settle();
+    d.rest();
+}
+
+/// Stops a rebase at a conflict and opens the merge tool.
+fn stop_rebase<D: Driver>(d: &mut D) {
+    d.store().update(|s| {
+        s.rebase = Some(Box::new(RebaseState {
+            snap: snapshot_of(s),
+            pending: s.commits[0].clone(),
+            resolved: false,
+        }));
+        true
+    });
+    d.store().open_merge_tool();
+    d.settle();
+    d.rest();
+}
+
+/// Every panel, in the order of [`panel_sizes`].
+const PANELS: [Panel; 3] = [Panel::Left, Panel::Bottom, Panel::Right];
+/// The smallest sizes, in that order.
+const SMALLEST: [Option<f32>; 3] = [Some(160.0), Some(120.0), Some(240.0)];
+
+fn panels<D: Driver>(run: &Rc<Run>) {
+    let mut d = rows_window::<D>(run, Scene::Panels);
+    d.shot("panels-open-dark");
+    let grip = d
+        .bounds_of("panels-open-dark", "divider-grip-left")
+        .expect("the left panel's divider")
+        .center();
+    d.move_to(f32::from(grip.x), f32::from(grip.y));
+    d.rest();
+    d.shot("panels-divider-dark");
+    d.move_to(0.0, 0.0);
+    for (kind, tag) in THEMES {
+        d.theme(kind);
+        d.shot(&format!("panels-open-{tag}"));
+    }
+    d.theme(ThemeKind::Dark);
+    for (open, name) in [
+        (
+            &[Panel::Bottom, Panel::Right][..],
+            "panels-left-hidden-dark",
+        ),
+        (&[Panel::Left, Panel::Bottom], "panels-right-hidden-dark"),
+        (&[Panel::Left, Panel::Right], "panels-bottom-hidden-dark"),
+        (&[], "panels-graph-only-dark"),
+    ] {
+        show_panels(&mut d, open);
+        d.shot(name);
+    }
+    show_panels(&mut d, &PANELS);
+    for (sizes, name) in [
+        ([None, None, Some(640.0)], "panels-wide-right-dark"),
+        ([None, Some(120.0), None], "panels-short-bottom-dark"),
+        (SMALLEST, "panels-smallest-dark"),
+    ] {
+        panel_sizes(&mut d, sizes);
+        d.shot(name);
+    }
+    let id = rows::commit_on(&d.st(), rows::DEVELOP, 1);
+    d.store().go_to_commit(&id);
+    d.settle();
+    d.rest();
+    d.shot("panels-smallest-commit-dark");
+    panel_sizes(&mut d, [None; 3]);
+    stop_rebase(&mut d);
+    d.shot("panels-merge-dark");
+    d.store().update(|s| {
+        s.rebase = None;
+        s.bottom = BottomPane::Diff;
+        true
+    });
+    d.show_architecture();
+    d.diagram(Diagram::Containers);
+    d.select(Some("api"));
+    d.shot("panels-architecture-dark");
+    panel_sizes(&mut d, SMALLEST);
+    d.shot("panels-architecture-smallest-dark");
+}
+
+/// The panels at their automatic sizes in a window of `scene`'s size.
+fn panels_window<D: Driver>(run: &Rc<Run>, scene: Scene, name: &str) -> D {
+    let mut d = rows_window::<D>(run, scene);
+    d.shot(name);
+    d
+}
+
+fn panels_narrow<D: Driver>(run: &Rc<Run>) {
+    let mut d = panels_window::<D>(run, Scene::Panels960, "panels-960-dark");
+    // Wider than fits: the graph keeps its 360 points.
+    panel_sizes(&mut d, [Some(300.0), None, Some(640.0)]);
+    d.shot("panels-960-narrow-dark");
+    stop_rebase(&mut d);
+    d.shot("panels-960-narrow-merge-dark");
+    d.show_architecture();
+    d.diagram(Diagram::Containers);
+    d.select(Some("api"));
+    d.shot("panels-960-architecture-dark");
 }

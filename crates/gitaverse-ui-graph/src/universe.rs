@@ -34,7 +34,7 @@ use gitaverse_ui_model::{
 };
 use gitaverse_ui_theme::metrics::{font, frame, line_height, radius, scrollbar, space};
 use gitaverse_ui_theme::widgets::{
-    DelayedShow, FocusRing as _, GRAPH_TIP_DELAY, MeasuredWidth, title_label, tooltip,
+    DelayedShow, FocusRing as _, GRAPH_TIP_DELAY, MeasuredWidth, tooltip,
 };
 use gitaverse_ui_theme::{
     Avatar, Icon, IconName, StoreHandle, Theme, css_color, fonts, palette, theme,
@@ -181,6 +181,7 @@ impl Cache {
 pub struct Universe {
     store: Entity<StoreHandle>,
     search: Entity<InputState>,
+    search_hint: gpui::SharedString,
     focus: FocusHandle,
     tip: DelayedShow<TipAnchor>,
     cache: Cache,
@@ -264,10 +265,13 @@ impl Universe {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
-        let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(title_label("Message, SHA or author  (Ctrl+F)"))
-        });
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(header::search_hint(Pixels::MAX)));
         let on_search = cx.subscribe(&search, |this: &mut Self, input, ev: &InputEvent, cx| {
+            // The narrowest header makes room for the search while it has the focus.
+            if matches!(ev, InputEvent::Focus | InputEvent::Blur) {
+                cx.notify();
+            }
             if matches!(ev, InputEvent::Change) {
                 let value = input.read(cx).value().to_string();
                 let app = Arc::clone(this.store.read(cx).store());
@@ -311,6 +315,7 @@ impl Universe {
         Self {
             store,
             search,
+            search_hint: header::search_hint(Pixels::MAX),
             focus: cx.focus_handle(),
             tip: DelayedShow::new(),
             cache: Cache::default(),
@@ -727,6 +732,12 @@ impl Render for Universe {
         let narrow =
             window.viewport_size().width <= gitaverse_ui_theme::metrics::layout::NARROW_WINDOW;
 
+        let hint = header::search_hint(self.width.get());
+        if self.search_hint != hint {
+            self.search_hint = hint.clone();
+            self.search
+                .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
+        }
         let head = header::header(self, &s, &count, &t, window, cx);
         let lane_col = lanes::lane_column(self, &s, &m, narrow, window, &t, cx);
         let graph = self.canvas_view(&s, plan, &t, cx);

@@ -9,13 +9,14 @@ use gitaverse_ui_theme::metrics::{control, font, radius, space};
 
 use crate::metrics::header as header_metrics;
 use gitaverse_ui_theme::widgets::{
-    Button, ChipButton, FocusRing as _, Seg, SegButton, bare_input, eyebrow, tooltip,
+    Button, ChipButton, FocusRing as _, Seg, SegButton, bare_input, eyebrow, input_focused,
+    title_label, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, Theme, fonts};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
 use super::{BUTTON_ZOOM, Universe};
@@ -56,6 +57,19 @@ fn mode_id(mode: SizeBy) -> &'static str {
         SizeBy::Lines => "size-lines",
         SizeBy::Files => "size-files",
         SizeBy::Uniform => "size-uniform",
+    }
+}
+
+/// What the search looks for, and its short form where the header has no room for it.
+const SEARCH_HINT: &str = "Message, SHA or author  (Ctrl+F)";
+const SEARCH_HINT_SHORT: &str = "Search";
+
+/// The search box's hint in a header `width` wide.
+pub(crate) fn search_hint(width: Pixels) -> SharedString {
+    if width >= header_metrics::SEARCH_HINT_FROM {
+        title_label(SEARCH_HINT).into()
+    } else {
+        SEARCH_HINT_SHORT.into()
     }
 }
 
@@ -141,6 +155,8 @@ pub(crate) fn header(
     let counted = width >= header_metrics::COUNT_FROM;
     let words = width >= header_metrics::WORDS_FROM;
     let sizes = width >= header_metrics::SIZES_FROM;
+    // In the narrowest header the star sizes make room for the search while it is typed in.
+    let searching = !sizes && input_focused(view.search_input(), window, cx);
     let active = !s.search.trim().is_empty();
     let search_box = div()
         .id("search-box")
@@ -300,7 +316,7 @@ pub(crate) fn header(
         })
         .child(search_box)
         .child(focus_head)
-        .child(size_by)
+        .when(!searching, |d| d.child(size_by))
         .child(zoom_seg)
         .child(div().flex_1())
         .when(counted, |d| d.child(loaded))

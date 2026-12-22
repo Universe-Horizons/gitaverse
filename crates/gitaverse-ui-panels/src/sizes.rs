@@ -51,8 +51,11 @@ pub(crate) const STAR_GLOW_SPREAD: Pixels = px(2.0);
 pub(crate) const STAR_GLOW_ALPHA: f32 = 0.4;
 /// `RightPanel.tsx`: the files bar under the commit header (`height: 36`).
 pub(crate) const FILES_BAR: Pixels = px(36.0);
+/// The left panel shows how each branch stands to its remote from this width on (Rust
+/// addition).
+pub(crate) const TREE_DETAILS_FROM: Pixels = px(200.0);
 /// The hide button in the top right corner of the right panel (Rust addition).
-pub(crate) const HIDE_BUTTON_TOP: Pixels = px(12.0);
+pub(crate) const HIDE_BUTTON_TOP: Pixels = px(14.0);
 /// The hide button beside the left panel's filter, in the middle of its height.
 pub(crate) const LEFT_HIDE_BUTTON_TOP: Pixels = px(15.0);
 /// Their distance from the panel's edge.

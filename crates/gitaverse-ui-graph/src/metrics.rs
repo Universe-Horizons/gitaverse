@@ -23,9 +23,11 @@ pub mod header {
     /// The hint about the wheel shows from this width on.
     pub const HINT_FROM: Pixels = px(1180.0);
     /// The loaded count and the words "Size by" show from this width on.
-    pub const COUNT_FROM: Pixels = px(860.0);
+    pub const COUNT_FROM: Pixels = px(980.0);
+    /// The search says all it looks for from this width on, "Search" below it.
+    pub const SEARCH_HINT_FROM: Pixels = px(870.0);
     /// "Focus HEAD" and "Load older" are words from this width on, icons below it.
-    pub const WORDS_FROM: Pixels = px(620.0);
+    pub const WORDS_FROM: Pixels = px(700.0);
     /// The title and the names of the star sizes show from this width on.
     pub const SIZES_FROM: Pixels = px(480.0);
 }
