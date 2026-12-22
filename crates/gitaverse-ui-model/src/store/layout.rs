@@ -572,14 +572,15 @@ impl AppStore {
             ));
         }
         for w in s.active_worktrees().iter().flat_map(|l| &l.list) {
-            // The tab in front shows its own; the others open or show their tab.
+            // The tab in front shows its own; the others open or show their tab. The label has the
+            // word, since only labels are searched.
             if w.is_current || w.why_not_open().is_some() {
                 continue;
             }
             let path = w.path.clone();
             items.push(item(
                 "Worktrees",
-                &format!("{} · {}", w.name(), w.place()),
+                &format!("Open worktree {} · {}", w.name(), w.place()),
                 "",
                 self.callback(move |store| store.open_worktree(&path)),
             ));

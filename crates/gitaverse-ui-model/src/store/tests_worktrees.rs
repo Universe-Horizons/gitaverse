@@ -807,7 +807,7 @@ fn the_palette_makes_and_opens_worktrees() {
         .filter(|i| i.section == "Worktrees")
         .map(|i| i.label.as_str())
         .collect();
-    assert_eq!(worktrees, ["shop-login · feature/login"]);
+    assert_eq!(worktrees, ["Open worktree shop-login · feature/login"]);
     let open = items.iter().find(|i| i.section == "Worktrees").unwrap();
     s.act(|st| st.run_palette_item(open));
     assert_eq!(s.active(), "shop-login");

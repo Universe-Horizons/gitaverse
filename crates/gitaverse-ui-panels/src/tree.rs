@@ -22,6 +22,8 @@ pub const INDENT_STEP: u16 = 16;
 
 /// What the Worktrees section says while the repository has only its main folder.
 pub const NO_WORKTREES: &str = "A second folder for another branch";
+/// What a branch without an upstream says after its name.
+const ONLY_LOCAL: &str = "local";
 
 /// The CSS colour strings the rows use (the view resolves them with
 /// `gitaverse_ui_theme::css_color`).
@@ -235,10 +237,14 @@ fn row(key: impl Into<String>, icon: IconName, label: impl Into<String>) -> Row 
     }
 }
 
-/// The folder mark of a branch row, and its words, when another worktree has the branch.
+/// The folder mark of a branch row, and its words, when another worktree has the branch. The
+/// mark takes the place of "local", so that the name keeps its width in a narrow panel.
 fn mark_elsewhere(s: &AppState, branch: &str, mut row: Row) -> Row {
     if let Some(w) = s.worktree_of_branch(branch) {
         row.elsewhere = true;
+        if row.meta == ONLY_LOCAL {
+            row.meta.clear();
+        }
         row.title = Some(format!("{}\nChecked out in {}", row.tooltip(), w.name()));
     }
     row
@@ -329,7 +335,7 @@ fn lane_tools(s: &AppState, li: usize) -> Vec<RowTool> {
 /// without an upstream.
 fn ahead_behind_meta(has_upstream: bool, ahead: u32, behind: u32) -> String {
     if !has_upstream {
-        "local".to_owned()
+        ONLY_LOCAL.to_owned()
     } else if ahead > 0 || behind > 0 {
         format!("↑{ahead} ↓{behind}")
     } else {
@@ -801,7 +807,7 @@ pub enum TreeItem {
         on_action: RowAction,
     },
     /// A row of an open section, after filtering.
-    Row(Row),
+    Row(Box<Row>),
     /// A quiet line in an open section without rows: what it is for.
     Note(&'static str),
 }
@@ -831,7 +837,7 @@ pub fn tree_items(s: &AppState) -> Vec<TreeItem> {
             action_title: sec.action_title,
             on_action: sec.on_action,
         });
-        out.extend(rows.into_iter().map(TreeItem::Row));
+        out.extend(rows.into_iter().map(|r| TreeItem::Row(Box::new(r))));
         if main_only {
             out.push(TreeItem::Note(NO_WORKTREES));
         }

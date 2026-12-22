@@ -426,7 +426,7 @@ fn tree_row(
         .child(
             div()
                 .min_w_0()
-                // A worktree's name and branch share the width when both are long.
+                // A worktree's marks follow its name, so the name takes only its own width.
                 .when(!once, gpui::Styled::flex_1)
                 .truncate()
                 .text_size(font::UI)
@@ -439,7 +439,6 @@ fn tree_row(
                 .child(r.label.clone()),
         )
         .children(marks)
-        .when(once, |d| d.child(div().flex_1()))
         .when(r.elsewhere, |d| {
             d.child(
                 div()
@@ -452,7 +451,9 @@ fn tree_row(
             div()
                 .map(|d| {
                     if once {
-                        d.min_w_0().truncate()
+                        // The folder's name is what tells the rows apart, so the branch only
+                        // gets the room that is left; the tooltip has it whole.
+                        d.flex_1().min_w_0().text_right().truncate()
                     } else {
                         d.flex_none().whitespace_nowrap()
                     }
