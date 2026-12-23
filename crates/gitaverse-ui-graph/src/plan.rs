@@ -124,6 +124,45 @@ pub struct LinePlan {
     pub dash: Option<(f64, f64)>,
     /// The upper and lower end of the part that fades out, below the path.
     pub fade: Option<(Point, Point)>,
+    /// It ends on a line of its branch that runs on: its glow fades out over this height above
+    /// that point. Both glows together would end with an edge.
+    pub glow_ends: Option<f64>,
+}
+
+impl LinePlan {
+    /// The part of the path with the whole glow, and the one where the glow fades out downwards.
+    pub fn glow_parts(&self) -> (Vec<PathCommand>, Vec<PathCommand>) {
+        let (Some(height), Some((&last, before))) = (self.glow_ends, self.path.split_last()) else {
+            return (self.path.clone(), Vec::new());
+        };
+        let Some(
+            &(PathCommand::MoveTo(from)
+            | PathCommand::LineTo(from)
+            | PathCommand::CubicTo(_, _, from)),
+        ) = before.last()
+        else {
+            return (self.path.clone(), Vec::new());
+        };
+        match last {
+            PathCommand::LineTo(end) if end.y - from.y > height => {
+                let turn = Point {
+                    x: end.x,
+                    y: end.y - height,
+                };
+                let mut whole = before.to_vec();
+                whole.push(PathCommand::LineTo(turn));
+                (whole, vec![PathCommand::MoveTo(turn), last])
+            }
+            _ => {
+                let whole = if before.len() > 1 {
+                    before.to_vec()
+                } else {
+                    Vec::new()
+                };
+                (whole, vec![PathCommand::MoveTo(from), last])
+            }
+        }
+    }
 }
 
 /// The dotted line from the names of a row to its star.
@@ -1064,6 +1103,7 @@ impl<'a> Planner<'a> {
             .layout
             .link_path(link, shown, self.view.scroll, related && !dim);
         let fade = self.layout.fade(link, shown, self.view.scroll);
+        let meets = link.joins < link.to.row && link.joins <= shown.end && !(related && !dim);
         if path.is_empty() && fade.is_none() {
             return None;
         }
@@ -1091,6 +1131,7 @@ impl<'a> Planner<'a> {
                 _ => None,
             },
             fade,
+            glow_ends: meets.then_some(self.layout.row),
         })
     }
 

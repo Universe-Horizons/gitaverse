@@ -1119,3 +1119,71 @@ fn an_unnamed_fold_says_where_it_was_merged() {
         "Show 3 commits merged into develop"
     );
 }
+
+/// A branch that goes on after a merge: the line of the merge meets its line, where two glows on top
+/// of each other would end with an edge.
+#[test]
+fn the_glow_of_a_line_that_meets_its_branch_fades_out() {
+    let mut s = demo();
+    let commit = |id: &str, lane, parents: &[&str], seq| Commit {
+        id: id.to_owned(),
+        lane,
+        parents: parents.iter().map(|p| (*p).to_owned()).collect(),
+        seq,
+        ..Commit::default()
+    };
+    s.commits = vec![
+        commit("m0", 0, &[], 0),
+        commit("t1", 1, &["m0"], 1),
+        commit("m3", 0, &["m0"], 2),
+        commit("m4", 0, &["m3", "t1"], 3),
+        commit("t2", 1, &["t1"], 4),
+        commit("m5", 0, &["m4"], 5),
+        commit("m6", 0, &["m5", "t2"], 6),
+    ]
+    .into();
+    s.head = 0;
+    s.stashes.clear();
+    let position = |id: &str| s.commits.iter().position(|c| c.id == id);
+    let merge = |p: &FramePlan, id: &str| {
+        let of = |l: &&LinePlan| l.link.kind == LinkKind::Merge && l.link.child == position(id);
+        p.lines
+            .iter()
+            .find(of)
+            .cloned()
+            .expect("the line of the merge")
+    };
+    let p = plan(&s, None);
+    let (upper, lower) = (merge(&p, "m6"), merge(&p, "m4"));
+    assert_eq!(upper.glow_parts(), (upper.path.clone(), Vec::new()));
+    assert!(lower.link.joins < lower.link.to.row);
+    let (whole, ending) = lower.glow_parts();
+    assert_eq!((whole, ending), (Vec::new(), lower.path));
+    // Lit down to its commit it goes on over the line of the branch.
+    let lit = merge(&plan(&s, Some(&[true; 7])), "m4");
+    assert_eq!(lit.glow_ends, None);
+
+    // A longer way fades out over its last row only.
+    let at = |x, y| Point { x, y };
+    let long = LinePlan {
+        path: vec![
+            PathCommand::MoveTo(at(5.0, 0.0)),
+            PathCommand::LineTo(at(5.0, 90.0)),
+        ],
+        glow_ends: Some(28.0),
+        ..upper
+    };
+    assert_eq!(
+        long.glow_parts(),
+        (
+            vec![
+                PathCommand::MoveTo(at(5.0, 0.0)),
+                PathCommand::LineTo(at(5.0, 62.0))
+            ],
+            vec![
+                PathCommand::MoveTo(at(5.0, 62.0)),
+                PathCommand::LineTo(at(5.0, 90.0))
+            ]
+        )
+    );
+}

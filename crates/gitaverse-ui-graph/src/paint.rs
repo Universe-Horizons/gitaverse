@@ -7,8 +7,8 @@
 //! halved (GPUI's blur radius is the Gaussian's sigma, CSS's is twice the sigma).
 
 use gpui::{
-    Bounds, BoxShadow, ContentMask, Corners, Hsla, PathBuilder, Pixels, Point, Rgba, Window, fill,
-    linear_color_stop, linear_gradient, point, px, size,
+    Background, Bounds, BoxShadow, ContentMask, Corners, Hsla, PathBuilder, Pixels, Point, Rgba,
+    Window, fill, linear_color_stop, linear_gradient, point, px, size,
 };
 
 use gitaverse_ui_model::graph::PathCommand;
@@ -92,9 +92,11 @@ pub(crate) fn paint_frame(
         }
         // The glow of every line, then the lines, then the stars over them.
         for l in plan.lines.iter().filter(|l| l.glow_alpha > 0.0) {
+            let (whole, ending) = l.glow_parts();
             for (width, share) in [(12.0, 0.15), (8.5, 0.2), (5.0, 0.25)] {
                 let color = with_alpha(l.color, l.glow_alpha * share);
-                paint_path(window, map, &l.path, width, None, color);
+                paint_path(window, map, &whole, width, None, color);
+                paint_path(window, map, &ending, width, None, faded_out(color));
                 paint_fade(window, map, l, width, color);
             }
         }
@@ -187,16 +189,17 @@ fn paint_fade(window: &mut Window, map: Mapping, l: &LinePlan, width: f64, color
     b.move_to(map.graph_point(top));
     b.line_to(map.graph_point(bottom));
     if let Ok(path) = b.build() {
-        let gone = Hsla { a: 0.0, ..color };
-        window.paint_path(
-            path,
-            linear_gradient(
-                180.0,
-                linear_color_stop(color, 0.0),
-                linear_color_stop(gone, 1.0),
-            ),
-        );
+        window.paint_path(path, faded_out(color));
     }
+}
+
+/// `color` at the top, nothing at the bottom.
+fn faded_out(color: Hsla) -> Background {
+    linear_gradient(
+        180.0,
+        linear_color_stop(color, 0.0),
+        linear_color_stop(Hsla { a: 0.0, ..color }, 1.0),
+    )
 }
 
 /// The arrow towards a star out of view, on a ground that keeps it off the lines.
@@ -230,8 +233,11 @@ fn paint_path(
     path: &[PathCommand],
     width: f64,
     dash: Option<(f64, f64)>,
-    color: Hsla,
+    color: impl Into<Background>,
 ) {
+    if path.is_empty() {
+        return;
+    }
     let mut b = PathBuilder::stroke(pxf(width));
     if let Some((dash, gap)) = dash {
         b = b.dash_array(&[pxf(dash), pxf(gap)]);
