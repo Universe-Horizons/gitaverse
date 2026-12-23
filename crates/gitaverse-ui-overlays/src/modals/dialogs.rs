@@ -41,6 +41,8 @@ pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
             ("Ctrl G", "Go to branch"),
             ("Wheel / Shift wheel", "Time / branches"),
             ("Ctrl F", "Search commits"),
+            ("Enter", "Next commit found"),
+            ("Shift Enter", "Previous commit found"),
             ("Ctrl P", "Command palette"),
             ("Ctrl 1–9", "Switch tab"),
         ],

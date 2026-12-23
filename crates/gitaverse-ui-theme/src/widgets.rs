@@ -44,7 +44,9 @@ pub use self::starfield::{
     nebula_color, nebula_glow, star_color, stars_in,
 };
 pub use self::toast::{ToastCard, ToastKindStyle, ToastStack};
-pub use self::tooltip::{DelayedShow, GRAPH_TIP_DELAY, TOOLTIP_DELAY, Tooltip, tooltip};
+pub use self::tooltip::{
+    DelayedShow, GRAPH_TIP_DELAY, TOOLTIP_DELAY, Tooltip, press_watch, tooltip,
+};
 
 use gpui::{
     Div, IntoElement, ParentElement, SharedString, Styled, div, prelude::FluentBuilder as _,

@@ -35,6 +35,17 @@ fn rows_are_named_with_their_status_counts_and_badges() {
         row_name(&file_row("b.rs"), Some(&renamed)),
         "b.rs, renamed, from src/a.rs, 1 added, 1 deleted"
     );
+    // The letter `C` is a file with conflicts, or a copy when it has a source.
+    let mut c = FileStat::new("menu.txt", FileStatus::Copied, 4, 0);
+    assert_eq!(
+        row_name(&file_row("menu.txt"), Some(&c)),
+        "menu.txt, conflicted, 4 added, 0 deleted"
+    );
+    c.orig_path = Some(Arc::from("card.txt"));
+    assert_eq!(
+        row_name(&file_row("menu.txt"), Some(&c)),
+        "menu.txt, copied, from card.txt, 4 added, 0 deleted"
+    );
     let mut big = FileStat::uncounted("big.log", FileStatus::Added);
     big.untracked = true;
     assert_eq!(

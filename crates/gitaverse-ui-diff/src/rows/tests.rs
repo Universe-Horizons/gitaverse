@@ -429,3 +429,16 @@ fn the_cursor_steps_and_stays_inside_the_list() {
     assert_eq!(step_cursor(Some(1), 10, 5), Some(4));
     assert_eq!(step_cursor(Some(9), -1, 5), Some(3));
 }
+
+#[test]
+fn the_empty_hint_writes_its_keys_as_the_platform_does() {
+    let branch = if cfg!(target_os = "macos") {
+        "⌘G"
+    } else {
+        "Ctrl+G"
+    };
+    assert_eq!(
+        empty_hint(),
+        format!("J / K commits · H / L lanes · {branch} go to branch")
+    );
+}

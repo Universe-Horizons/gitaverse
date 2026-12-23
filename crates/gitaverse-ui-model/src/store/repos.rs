@@ -13,14 +13,14 @@ use super::{
     RepoRefresh, TOTAL_COMMITS, ready,
 };
 use crate::bridge::{
-    BridgeResult, ChangedAreas, CredentialAnswer, DiffTarget, RepoGenerations, RepoSnapshot,
-    StatusSnapshot,
+    BridgeResult, ChangedAreas, CredentialAnswer, DiffTarget, RepoGenerations, RepoOperation,
+    RepoSnapshot, StatusSnapshot,
 };
 use crate::graph::fmt_thousands;
 use crate::shared::{Extras, Shared};
 use crate::state::{
     AppState, DiffState, FileArea, FileSource, IMAGINATION_TITLE_SUFFIX, Operation, RESTORE_REPO,
-    SelectedFile, Selection, Tab, TabKind, ToastOptions, folder_name, imagination_tab_id,
+    RepoMeta, SelectedFile, Selection, Tab, TabKind, ToastOptions, folder_name, imagination_tab_id,
 };
 use crate::types::{Commit, StageState};
 
@@ -856,6 +856,22 @@ impl AppStore {
             .get(&id)
             .map(|slice| (slice.commits.clone(), slice.extras.clone()))
             .unwrap_or_default()
+    }
+
+    /// What the repository of the tab of `repo_id`, active or saved, is stopped on: the
+    /// operation in progress and the files with conflicts.
+    pub(super) fn stopped_on(&self, repo_id: &str) -> Option<(RepoOperation, Vec<String>)> {
+        let s = self.state();
+        let of = |repo: &RepoMeta| (repo.operation.clone(), repo.conflicted.clone());
+        let (i, tab) = s
+            .tabs
+            .iter()
+            .enumerate()
+            .find(|(_, t)| t.repo_id.as_deref() == Some(repo_id))?;
+        if i == s.active {
+            return s.repo.as_ref().map(of);
+        }
+        self.inner().slices.get(&tab.id)?.repo.as_ref().map(of)
     }
 
     /// Loads commit sizes (lines changed) in the background, newest first, in chunks of

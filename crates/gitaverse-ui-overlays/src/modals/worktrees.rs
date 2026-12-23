@@ -40,7 +40,7 @@ use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 
 use super::Modals;
 use super::dialogs::{cancel_button, cancel_button_named, modal_body};
-use super::sync_input;
+use super::{sync_folder_input, sync_input};
 use crate::widgets::{CheckBox, Select, SelectMsg, modal_actions, modal_text, modal_title};
 
 /// The "New worktree" dialog's width.
@@ -234,7 +234,7 @@ impl Modals {
         );
         sync_input(&name, &f.name, window, cx);
         sync_input(&filter, &f.filter, window, cx);
-        sync_input(&folder, &f.folder, window, cx);
+        sync_folder_input(&folder, &f.folder, window, cx);
 
         let kind = Seg::new("worktree-kind", "What it checks out").children(
             [

@@ -1132,6 +1132,8 @@ fn a_commit_without_a_message_says_so() {
     let row = row(&p, &id);
     assert_eq!((row.summary.as_str(), row.muted), ("(no message)", true));
     assert!(row.label.starts_with("(no message), "), "{}", row.label);
+    let card = crate::tooltip::tip_content(&s, &id, DEMO_NOW).unwrap();
+    assert_eq!(card.msg, "(no message)");
 }
 
 /// A branch that goes on after a merge: the line of the merge meets its line, where two glows on top

@@ -211,8 +211,10 @@ pub fn calendar_months_between(from: i64, to: i64) -> i64 {
     }
 }
 
-/// `just now`, `yesterday`, `5 days ago`, `3 months ago`, `3 years ago` (TS `relativeDate`, plus
-/// years; TS defaulted `now` to [`DEMO_NOW`]). Days round to the nearest whole day and months
+/// `just now`, `12 min ago`, `5 hours ago`, `yesterday`, `5 days ago`, `3 months ago`, `3 years
+/// ago` (TS `relativeDate`, plus minutes, hours and years; TS defaulted `now` to [`DEMO_NOW`]).
+/// The first day counts whole minutes and hours: TS said `just now` for its first half and
+/// `yesterday` for the rest of it. Then days round to the nearest whole day and months
 /// to the nearest 30 days, as in TS, but never past 11: from twelve whole calendar months
 /// ([`calendar_months_between`]) on it says years, those months divided by twelve and rounded
 /// as the months are (17 months is `1 year ago`, 18 is `2 years ago`, 35 is `3 years ago`).
@@ -222,10 +224,15 @@ pub fn calendar_months_between(from: i64, to: i64) -> i64 {
     reason = "TS number arithmetic on millisecond spans; days fit in an i64 exactly"
 )]
 pub fn relative_date(ts: i64, now: i64) -> String {
-    let d = js_round((now - ts) as f64 / MS_PER_DAY as f64) as i64;
-    if d < 1 {
-        return "just now".to_owned();
+    let span = now - ts;
+    match (span / MS_PER_HOUR, span / MS_PER_MINUTE) {
+        (_, ..=0) => return "just now".to_owned(),
+        (0, minutes) => return format!("{minutes} min ago"),
+        (1, _) => return "1 hour ago".to_owned(),
+        (hours @ ..=23, _) => return format!("{hours} hours ago"),
+        _ => {}
     }
+    let d = js_round(span as f64 / MS_PER_DAY as f64) as i64;
     if d < 2 {
         return "yesterday".to_owned();
     }

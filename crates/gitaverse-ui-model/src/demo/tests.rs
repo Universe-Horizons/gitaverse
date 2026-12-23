@@ -45,7 +45,18 @@ fn formats_dates_and_relative_times() {
         format_date_at(utc_millis(2026, 9, 12, 3, 6), 120),
         "Sep 12, 2026 · 05:06"
     );
-    assert_eq!(relative_date(DEMO_NOW, DEMO_NOW), "just now");
+    let ago = |ms: i64| relative_date(DEMO_NOW - ms, DEMO_NOW);
+    let (minute, hour) = (60_000, 3_600_000);
+    // A clock that is behind the commit's says "just now" too.
+    for ms in [-5 * hour, 0, minute - 1] {
+        assert_eq!(ago(ms), "just now", "{ms}");
+    }
+    assert_eq!(ago(minute), "1 min ago");
+    assert_eq!(ago(hour - 1), "59 min ago");
+    assert_eq!(ago(hour), "1 hour ago");
+    assert_eq!(ago(2 * hour - 1), "1 hour ago");
+    assert_eq!(ago(16 * hour), "16 hours ago");
+    assert_eq!(ago(24 * hour - 1), "23 hours ago");
     assert_eq!(relative_date(DEMO_NOW - 86_400_000, DEMO_NOW), "yesterday");
     assert_eq!(
         relative_date(DEMO_NOW - 5 * 86_400_000, DEMO_NOW),

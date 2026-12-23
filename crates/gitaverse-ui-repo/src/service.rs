@@ -152,7 +152,8 @@ fn file_status(s: gitaverse_domain::DiffStatus) -> FileStatus {
         DiffStatus::Added => FileStatus::Added,
         DiffStatus::Deleted => FileStatus::Deleted,
         DiffStatus::Renamed => FileStatus::Renamed,
-        DiffStatus::Copied => FileStatus::Copied,
+        // A file with conflicts has the letter `C` here too, as in the status (`layout::badge`).
+        DiffStatus::Copied | DiffStatus::Unmerged => FileStatus::Copied,
         _ => FileStatus::Modified,
     }
 }
@@ -208,6 +209,43 @@ pub fn file_stat(f: &FileDiffSummaryDto) -> FileStat {
         uncounted: !f.binary && f.additions.is_none() && f.deletions.is_none(),
         untracked: false,
     }
+}
+
+/// The files of a working-copy diff as the list of `area` shows them. Git names a file with
+/// conflicts on both sides, and twice among the unstaged ones: as unmerged, without lines, and
+/// with its lines against "ours". It is one unstaged file with the letter `C`; none of it is
+/// staged.
+fn wip_file_stats(files: &[FileDiffSummaryDto], area: FileArea) -> Vec<FileStat> {
+    let unmerged = |f: &FileDiffSummaryDto| f.status == gitaverse_domain::DiffStatus::Unmerged;
+    // The place of each file with conflicts in `out`, once it has one.
+    let mut conflicted: HashMap<&str, Option<usize>> = files
+        .iter()
+        .filter(|f| unmerged(f))
+        .map(|f| (f.path.as_str(), None))
+        .collect();
+    let mut out: Vec<FileStat> = Vec::with_capacity(files.len());
+    for f in files {
+        let Some(place) = conflicted.get_mut(f.path.as_str()) else {
+            out.push(file_stat(f));
+            continue;
+        };
+        if area == FileArea::Staged {
+            continue;
+        }
+        let stat = FileStat {
+            status: FileStatus::Copied,
+            ..file_stat(f)
+        };
+        match place.and_then(|ix| out.get_mut(ix)) {
+            Some(first) if !unmerged(f) => *first = stat,
+            Some(_) => {}
+            None => {
+                *place = Some(out.len());
+                out.push(stat);
+            }
+        }
+    }
+    out
 }
 
 /// The lines of a text file, as [`added_file_hunk`] counts them (a final newline ends the last
@@ -930,7 +968,7 @@ impl RepoService {
             )
             .await
             .map_err(|e| bridge_error(&e))?;
-        let mut out: Vec<FileStat> = d.files.iter().map(file_stat).collect();
+        let mut out = wip_file_stats(&d.files, area);
         if area == FileArea::Unstaged {
             let status = self
                 .client

@@ -82,7 +82,7 @@ use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, EventBus, Rele
 use self::repos::Loaded;
 use crate::bridge::{
     BridgeError, BridgeEvent, BridgeResult, ChangedAreas, GitBridge, OpOutcome, OperationKind,
-    RepoGenerations, RepoOp,
+    RepoGenerations, RepoOp, RepoOperation,
 };
 use crate::state::{AppState, Callback, Operation, Selection, Tab, Toast, ToastKind, ToastOptions};
 
@@ -1033,6 +1033,7 @@ impl AppStore {
             return ready(None);
         };
         let label = o.progress.clone();
+        let before = self.stopped_on(&repo_id);
         self.set(|s| s.op = Some(Operation { label, pct: -1 }));
         // The operation's snapshot is the refresh: changes meanwhile wait for it.
         let asked = self.begin_load(&repo_id);
@@ -1051,7 +1052,7 @@ impl AppStore {
                 }
             }
             let store = me.upgrade()?;
-            let outcome = store.finish_run(&repo_id, asked, result, o);
+            let outcome = store.finish_run(&repo_id, asked, before, result, o);
             if worktrees {
                 // Also when it failed: git may have stopped half way.
                 store.load_worktrees(&repo_id, worktrees::Counts::All);
@@ -1064,6 +1065,7 @@ impl AppStore {
         &self,
         repo_id: &str,
         asked: u64,
+        before: Option<(RepoOperation, Vec<String>)>,
         result: BridgeResult<OpOutcome>,
         o: RunOptions,
     ) -> Option<OpOutcome> {
@@ -1090,7 +1092,13 @@ impl AppStore {
             Some(Loaded::Full(&outcome.snapshot)),
             ChangedAreas::ALL,
         );
-        if outcome.conflicts {
+        // Conflicts that were there before are not what this operation did: a lock, a new
+        // branch or a fetch while a merge waits says its own words.
+        let known = before.is_some_and(|(operation, files)| {
+            let now = &outcome.snapshot;
+            operation == now.operation && now.conflicted.iter().all(|p| files.contains(p))
+        });
+        if outcome.conflicts && !known {
             // A merge, rebase, cherry-pick or revert waits for Continue; a re-applied stash
             // does not.
             let sequenced = outcome.snapshot.operation.kind != OperationKind::None;

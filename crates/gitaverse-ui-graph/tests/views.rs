@@ -367,6 +367,34 @@ fn search_counts_matches(cx: &mut TestAppContext) {
     assert!(ui.bounds("search-count").is_some());
 }
 
+/// Enter goes on to the next commit found, Shift+Enter back, and the search keeps the focus.
+#[gpui::test]
+fn enter_in_the_search_goes_to_the_commits_it_finds(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let input = ui
+        .view
+        .read_with(ui.window, |v, _| v.search_input().clone());
+    ui.window
+        .update(|window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
+    ui.settle();
+    ui.window.simulate_input("oauth");
+    let mut press = |keys: &str| {
+        ui.window.simulate_keystrokes(keys);
+        ui.settle();
+        let s = ui.st();
+        let Selection::Commit(id) = &s.sel else {
+            panic!("no commit is selected after {keys}");
+        };
+        assert!(s.commit(id).unwrap().msg.to_lowercase().contains("oauth"));
+        assert!(ui.in_view(&format!("row-{id}")), "{id} after {keys}");
+        id.clone()
+    };
+    let first = press("enter");
+    let second = press("enter");
+    assert_ne!(first, second);
+    assert_eq!(press("shift-enter"), first);
+}
+
 /// App.test.tsx `zoom buttons change the zoom level`.
 #[gpui::test]
 fn zoom_buttons_change_the_zoom_level(cx: &mut TestAppContext) {

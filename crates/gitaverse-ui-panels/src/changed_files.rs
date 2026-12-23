@@ -200,7 +200,12 @@ fn files_word(n: u32) -> String {
 pub(crate) fn row_name(r: &TreeRow, file: Option<&FileStat>) -> String {
     match (r.kind, file) {
         (RowKind::File, Some(f)) => {
-            let mut name = format!("{}, {}", r.label, status_word(f.status));
+            let status = match f.status {
+                // The same letter `C`: a copy has its source, a file with conflicts has none.
+                FileStatus::Copied if f.orig_path.is_none() => "conflicted",
+                s => status_word(s),
+            };
+            let mut name = format!("{}, {status}", r.label);
             if let Some(from) = &f.orig_path {
                 let _ = write!(name, ", from {from}");
             }
