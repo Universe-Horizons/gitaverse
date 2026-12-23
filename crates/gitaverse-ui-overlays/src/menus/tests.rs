@@ -387,7 +387,20 @@ fn a_branch_of_the_left_panel_has_its_own_menu() {
         action_of(&menu("main", None), "New worktree from here…"),
         &MenuAction::NewWorktreeAt("main".to_owned())
     );
-    assert_eq!(menu("main", None).len(), 1);
+    assert_eq!(
+        labels(&menu("main", None)),
+        ["New worktree from here…", "Copy branch name"]
+    );
+    assert_eq!(
+        action_of(&menu("fix/tax", None), "Copy branch name"),
+        &MenuAction::CopyText("fix/tax".to_owned())
+    );
+    assert_eq!(
+        action_of(&menu("fix/tax", None), "Delete branch…"),
+        &MenuAction::DeleteBranch("fix/tax".to_owned())
+    );
+    // Only a local branch is deleted.
+    assert!(!labels(&menu("topic", Some("origin"))).contains(&"Delete branch…"));
     let new = "Open in a new worktree…";
     assert_eq!(
         action_of(&menu("fix/tax", None), new),
@@ -545,6 +558,19 @@ fn the_drop_menu_offers_merge_rebase_and_pr() {
         drop_rows(&s).unwrap().1[2].sub,
         "Conflicts expected in 1 file"
     );
+    // In a repository, a branch that another folder has can't be merged into or rebased here.
+    s.drop = Some(Drop {
+        src: lane::OAUTH,
+        dst: lane::DEVELOP,
+        x: 0.0,
+        y: 0.0,
+    });
+    assert!(drop_rows(&s).unwrap().1[2].sub.starts_with("Replays"));
+    let active = s.active;
+    s.tabs[active].repo_id = Some("r1".to_owned());
+    let rows = drop_rows(&s).unwrap().1;
+    assert_eq!(rows[1].sub, "Creates a merge commit on develop");
+    assert_eq!(rows[2].sub, "Checked out in gitaverse-demo-oauth");
     s.drop = Some(Drop {
         src: 42,
         dst: lane::MAIN,

@@ -68,9 +68,19 @@ fn the_mark_of_another_worktree_stays_and_is_said_in_words() {
     assert_eq!(
         (pill.title.as_str(), pill.label.as_str()),
         (
-            "feature/seed-search\n2 ahead\nChecked out in garden-seeds",
+            "feature/seed-search\nChecked out in garden-seeds\n2 ahead",
             "feature/seed-search\n2 ahead, checked out in garden-seeds"
         )
+    );
+    // It can't be checked out here, so nothing says that a double-click does it.
+    let lane = gitaverse_ui_model::Lane::default();
+    let title = gitaverse_ui_model::graph::branch_tooltip("docs", &lane, false);
+    let free = Name::new(NameKind::Branch { shared: None }, "docs", title);
+    assert!(free.title.contains("Double-click"));
+    assert_eq!(
+        free.used_in(&worktree).title,
+        "docs, local only\nChecked out in garden-seeds\nDrag onto another branch: merge or \
+         rebase · Right-click: more"
     );
     let mark = size(pm::ICON) + gap();
     let whole = |name| fit(vec![name], 600.0, &measure);
@@ -195,6 +205,31 @@ fn a_conflict_shows_in_every_room() {
             }
         }
     }
+}
+
+/// A pull request without room for its number keeps the dot of its checks, in every room.
+#[test]
+fn a_pull_request_keeps_its_dot() {
+    let pull_request = || Name::new(NameKind::PullRequest(42), "#42", "Pull request #42");
+    let fit = |max| {
+        let names = vec![own("fix/frost-alerts"), pull_request(), state(), origin()];
+        fit(names, max, &measure)
+    };
+    assert!(fit(320.0).shown[0].checks.is_none());
+    for max in (40..=320).map(f64::from) {
+        let names = fit(max);
+        let words = names
+            .shown
+            .iter()
+            .any(|n| n.name.kind == pull_request().kind);
+        assert!(words != names.shown[0].checks.is_some(), "{max}");
+        let more = names.more.map(|m| m.title).unwrap_or_default();
+        assert!(!more.contains("#42"), "{max}: it is not hidden");
+        if max >= 60.0 {
+            assert!(names.width <= max, "{} in {max}", names.width);
+        }
+    }
+    assert_eq!(fit(90.0).shown[0].checks, Some(pull_request()));
 }
 
 /// The HEAD mark says which branch it is, so its name gives way before its counts do.

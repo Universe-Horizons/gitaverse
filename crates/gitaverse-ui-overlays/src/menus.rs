@@ -265,8 +265,9 @@ fn worktree_entry(s: &AppState, name: &str) -> MenuEntry {
     }
 }
 
-/// The menu of a branch in the left panel (Rust addition, F-066): check it out, and its
-/// worktree. The checked-out one starts a new worktree.
+/// The menu of a branch in the left panel, or of one without a line of its own in the graph (Rust
+/// addition, F-066): check it out, its worktree, copy its name and delete it. The checked-out one
+/// starts a new worktree.
 pub fn branch_row_menu(s: &AppState, branch: &BranchMenu) -> Vec<MenuEntry> {
     let current = branch.remote.is_none()
         && s.repo.as_ref().is_some_and(|r| {
@@ -274,25 +275,34 @@ pub fn branch_row_menu(s: &AppState, branch: &BranchMenu) -> Vec<MenuEntry> {
                 .iter()
                 .any(|b| b.current && b.name == branch.name)
         });
-    if current {
-        return vec![new_worktree_from(&branch.name)];
-    }
     // A remote branch that has a local one stands for it, like a double click does.
     let full = branch.full_name();
+    let copy = MenuEntry::item("Copy branch name", "", MenuAction::CopyText(full.clone()));
+    if current {
+        return vec![new_worktree_from(&branch.name), copy];
+    }
     let name = if has_branch(s, &branch.name) {
         &branch.name
     } else {
         &full
     };
-    vec![
+    let used = used_elsewhere(s, name);
+    let mut entries = vec![
         MenuEntry::item(
             format!("Checkout {full}"),
             "",
             MenuAction::CheckoutBranch(branch.name.clone()),
         )
-        .off_because(used_elsewhere(s, name)),
+        .off_because(used.clone()),
         worktree_entry(s, name),
-    ]
+        copy,
+    ];
+    if branch.remote.is_none() {
+        let delete = MenuAction::DeleteBranch(branch.name.clone());
+        entries.push(MenuEntry::Separator);
+        entries.push(MenuEntry::item("Delete branch…", "", delete).off_because(used));
+    }
+    entries
 }
 
 /// The menu of the worktree in the folder `path` (Rust addition, F-066).
@@ -828,6 +838,9 @@ pub fn drop_rows(s: &AppState) -> Option<(String, Vec<DropRow>)> {
     let a = &s.lanes.get(d.src)?.name;
     let b = &s.lanes.get(d.dst)?.name;
     let (src, dst) = (d.src, d.dst);
+    // The branch that must be checked out for it can't be here: a click offers to open its folder.
+    let real = s.active_tab().is_some_and(|t| t.repo_id.is_some());
+    let held = |name: &str| used_elsewhere(s, name).filter(|_| real);
     let rows = vec![
         DropRow {
             icon: IconName::FastForward,
@@ -838,7 +851,7 @@ pub fn drop_rows(s: &AppState) -> Option<(String, Vec<DropRow>)> {
         DropRow {
             icon: IconName::CallMerge,
             label: format!("Merge {a} into {b}"),
-            sub: format!("Creates a merge commit on {b}"),
+            sub: held(b).unwrap_or_else(|| format!("Creates a merge commit on {b}")),
             action: Some(MenuAction::Merge { src, dst }),
         },
         DropRow {
@@ -847,7 +860,9 @@ pub fn drop_rows(s: &AppState) -> Option<(String, Vec<DropRow>)> {
             sub: if src == lane::CRLF && dst == lane::MAIN {
                 "Conflicts expected in 1 file".to_owned()
             } else {
-                format!("Replays {} commits", lane_commits(&s.commits, src).len())
+                held(a).unwrap_or_else(|| {
+                    format!("Replays {} commits", lane_commits(&s.commits, src).len())
+                })
             },
             action: Some(MenuAction::RebaseOnto { src, dst }),
         },

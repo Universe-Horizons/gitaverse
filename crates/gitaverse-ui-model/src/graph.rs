@@ -367,15 +367,26 @@ pub fn branch_a11y(name: &str, l: &Lane, is_head: bool) -> String {
     out
 }
 
+/// The first hint of [`branch_tooltip`]. A branch that another worktree has can't be checked out,
+/// so its pill leaves it out.
+pub const CHECKOUT_HINT: &str = "Double-click: checkout · ";
+
 /// A branch pill's tooltip: [`branch_a11y`], then what the mouse can do with it. Merged work
 /// and branches without a lane can't be checked out or dragged.
 pub fn branch_tooltip(name: &str, l: &Lane, is_head: bool) -> String {
-    let hint = if matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow)) {
-        "Right-click: more"
+    let one_branch = !matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow));
+    let (checkout, drag) = if one_branch {
+        (
+            CHECKOUT_HINT,
+            "Drag onto another branch: merge or rebase · ",
+        )
     } else {
-        "Double-click: checkout · Drag onto another branch: merge or rebase · Right-click: more"
+        ("", "")
     };
-    format!("{}\n{hint}", branch_a11y(name, l, is_head))
+    format!(
+        "{}\n{checkout}{drag}Right-click: more",
+        branch_a11y(name, l, is_head)
+    )
 }
 
 /// Commit search: a message substring, a SHA prefix or an author-name substring, ignoring

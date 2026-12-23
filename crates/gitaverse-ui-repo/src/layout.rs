@@ -1,5 +1,5 @@
-//! The "Universe" view of a repository, built from the core's DTOs: one horizontal lane per
-//! branch, commits placed in time order, working-copy files and stashes. Pure, no I/O. Port of
+//! The "Universe" view of a repository, built from the core's DTOs: one lane per branch,
+//! commits in time order, working-copy files and stashes. Pure, no I/O. Port of
 //! `apps/desktop/electron/repo/layout.ts`.
 //!
 //! Rust additions: branches past the lane budget share up to [`MAX_OVERFLOW_LANES`] lanes named

@@ -333,8 +333,14 @@ fn own_pill(
     .child(name_text(n, t))
     .children(mark)
     .children(inside.iter().rev().map(|n| match n.name.kind {
-        NameKind::PullRequest(number) => pull_request(app, number, n, t),
+        NameKind::PullRequest(number) => {
+            pull_request(app, number, &n.name, Some(mono(n, t.text)), t)
+        }
         _ => mono(n, t.muted).into_any_element(),
+    }))
+    .children(n.checks.as_ref().and_then(|name| match name.kind {
+        NameKind::PullRequest(number) => Some(pull_request(app, number, name, None, t)),
+        _ => None,
     }))
     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
         this.on_lane_hover(LaneSpot::Pill(li), *hovered, cx);
@@ -382,21 +388,28 @@ fn own_pill(
     })
 }
 
-/// The pull request inside the pill of its branch, with the state of its checks.
-fn pull_request(app: &Arc<AppStore>, number: u32, n: &PlacedName, t: &Theme) -> AnyElement {
+/// The pull request inside the pill of its branch: its `words`, when they have room, and the state
+/// of its checks.
+fn pull_request(
+    app: &Arc<AppStore>,
+    number: u32,
+    name: &Name,
+    words: Option<Div>,
+    t: &Theme,
+) -> AnyElement {
     let set = Arc::clone(app);
     div()
         .id(("pull-request", number))
         .debug_selector(move || format!("pr-{number}"))
         .role(Role::Button)
-        .aria_label(n.name.label.clone())
-        .tooltip(tooltip(n.name.title.clone()))
+        .aria_label(name.label.clone())
+        .tooltip(tooltip(name.title.clone()))
         .flex()
         .flex_none()
         .items_center()
         .gap(pm::GAP)
         .cursor_pointer()
-        .child(mono(n, t.text))
+        .children(words)
         .child(
             div()
                 .size(pm::DOT)

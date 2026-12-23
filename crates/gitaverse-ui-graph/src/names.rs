@@ -3,11 +3,12 @@
 //!
 //! [`fit`] gives them the room there is. Long names are cut first, the folder of a name before
 //! the name itself; then the least important names go, and a "+2" says how many. A conflict stays
-//! as its icon alone, at last inside the pill of its branch. Where even the "+2" has no room, the tooltip of the name that is left lists
-//! the others. The view draws what comes out at exactly these widths, so nothing in a row can
-//! overlap.
+//! as its icon alone, at last inside the pill of its branch, and a pull request as the dot of its
+//! checks. Where even the "+2" has no room, the tooltip of the name that is left lists the others. The view draws what comes out at exactly
+//! these widths, so nothing in a row can overlap.
 
 use gitaverse_ui_model::Worktree;
+use gitaverse_ui_model::graph::CHECKOUT_HINT;
 use gpui::Pixels;
 
 use crate::metrics::pill as pm;
@@ -120,11 +121,18 @@ impl Name {
         }
     }
 
-    /// This name of a branch that `worktree` uses: the pill says so, and its words where.
+    /// This name of a branch that `worktree` uses: the pill says so, and its words where, right
+    /// under the name. A double-click can't check it out.
     #[must_use]
     pub fn used_in(mut self, worktree: &Worktree) -> Self {
-        self.title.push('\n');
-        self.title.push_str(&worktree.used_here_line());
+        let (name, hint) = self.title.split_once('\n').unwrap_or((&self.title, ""));
+        let hint = hint.strip_prefix(CHECKOUT_HINT).unwrap_or(hint);
+        let place = worktree.used_here_line();
+        self.title = if hint.is_empty() {
+            format!("{name}\n{place}")
+        } else {
+            format!("{name}\n{place}\n{hint}")
+        };
         self.label.push_str(", ");
         self.label.push_str(&worktree.used_here());
         self.elsewhere = true;
@@ -159,6 +167,8 @@ pub struct PlacedName {
     pub cut: bool,
     /// The conflict of the branch, when only its icon has room, inside the pill of the branch.
     pub conflict: Option<Name>,
+    /// The pull request of the branch, when only the dot of its checks has room.
+    pub checks: Option<Name>,
 }
 
 fn size(p: Pixels) -> f64 {
@@ -204,6 +214,7 @@ impl PlacedName {
             chrome: chrome + mark,
             cut: false,
             conflict: None,
+            checks: None,
         }
     }
 
@@ -239,6 +250,12 @@ impl PlacedName {
             self.chrome += size(pm::ICON) + gap();
         }
         self.conflict = Some(conflict);
+    }
+
+    /// Keeps the dot of `pull_request` without its number.
+    fn keep_dot_of(&mut self, pull_request: Name) {
+        self.chrome += gap() + size(pm::DOT);
+        self.checks = Some(pull_request);
     }
 
     /// Gives the words `room`: the folder gives way first.
@@ -318,6 +335,14 @@ pub fn fit(names: Vec<Name>, max: f64, measure: Measure<'_>) -> Names {
         {
             let conflict = all.remove(1).name;
             all[0].take_in(conflict);
+        }
+        // Both stand in the pill of the branch, which is always kept.
+        if all
+            .get(keep)
+            .is_some_and(|n| matches!(n.name.kind, NameKind::PullRequest(_)))
+        {
+            let pull_request = all.remove(keep).name;
+            all[0].keep_dot_of(pull_request);
         }
         let (kept, rest) = all.split_at_mut(keep);
         // The tooltip of the branch says how it stands, so that alone is no name to count.

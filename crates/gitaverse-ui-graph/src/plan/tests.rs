@@ -599,7 +599,7 @@ fn a_branch_of_another_worktree_is_marked() {
     assert!(
         pills[0]
             .title
-            .ends_with("\nChecked out in gitaverse-demo-oauth")
+            .contains("\nChecked out in gitaverse-demo-oauth\nDrag onto")
     );
     assert!(
         pills[0]

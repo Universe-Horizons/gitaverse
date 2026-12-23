@@ -89,7 +89,7 @@ impl AppStore {
         let real = self.real().is_some();
         if real && self.checkout_target(li).is_none() {
             self.toast(
-                "That row groups merged history. Pick a commit and use \"Create branch here\".",
+                "That line is not one branch. Pick a commit and use \"Create branch here\".",
                 ToastOptions::with_icon("info"),
             );
             return;
@@ -330,6 +330,10 @@ impl AppStore {
         let dst_name = s.lane_name(dst).to_owned();
         if self.real().is_some() {
             if dst != s.head {
+                // It can't be checked out here: the advice below would lead nowhere.
+                if self.held_by_worktree(&dst_name) {
+                    return;
+                }
                 self.toast(
                     format!(
                         "Check out {dst_name} first: a merge goes into the checked-out branch."
@@ -387,6 +391,9 @@ impl AppStore {
         let dst_name = s.lane_name(dst).to_owned();
         if self.real().is_some() {
             if src != s.head {
+                if self.held_by_worktree(&src_name) {
+                    return;
+                }
                 self.toast(
                     format!("Check out {src_name} first: rebase moves the checked-out branch."),
                     ToastOptions::with_icon("info"),

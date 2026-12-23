@@ -1225,7 +1225,7 @@ fn merged_history_rows_cannot_be_checked_out() {
         });
     });
     r.store.checkout(2);
-    assert!(r.last_toast().msg.contains("merged history"));
+    assert!(r.last_toast().msg.contains("not one branch"));
 }
 
 #[test]
