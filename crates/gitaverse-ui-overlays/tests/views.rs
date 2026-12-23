@@ -125,6 +125,25 @@ fn right_click_on_a_star_opens_the_commit_menu_reset_asks_for_a_mode(cx: &mut Te
     assert!(!w.has("dialog-reset"));
 }
 
+/// A branch's pill is no Tab stop: from the picked commit, its menu leads to the branch's.
+#[gpui::test]
+fn the_commit_menu_leads_to_the_menu_of_its_branch_with_the_keyboard(cx: &mut TestAppContext) {
+    let mut w = open(cx, None);
+    right_click_commit(&mut w, "Staging: hunk and line selection");
+    let at = w.st().ctx.clone().map(|c| (c.x, c.y));
+    // Up goes from the menu to its last entry.
+    w.keys("up");
+    w.press("enter");
+    let ctx = w.st().ctx.clone().expect("the branch's menu");
+    assert_eq!((ctx.id, ctx.lane), (None, Some(2)));
+    assert_eq!(Some((ctx.x, ctx.y)), at, "in the same place");
+    assert!(w.has("menu-item-ctx-Merge into develop"));
+    // It has the focus: its entries take the keys.
+    w.keys("down");
+    w.press("enter");
+    assert!(w.st().ctx.is_none());
+}
+
 #[gpui::test]
 fn ctrl_p_opens_the_palette_and_runs_the_chosen_command(cx: &mut TestAppContext) {
     let mut w = open(cx, None);

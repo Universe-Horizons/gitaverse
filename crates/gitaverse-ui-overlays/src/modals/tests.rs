@@ -170,12 +170,12 @@ fn the_shortcut_sheet_lists_every_group() {
     assert!(
         KEY_GROUPS[0]
             .1
-            .contains(&("Wheel / Shift wheel", "Branches / time"))
+            .contains(&("Wheel / Shift wheel", "Time / branches"))
     );
     assert!(
         KEY_GROUPS[2]
             .1
-            .contains(&("Click lane", "Go to its newest commit"))
+            .contains(&("Click branch", "Go to its newest commit"))
     );
     // Rust addition: Imagination's canvas keys, from the view model's map.
     assert_eq!(KEY_GROUPS[5].1[0], ("Ctrl Shift D", "Open Imagination"));
