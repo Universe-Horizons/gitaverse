@@ -702,7 +702,7 @@ pub fn context_title(s: &AppState) -> String {
             .map_or_else(String::new, |m| folder_name(&m.path).to_owned());
     };
     if let Some(c) = ctx.id.as_deref().and_then(|id| s.commit(id)) {
-        return format!("{} · {}", short_sha(&c.id), c.msg);
+        return format!("{} · {}", short_sha(&c.id), c.summary());
     }
     ctx.lane
         .map(|li| s.lane_name(li).to_owned())

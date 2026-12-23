@@ -159,7 +159,7 @@ pub fn tip_content(s: &AppState, id: &str, now_ms: i64) -> Option<TipContent> {
         }
     };
     Some(TipContent {
-        msg: c.msg.clone(),
+        msg: c.summary().to_owned(),
         initials: s.initials(&c.author),
         author_color: au.color,
         byline: format!("{} · {}", au.name, relative_date(c.ts, now)),

@@ -355,7 +355,7 @@ pub struct RowPlan {
     pub summary_width: f64,
     /// The summary has less room than it asks for: its tooltip shows it whole.
     pub summary_cut: bool,
-    /// A merge: its summary is muted.
+    /// A merge, or a commit without a message: its summary is muted.
     pub muted: bool,
     /// The names at the right end of the text.
     pub names: Names,
@@ -874,7 +874,7 @@ impl<'a> Planner<'a> {
             .map(String::as_str)
             .collect();
         let label = star_name(
-            &c.msg,
+            c.summary(),
             &author.name,
             &relative_date(c.ts, clock.now_ms),
             &refs,
@@ -889,11 +889,11 @@ impl<'a> Planner<'a> {
                 color: css_color(&author.color, self.input.theme)
                     .unwrap_or(palette::UNKNOWN_AUTHOR),
             }),
-            summary: c.msg.clone(),
-            muted: is_merge(c),
+            summary: c.summary().to_owned(),
+            muted: is_merge(c) || !c.has_message(),
             names: self.fit(
                 self.commit_names(pos, c),
-                (self.input.measure)(TextRole::Summary, &c.msg).ceil(),
+                (self.input.measure)(TextRole::Summary, c.summary()).ceil(),
             ),
             stat: self.stat(c),
             selected: self.selected == Some(pos),

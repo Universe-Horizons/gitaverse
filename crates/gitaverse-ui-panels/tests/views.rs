@@ -695,6 +695,22 @@ fn the_description_placeholder_wraps_and_lets_clicks_through(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_commit_without_a_message_has_a_title(cx: &mut TestAppContext) {
+    let (f, _view, window) = demo(cx);
+    f.store.update(|s| {
+        let mut commits = s.commits.to_vec();
+        for c in commits.iter_mut().filter(|c| c.id == "c24") {
+            c.msg.clear();
+        }
+        s.commits = commits.into();
+        true
+    });
+    f.store.select("c24");
+    settle(window, &f);
+    assert!(shown(window, "commit-title:(no message)"));
+}
+
+#[gpui::test]
 fn commit_details_show_the_commit_and_its_files(cx: &mut TestAppContext) {
     let (f, _view, window) = demo(cx);
     f.store.select("c24");

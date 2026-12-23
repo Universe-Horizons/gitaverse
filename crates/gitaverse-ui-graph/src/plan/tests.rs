@@ -1120,6 +1120,20 @@ fn an_unnamed_fold_says_where_it_was_merged() {
     );
 }
 
+#[test]
+fn a_commit_without_a_message_says_so() {
+    let mut s = demo();
+    let mut commits = s.commits.to_vec();
+    let at = commits.iter().position(|c| c.parents.len() == 1).unwrap();
+    commits[at].msg = " ".to_owned();
+    let id = commits[at].id.clone();
+    s.commits = commits.into();
+    let p = plan(&s, None);
+    let row = row(&p, &id);
+    assert_eq!((row.summary.as_str(), row.muted), ("(no message)", true));
+    assert!(row.label.starts_with("(no message), "), "{}", row.label);
+}
+
 /// A branch that goes on after a merge: the line of the merge meets its line, where two glows on top
 /// of each other would end with an edge.
 #[test]

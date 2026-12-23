@@ -209,7 +209,24 @@ pub struct Commit {
     pub signed: Option<bool>,
 }
 
+/// What stands for the summary of a commit without a message.
+const NO_MESSAGE: &str = "(no message)";
+
 impl Commit {
+    /// Its summary, or words that say that it has none.
+    pub fn summary(&self) -> &str {
+        if self.has_message() {
+            &self.msg
+        } else {
+            NO_MESSAGE
+        }
+    }
+
+    /// Whether it has a summary (`git commit --allow-empty-message` makes one without).
+    pub fn has_message(&self) -> bool {
+        !self.msg.trim().is_empty()
+    }
+
     /// When it was committed, milliseconds since the Unix epoch: the graph's Time column and
     /// its days. A rebase renews this time and keeps the author's, so only this one follows
     /// the order of the graph. The author's time stands in where the committer's is not known.
