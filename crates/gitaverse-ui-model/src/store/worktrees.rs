@@ -1019,9 +1019,12 @@ impl AppStore {
             let open = {
                 let Some(store) = me.upgrade() else { return };
                 store.close_worktree_dialog(Modal::NewWorktree);
-                // The list shows what was just made.
+                // The list shows what was just made: with two worktrees it is open unless the
+                // user closed it.
                 store.update(|s| {
-                    s.collapsed.insert(WORKTREES_SECTION.to_owned(), false);
+                    if s.collapsed.get(WORKTREES_SECTION) == Some(&true) {
+                        s.collapsed.remove(WORKTREES_SECTION);
+                    }
                     s.reveal_worktree = Some(path.clone());
                     true
                 });

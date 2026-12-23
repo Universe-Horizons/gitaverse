@@ -28,12 +28,12 @@ fn the_demo_has_seven_sections_with_branches_in_folders() {
     assert_eq!(
         titles(&secs),
         [
+            "Worktrees",
             "Local",
             "Remote",
             "Pull requests",
             "Tags",
             "Stashes",
-            "Worktrees",
             "Submodules"
         ]
     );
@@ -231,8 +231,8 @@ fn tree_items_show_headers_and_the_rows_of_open_sections() {
         })
         .collect();
     assert_eq!(heads.len(), 7);
-    assert_eq!(heads[0], ("Local", 6, true));
-    assert_eq!(heads[5], ("Worktrees", 3, true));
+    assert_eq!(heads[0], ("Worktrees", 3, true));
+    assert_eq!(heads[1], ("Local", 6, true));
     let rows = |items: &[TreeItem]| {
         items
             .iter()
@@ -252,10 +252,15 @@ fn tree_items_show_headers_and_the_rows_of_open_sections() {
     assert!(filtered.contains(&"oauth-login".to_owned()));
     assert!(!filtered.contains(&"graph-minimap".to_owned()));
     // Counts are taken before filtering.
-    let TreeItem::Head { count, .. } = &tree_items(&s)[0] else {
-        panic!("no header");
-    };
-    assert_eq!(*count, 6);
+    let local = tree_items(&s).into_iter().find_map(|i| match i {
+        TreeItem::Head {
+            title: "Local",
+            count,
+            ..
+        } => Some(count),
+        _ => None,
+    });
+    assert_eq!(local, Some(6));
 }
 
 #[test]
@@ -266,12 +271,12 @@ fn a_real_repository_lists_its_branches_remotes_tags_and_stashes() {
     assert_eq!(
         titles(&secs),
         [
+            "Worktrees",
             "Local",
             "Remote",
             "Pull requests",
             "Tags",
-            "Stashes",
-            "Worktrees"
+            "Stashes"
         ]
     );
     let local = section(&secs, "Local");
@@ -442,8 +447,40 @@ fn a_worktree_shows_its_branch_and_marks_and_opens() {
 }
 
 #[test]
+fn the_section_of_the_worktrees_starts_open_when_there_are_some() {
+    let head = |s: &AppState| match tree_items(s).swap_remove(0) {
+        TreeItem::Head {
+            title, count, open, ..
+        } => (title, count, open),
+        other => panic!("not a header: {other:?}"),
+    };
+    let lines = |s: &AppState| {
+        tree_items(s)
+            .iter()
+            .skip(1)
+            .take_while(|i| !matches!(i, TreeItem::Head { .. }))
+            .count()
+    };
+    let other = Worktree {
+        path: "/code/shop-login".to_owned(),
+        ..Worktree::default()
+    };
+    let mut one = with_worktrees(Vec::new());
+    let mut two = with_worktrees(vec![other]);
+    // The main folder alone takes one line.
+    assert_eq!((head(&one), lines(&one)), (("Worktrees", 1, false), 0));
+    assert_eq!((head(&two), lines(&two)), (("Worktrees", 2, true), 2));
+    // What the user did wins.
+    one.collapsed.insert(WORKTREES_SECTION.to_owned(), false);
+    two.collapsed.insert(WORKTREES_SECTION.to_owned(), true);
+    assert_eq!((head(&one), lines(&one)), (("Worktrees", 1, true), 3));
+    assert_eq!((head(&two), lines(&two)), (("Worktrees", 2, false), 0));
+}
+
+#[test]
 fn with_the_main_folder_only_a_line_says_what_worktrees_are_for() {
     let mut s = with_worktrees(Vec::new());
+    s.collapsed.insert(WORKTREES_SECTION.to_owned(), false);
     let note = |s: &AppState| tree_items(s).contains(&TreeItem::Note(NO_WORKTREES));
     let link = TreeItem::Link(NEW_WORKTREE_LINK, RowAction::NewWorktree);
     assert!(note(&s) && tree_items(&s).contains(&link));

@@ -22,7 +22,8 @@ use crate::init::check_branch_name;
 use crate::state::{RepoMeta, folder_name};
 
 /// The key of the left panel's section in [`AppState::collapsed`]. Not its title: sessions saved
-/// before the section could do anything hold the title as collapsed, and it starts open.
+/// before the section could do anything hold the title as collapsed. While it is not in the map,
+/// the section is open when there is more than the main folder.
 ///
 /// [`AppState::collapsed`]: crate::AppState::collapsed
 pub const WORKTREES_SECTION: &str = "worktrees";

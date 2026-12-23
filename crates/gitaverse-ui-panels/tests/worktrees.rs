@@ -132,6 +132,13 @@ fn the_menu_opens_with_a_right_click_its_button_and_shift_f10(cx: &mut TestAppCo
 #[gpui::test]
 fn with_one_folder_a_line_says_what_it_is_for(cx: &mut TestAppContext) {
     let (f, window) = shop(cx, &[row(SHOP, "main")]);
+    // Closed at first: one line above the branches, with its button.
+    assert!(!shown(window, "left-note"));
+    assert!(shown(window, "icon-button-sec-action-Worktrees"));
+    let top = |window: &mut VisualTestContext, id| bounds(window, id).unwrap().top();
+    assert!(top(window, "sec-Worktrees") < top(window, "sec-Local"));
+    click(window, "sec-Worktrees");
+    assert_eq!(f.state().collapsed.get(WORKTREES_SECTION), Some(&false));
     assert!(shown(window, "left-note"));
     assert!(shown(window, &format!("tree-row-wt:{SHOP}")));
     for way in ["icon-button-sec-action-Worktrees", "left-link"] {
@@ -263,6 +270,15 @@ fn the_row_of_a_new_worktree_is_scrolled_into_view(cx: &mut TestAppContext) {
     let tree = bounds(window, "left-tree").unwrap();
     assert!(row.top() >= tree.top() && row.bottom() <= tree.bottom());
     assert!(f.state().reveal_worktree.is_none());
+    // One that the top of the list shows leaves the section's title in view.
+    f.store.update(|s| {
+        s.reveal_worktree = Some("/home/ana/code/shop-05".to_owned());
+        true
+    });
+    window.run_until_parked();
+    assert!(shown(window, "tree-row-wt:/home/ana/code/shop-05"));
+    let head = bounds(window, "sec-Worktrees").expect("the title is there");
+    assert!(head.top() >= tree.top());
 }
 
 /// The folder was typed as `/tmp/x`; git lists `/private/tmp/x`.

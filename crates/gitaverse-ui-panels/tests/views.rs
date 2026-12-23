@@ -9,6 +9,7 @@ mod common;
 use common::{advance, bounds, click, demo, press, scroll, settle, shop, shown, tab, type_text};
 use gitaverse_ui_model::demo::lane;
 use gitaverse_ui_model::panels::Panel;
+use gitaverse_ui_model::worktrees::WORKTREES_SECTION;
 use gitaverse_ui_model::{AppState, Modal, PullMode, RightPanelMode, Selection, ThemeKind};
 use gitaverse_ui_panels::left_panel::tree_row_id;
 use gitaverse_ui_panels::tree::TreeItem;
@@ -160,6 +161,9 @@ fn a_narrow_left_panel_shows_the_buttons_of_the_row_in_use(cx: &mut TestAppConte
 #[gpui::test]
 fn left_panel_filters_collapses_and_hides_lanes(cx: &mut TestAppContext) {
     let (f, view, window) = demo(cx);
+    // High enough for the rows down to the tags.
+    window.simulate_resize(gpui::size(px(1440.0), px(1100.0)));
+    window.run_until_parked();
     let left = view.read_with(window, |v, _| v.left.clone());
     window.update(|w, cx| left.update(cx, |l, cx| l.focus_filter(w, cx)));
     type_text(window, "oauth");
@@ -518,9 +522,12 @@ fn arrow_keys_move_through_the_tree(cx: &mut TestAppContext) {
     let (f, view, window) = demo(cx);
     let left = view.read_with(window, |v, _| v.left.clone());
     window.update(|w, cx| left.update(cx, |l, cx| l.focus_filter(w, cx)));
-    // Tab leaves the filter for the Local header; Down moves through headers and rows (the
-    // row tools stay on Tab), skipping folders.
+    // Tab leaves the filter for the first header, of the worktrees, which Space closes. Down
+    // moves through headers and rows (the row tools stay on Tab), skipping folders.
     tab(window);
+    press(window, "space");
+    assert_eq!(f.state().collapsed.get(WORKTREES_SECTION), Some(&true));
+    press(window, "down");
     press(window, "down");
     press(window, "enter");
     let develop = gitaverse_ui_model::graph::head_of(&f.state().commits, lane::DEVELOP)

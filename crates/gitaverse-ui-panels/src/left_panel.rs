@@ -1,6 +1,6 @@
 //! The left panel (TS `components/panels/LeftPanel.tsx`): a filter box over a tree of
-//! collapsible sections (local branches in folders, remotes, pull requests, tags, stashes,
-//! worktrees and, in the demo, submodules) with hide and solo per branch.
+//! collapsible sections (worktrees, local branches in folders, remotes, pull requests, tags,
+//! stashes and, in the demo, submodules) with hide and solo per branch.
 //!
 //! The tree's content is [`crate::tree`]; this view lays it out as a virtual list (only the
 //! visible rows are built), runs the row actions on the store and keeps the filter input in
@@ -158,9 +158,12 @@ impl LeftPanel {
             .position(|i| matches!(i, TreeItem::Row(r) if r.key == key));
         if let Some(ix) = at {
             // The rows of a list that just changed have no height yet, so a row can only be put at
-            // a place, not moved into view: here a few lines from the top.
+            // a place, not moved into view: the top of the list shows it when there is room,
+            // else it stands a few lines from the top.
+            let above = f32::from(u16::try_from(ix).unwrap_or(u16::MAX)) + 2.0;
+            let fits = row::TREE * above <= self.rows.state().viewport_bounds().size.height;
             self.rows.state().scroll_to(ListOffset {
-                item_ix: ix.saturating_sub(3),
+                item_ix: if fits { 0 } else { ix.saturating_sub(3) },
                 offset_in_item: px(0.0),
             });
             let store = Arc::clone(store);

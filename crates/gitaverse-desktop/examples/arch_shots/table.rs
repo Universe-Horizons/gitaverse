@@ -1526,7 +1526,13 @@ pub(crate) const STATES: &[State] = &[
         "worktrees-one-folder-dark",
         G::Worktrees,
         S::WorktreesOne,
-        "Only the main folder: what worktrees are for, and the link that makes one",
+        "Only the main folder: the section is one line above the branches",
+    ),
+    s(
+        "worktrees-one-folder-open-dark",
+        G::Worktrees,
+        S::WorktreesOne,
+        "The same, opened: what worktrees are for, and the link that makes one",
     ),
     s(
         "worktrees-section-dark",

@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error, oid, snapshot};
+use gitaverse_ui_model::worktrees::WORKTREES_SECTION;
 use gitaverse_ui_model::{
     AppState, CheckoutPolicy, ContextMenu, HeadState, Lane, LaneKind, LocalBranch, Missing, Modal,
     RepoSnapshot, ThemeKind, Worktree, WorktreeLoss,
@@ -203,6 +204,10 @@ pub(super) fn one<D: Driver>(run: &Rc<Run>) {
     let bridge = bridge(&[row(MAIN, Some("main"))]);
     let mut d = open::<D>(run, Scene::WorktreesOne, &bridge);
     d.shot("worktrees-one-folder-dark");
+    set(&mut d, |s| {
+        s.collapsed.insert(WORKTREES_SECTION.to_owned(), false);
+    });
+    d.shot("worktrees-one-folder-open-dark");
 }
 
 /// Thirty-two branches, of kinds that start alike, and a worktree that was just made: its row

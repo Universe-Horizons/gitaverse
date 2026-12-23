@@ -928,17 +928,20 @@ fn a_new_worktree_is_found_in_the_list_whatever_the_spelling_of_its_folder() {
 }
 
 #[test]
-fn a_new_worktree_opens_the_section() {
-    let s = shop();
-    s.act(|st| {
-        st.set(|s| {
-            s.collapsed.insert(WORKTREES_SECTION.to_owned(), true);
+fn a_new_worktree_opens_the_section_that_the_user_closed() {
+    // Closed goes back to "open when there is more than one"; what the user opened stays so.
+    for (before, after) in [(true, None), (false, Some(&false))] {
+        let s = shop();
+        s.act(|st| {
+            st.set(|s| {
+                s.collapsed.insert(WORKTREES_SECTION.to_owned(), before);
+            });
         });
-    });
-    s.act(AppStore::open_new_worktree);
-    s.act(|st| st.set_worktree_name("fix/tax"));
-    s.act(AppStore::submit_new_worktree);
-    assert_eq!(s.st().collapsed.get(WORKTREES_SECTION), Some(&false));
+        s.act(AppStore::open_new_worktree);
+        s.act(|st| st.set_worktree_name("fix/tax"));
+        s.act(AppStore::submit_new_worktree);
+        assert_eq!(s.st().collapsed.get(WORKTREES_SECTION), after);
+    }
 }
 
 #[test]

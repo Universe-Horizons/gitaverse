@@ -1,7 +1,7 @@
 //! The left panel's tree, computed from the state without GPUI (TS `LeftPanel.tsx`:
 //! `buildSections`, `buildRealSections`, `grouped`, `branchRow` and the filter).
 //!
-//! A [`Section`] is a collapsible group (Local, Remote, Pull requests, Tags, Stashes, Worktrees
+//! A [`Section`] is a collapsible group (Worktrees, Local, Remote, Pull requests, Tags, Stashes
 //! and, in the demo, Submodules) of [`Row`]s. What a click does is data ([`RowAction`]),
 //! resolved against the state when the tree is built, as the TS closures captured it; the view
 //! runs it on the store ([`crate::left_panel`]).
@@ -216,9 +216,14 @@ impl Section {
         self.rows.iter().filter(|r| !r.folder).count()
     }
 
-    /// Whether the section is open (TS `!s.collapsed[title]`).
+    /// Whether the section is open (TS `!s.collapsed[title]`). Until the user opens or closes it,
+    /// that of the worktrees is open when there is more than the main folder: above dozens of
+    /// branches it takes no more than a line for nothing.
     pub fn is_open(&self, s: &AppState) -> bool {
-        s.collapsed.get(self.key) != Some(&true)
+        match s.collapsed.get(self.key) {
+            Some(collapsed) => !collapsed,
+            None => self.key != WORKTREES_SECTION || self.rows.len() > 1,
+        }
     }
 
     /// The rows matching the panel filter (case-insensitive substring of the label, or of the
@@ -296,7 +301,8 @@ pub(crate) fn worktree_key(path: &str) -> String {
     format!("wt:{path}")
 }
 
-/// The section of the repository's worktrees: a row for each, the main folder first.
+/// The section of the repository's worktrees: a row for each, the main folder first. It is the
+/// first section, since below dozens of branches nobody would see it.
 fn worktrees_section(s: &AppState) -> Section {
     let rows = s.worktree_rows().unwrap_or_default().list;
     Section {
@@ -478,6 +484,7 @@ pub fn demo_sections(s: &AppState) -> Vec<Section> {
         ..row("up-main", IconName::Cloud, "main")
     });
     vec![
+        worktrees_section(s),
         Section {
             title: "Local",
             key: "Local",
@@ -556,7 +563,6 @@ pub fn demo_sections(s: &AppState) -> Vec<Section> {
             on_action: RowAction::Stash,
             rows: stash_rows(s, |base| RowAction::Select(base.to_owned())),
         },
-        worktrees_section(s),
         Section {
             title: "Submodules",
             key: "Submodules",
@@ -657,8 +663,8 @@ pub fn grouped<T>(
 pub const OLDER_THAN_LOADED: &str =
     "That commit is older than the loaded history — use \"Load older\".";
 
-/// The sections of a real repository: its branches, remotes, tags, stashes (TS
-/// `buildRealSections`) and worktrees; empty without one.
+/// The sections of a real repository: its worktrees, branches, remotes, tags and stashes (TS
+/// `buildRealSections`); empty without one.
 pub fn real_sections(s: &AppState) -> Vec<Section> {
     let Some(repo) = &s.repo else {
         return Vec::new();
@@ -754,6 +760,7 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
     let mut tags: Vec<&BranchRef> = repo.tags.iter().collect();
     tags.sort_by(|a, b| numeric_cmp(&b.name, &a.name));
     vec![
+        worktrees_section(s),
         Section {
             title: "Local",
             key: "Local",
@@ -806,7 +813,6 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
             on_action: RowAction::Stash,
             rows: stash_rows(s, select_at),
         },
-        worktrees_section(s),
     ]
 }
 
