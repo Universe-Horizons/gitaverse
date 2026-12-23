@@ -31,7 +31,7 @@ use gpui::{
     AnyView, App, AppContext as _, Bounds, Context, Entity, ExternalPaths, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Role,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, WindowBounds, deferred, div,
-    prelude::FluentBuilder as _,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::keys::FocusFilter;
@@ -49,6 +49,9 @@ pub(crate) const DEMO_IMAGINATION_ROOT: &str = "/gitaverse-demo";
 /// The key context of GPUI Kit's text fields: focus inside one means the user is typing (TS
 /// `isTyping`: an `INPUT`, `TEXTAREA` or `SELECT` has focus).
 const INPUT_CONTEXT: &str = "Input";
+/// The least height of the bottom pane while it shows the merge tool and nobody chose one: some
+/// lines of both versions and of the result.
+const MERGE_TOOL_HEIGHT: Pixels = px(260.0);
 
 /// The root view (TS `App`): title bar, toolbar, banner, the left panel | main column | right
 /// panel row, status bar and overlays, over the window's store.
@@ -706,7 +709,8 @@ impl Render for DesktopWindow {
             gitaverse_ui_graph::least_height(s.zoom),
         );
         if s.bottom_open {
-            stack = stack.below(Pane::new(
+            let merging = s.bottom == BottomPane::Merge && s.rebase.is_some();
+            let pane = Pane::new(
                 &store,
                 Panel::Bottom,
                 div()
@@ -718,7 +722,12 @@ impl Render for DesktopWindow {
                     .flex_1()
                     .min_h_0()
                     .children(bottom),
-            ));
+            );
+            stack = stack.below(if merging {
+                pane.auto_at_least(MERGE_TOOL_HEIGHT)
+            } else {
+                pane
+            });
         }
         let mut workspace = SplitPane::new("workspace", stack);
         if s.left_open {

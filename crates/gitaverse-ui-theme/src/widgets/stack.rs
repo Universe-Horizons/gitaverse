@@ -60,6 +60,13 @@ fn pane_limits(column: Pixels, main_min: Pixels) -> Limits {
     }
 }
 
+/// The most the graph takes over a pane of automatic height in a column of `column`: its share,
+/// or less so that the pane gets `pane_min`, but never less than `main_min`.
+fn graph_max(column: Pixels, main_min: Pixels, pane_min: Pixels) -> Pixels {
+    let share = frame::PANE_HEAD + column * layout::GRAPH_MAX_HEIGHT;
+    share.min((column - pane_min).max(main_min))
+}
+
 /// Reports a height once it changed. The layout uses it from the next frame on, so the view
 /// asks for one.
 fn measure(
@@ -133,7 +140,7 @@ impl RenderOnce for StackPane {
         } else {
             // The graph's header is not part of its share of the column.
             main.flex_none().map(|d| match column {
-                Some(column) => d.max_h(frame::PANE_HEAD + column * layout::GRAPH_MAX_HEIGHT),
+                Some(column) => d.max_h(graph_max(column, self.main_min, pane.auto_min)),
                 None => d.max_h(relative(layout::GRAPH_MAX_HEIGHT)),
             })
         };
@@ -183,6 +190,17 @@ mod tests {
         assert_eq!((limits.min, limits.max), (px(120.0), px(520.0)));
         assert_eq!(limits.clamp(px(600.0)), px(520.0));
         assert_eq!(limits.clamp(px(10.0)), px(120.0));
+    }
+
+    #[test]
+    fn a_pane_that_needs_more_room_takes_it_from_the_graph() {
+        let share = |column: Pixels| frame::PANE_HEAD + column * layout::GRAPH_MAX_HEIGHT;
+        let graph = |column, pane| graph_max(px(column), px(180.0), px(pane));
+        // There is room for both, then the graph gives way, down to its least height.
+        assert_eq!(graph(900.0, 260.0), share(px(900.0)));
+        assert_eq!(graph(500.0, 120.0), share(px(500.0)));
+        assert_eq!(graph(500.0, 260.0), px(240.0));
+        assert_eq!(graph(400.0, 260.0), px(180.0));
     }
 
     #[test]

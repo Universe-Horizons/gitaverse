@@ -226,6 +226,34 @@ fn picking_a_file_brings_the_pane_back_and_picking_a_commit_does_not(cx: &mut Te
     assert!(w.has("merge-pane-cur"));
 }
 
+/// Two versions side by side need more than what the graph leaves in a low window, until someone
+/// chooses a height.
+#[gpui::test]
+fn the_merge_tool_gets_room_in_a_low_window(cx: &mut TestAppContext) {
+    let mut w = open_sized(cx, None, 960.0);
+    w.window.simulate_resize(size(px(960.0), px(700.0)));
+    w.settle();
+    let below = |w: &mut Win<'_>| w.must("stack-below").size.height;
+    let diff = below(&mut w);
+    assert!(diff < px(260.0));
+    w.store.start_conflict_rebase();
+    w.settle();
+    w.advance(1000);
+    assert!(w.has("merge-pane-cur"));
+    let merge = below(&mut w);
+    let least = gitaverse_ui_graph::least_height(w.st().zoom);
+    let graph = w.must("stack-main").size.height;
+    assert!(graph >= least);
+    assert!(
+        merge >= px(260.0) || graph == least,
+        "{merge} below {graph}"
+    );
+    assert!(merge > diff);
+    w.store.set_panel_size(Panel::Bottom, Some(150.0));
+    w.settle();
+    assert_eq!(below(&mut w), px(150.0));
+}
+
 /// Hide the pane to see more of the history, pick a commit far down, open its file: the pane that
 /// comes back does not cover the commit.
 #[gpui::test]

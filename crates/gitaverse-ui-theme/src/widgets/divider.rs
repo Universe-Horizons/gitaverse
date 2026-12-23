@@ -29,6 +29,8 @@ pub struct Pane {
     pub(super) content: AnyElement,
     /// `None` for the automatic size.
     pub(super) chosen: Option<Pixels>,
+    /// The least automatic height of the pane below the graph.
+    pub(super) auto_min: Pixels,
     pub(super) store: Arc<AppStore>,
     /// Its place in the Tab order of a view that orders its parts in groups.
     pub(super) tab_group: Option<isize>,
@@ -42,9 +44,18 @@ impl Pane {
             panel,
             content: content.into_any_element(),
             chosen: store.state().panel_size(panel).map(px),
+            auto_min: layout::BOTTOM_PANE_MIN,
             store: Arc::clone(store),
             tab_group: None,
         }
+    }
+
+    /// Below the graph, while nobody chose a height, the pane takes at least `height`, as long as
+    /// the graph keeps its own least height.
+    #[must_use]
+    pub fn auto_at_least(mut self, height: Pixels) -> Self {
+        self.auto_min = height;
+        self
     }
 
     /// Puts the panel and its divider in tab group `index`, for a view that orders its parts
