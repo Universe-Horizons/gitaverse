@@ -9,6 +9,7 @@ use gitaverse_ui_model::{
     AppState, AppStore, BranchRef, Churn, Commit, FileStatus, Fold, HeadState, Lane, LaneKind,
     LocalBranch, OperationKind, RepoMeta, RepoOperation, Selection, StageState, Stash, WipFile,
 };
+use gitaverse_ui_repo::layout::tell_apart;
 
 /// The lanes that others start from.
 pub(crate) const MAIN: usize = 0;
@@ -442,6 +443,7 @@ fn lanes(h: &History) -> Vec<Lane> {
             .collect(),
         ..Lane::default()
     });
+    tell_apart(&mut lanes, &h.commits);
     lanes
 }
 
@@ -568,7 +570,7 @@ pub(crate) fn fifty_branches(store: &AppStore) {
         });
         tips[lane] = Some(id);
     }
-    let lanes: Vec<Lane> = (0..LANES)
+    let mut lanes: Vec<Lane> = (0..LANES)
         .map(|lane| {
             let local = lane < LOCAL;
             Lane {
@@ -586,6 +588,7 @@ pub(crate) fn fifty_branches(store: &AppStore) {
             }
         })
         .collect();
+    tell_apart(&mut lanes, &commits);
     store.update(|s: &mut AppState| {
         s.lanes = lanes.into();
         s.commits = commits.into();

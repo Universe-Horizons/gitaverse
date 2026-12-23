@@ -111,7 +111,7 @@ fn alike(a: &str, b: &str) -> bool {
 /// Gives a branch another colour when one of the two beside it in the graph looks like it. The
 /// lines stand by the age of their newest commit; whatever is checked out does not count, so that
 /// checking out changes no colour. The trunk keeps its colours.
-fn tell_apart(lanes: &mut [Lane], commits: &[Commit]) {
+pub fn tell_apart(lanes: &mut [Lane], commits: &[Commit]) {
     let mut newest: Vec<Option<u32>> = vec![None; lanes.len()];
     for c in commits {
         if let Some(seq) = newest.get_mut(c.lane) {
