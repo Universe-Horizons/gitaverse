@@ -82,29 +82,32 @@ fn atlas(repo_id: &str, path: &str, branch: &str) -> RepoSnapshot {
         ref_name: Some(format!("refs/heads/{name}")),
         ..Lane::default()
     };
-    let branches = BRANCHES.map(|name| LocalBranch {
+    let mut lanes = vec![lane("main", "#56B4E9"), lane("feature/search", "#2BB589")];
+    let mut names = BRANCHES.to_vec();
+    if !names.contains(&branch) {
+        names.push(branch);
+        lanes.push(lane(branch, "#E6A23C"));
+    }
+    let lane_of = |name: &str| lanes.iter().position(|l| l.name == name);
+    let branches = names.iter().map(|&name| LocalBranch {
         name: name.to_owned(),
         at: oid(if name == "feature/search" { 3 } else { 4 }),
         current: name == branch,
         upstream: None,
         ahead: 0,
         behind: 0,
-        lane: match name {
-            "main" => Some(0),
-            "feature/search" => Some(1),
-            _ => None,
-        },
+        lane: lane_of(name),
     });
     RepoSnapshot {
         repo_id: repo_id.to_owned(),
         path: path.to_owned(),
         name: path.rsplit('/').next().unwrap_or(path).to_owned(),
         commits,
-        lanes: vec![lane("main", "#56B4E9"), lane("feature/search", "#2BB589")],
-        head: usize::from(branch != "main"),
+        head: lane_of(branch).expect("the branch in front has a lane"),
         head_name: branch.to_owned(),
         head_state: HeadState::Branch,
-        branches: branches.to_vec(),
+        branches: branches.collect(),
+        lanes,
         stashes: Vec::new(),
         ..snap
     }
@@ -252,7 +255,38 @@ pub(super) fn many<D: Driver>(run: &Rc<Run>) {
         d.st().active_tab().and_then(|t| t.path.as_deref()),
         Some(MADE)
     );
+    // The tab, the graph's working changes and the commit button name one branch.
+    let s = d.st();
+    assert_eq!(s.lane_name(s.head), "feature/routes");
     d.shot("worktrees-many-branches-dark");
+}
+
+/// Another program removes the worktree of the tab in front, while a commit message is typed.
+pub(super) fn removed<D: Driver>(run: &Rc<Run>) {
+    let bridge = bridge(&five_rows());
+    let mut d = open::<D>(run, Scene::WorktreesRemoved, &bridge);
+    d.store().open_worktree(SEARCH);
+    still(&mut d);
+    {
+        let mut b = bridge.lock();
+        b.worktrees.gone.push(SEARCH.to_owned());
+        let gone = || bridge_error("Io", "Working directory not found");
+        b.worktrees.lists.insert("r2".to_owned(), Err(gone()));
+        b.next_refreshes = [Err(gone()), Err(gone())].into();
+    }
+    bridge.emit_changed("r2");
+    still(&mut d);
+    let removed = d.st().active_worktrees().map(|w| w.removed.is_some());
+    assert_eq!(removed, Some(true));
+    for (kind, tag) in [(ThemeKind::Dark, "dark"), (ThemeKind::Light, "light")] {
+        d.theme(kind);
+        d.shot(&format!("worktrees-removed-{tag}"));
+    }
+    d.theme(ThemeKind::Dark);
+    set(&mut d, |s| {
+        "Search by house number".clone_into(&mut s.summary);
+    });
+    d.shot("worktrees-removed-message-dark");
 }
 
 pub(super) fn narrow<D: Driver>(run: &Rc<Run>) {
@@ -403,7 +437,7 @@ fn changes() -> WorktreeLoss {
         unstaged: vec!["src/search/index.ts".to_owned(), "src/map.ts".to_owned()],
         untracked: vec!["notes on ranking.md".to_owned()],
         branch_commits: 2,
-        settings: vec![".env".to_owned(), "config/local.json".to_owned()],
+        settings: vec![".env".to_owned(), "config/settings.local.json".to_owned()],
         ignored: vec!["recordings/".to_owned()],
         build: vec!["node_modules/".to_owned(), "dist/".to_owned()],
         ..WorktreeLoss::default()
@@ -459,6 +493,7 @@ fn questions<D: Driver>(d: &mut D, bridge: &Arc<FakeBridge>) {
         };
         let print = rows.iter_mut().find(|w| w.path == PRINT).expect("print");
         print.branch = None;
+        print.head = Some(format!("4be91d7{}", "0".repeat(33)));
         print.loose_commits = Some(2);
     }
     d.store().set_window_active(false);

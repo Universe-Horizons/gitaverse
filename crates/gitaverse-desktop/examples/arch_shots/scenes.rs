@@ -53,6 +53,7 @@ pub(crate) fn run<D: Driver>(run: &Rc<Run>, scene: Scene) {
         Scene::WorktreesMany => worktrees::many::<D>(run),
         Scene::WorktreesNarrow => worktrees::narrow::<D>(run),
         Scene::WorktreesDemo => worktrees::demo::<D>(run),
+        Scene::WorktreesRemoved => worktrees::removed::<D>(run),
     }
 }
 

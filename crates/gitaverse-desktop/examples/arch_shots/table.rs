@@ -178,6 +178,8 @@ pub(crate) enum Scene {
     WorktreesNarrow,
     /// The worktrees of the demo repository.
     WorktreesDemo,
+    /// The tab of a worktree that another program removed.
+    WorktreesRemoved,
 }
 
 impl Scene {
@@ -1343,6 +1345,24 @@ pub(crate) const STATES: &[State] = &[
         G::Worktrees,
         S::WorktreesDemo,
         "The demo repository's worktrees",
+    ),
+    s(
+        "worktrees-removed-dark",
+        G::Worktrees,
+        S::WorktreesRemoved,
+        "Another program removed the worktree of the tab in front: said once, with a way out",
+    ),
+    s(
+        "worktrees-removed-light",
+        G::Worktrees,
+        S::WorktreesRemoved,
+        "The same, light",
+    ),
+    s(
+        "worktrees-removed-message-dark",
+        G::Worktrees,
+        S::WorktreesRemoved,
+        "The same with a commit message typed: it stays until it is copied",
     ),
 ];
 
