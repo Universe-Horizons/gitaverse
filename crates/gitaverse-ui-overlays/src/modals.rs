@@ -514,6 +514,18 @@ fn sync_input(input: &Entity<InputState>, value: &str, window: &mut Window, cx: 
     }
 }
 
+/// [`sync_input`] for a folder's field, which then shows the end of a long path: the folder's
+/// name is there.
+fn sync_folder_input(input: &Entity<InputState>, value: &str, window: &mut Window, cx: &mut App) {
+    if input.read(cx).value().as_ref() != value {
+        sync_input(input, value, window, cx);
+        // The field keeps the offset inside its text.
+        input.update(cx, |state, cx| {
+            state.set_scroll_offset(point(px(f32::MIN), px(0.0)), cx);
+        });
+    }
+}
+
 impl Focusable for Modals {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
