@@ -10,7 +10,7 @@ use gitaverse_application::{
     CancellationClass, CommandCategory, CommitTemplateSource, EntryStatus, OpOutcome, OutputStream,
     SigningStatusFormat,
 };
-use gitaverse_domain::{SignatureState, SubmoduleState};
+use gitaverse_domain::{RepositoryOperationState, SignatureState, SubmoduleState};
 use gitaverse_ports::GpgValidity;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -296,9 +296,23 @@ pub struct WorktreeFlagDto {
     pub reason: Option<String>,
 }
 
+/// Changes that a rebase or a merge with `--autostash` put into a commit that only the worktree
+/// keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetAsideDto {
+    /// The commit.
+    pub commit: String,
+    /// The changed files in it.
+    pub files: Vec<String>,
+}
+
 /// A worktree (TS `WorktreeDto`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the folder"
+)]
 pub struct WorktreeDto {
     /// Its path.
     pub path: String,
@@ -308,6 +322,20 @@ pub struct WorktreeDto {
     /// Its branch (a full ref name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// The branch (a full ref name) that a rebase or a bisect in it goes back to: HEAD is
+    /// detached, and git still refuses that branch elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_branch: Option<String>,
+    /// For a prunable worktree on no branch: the commits that nothing else holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loose_commits: Option<u32>,
+    /// For a prunable worktree: the changes that a rebase or a merge in it set aside; absent
+    /// when that can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_aside: Option<Vec<SetAsideDto>>,
+    /// Another repository stands in its folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub foreign: bool,
     /// A bare repository.
     pub is_bare: bool,
     /// HEAD detached.
@@ -397,6 +425,85 @@ pub struct StashListResult {
 pub struct WorktreeListResult {
     /// The worktrees.
     pub worktrees: Vec<WorktreeDto>,
+}
+
+/// `worktree.changes` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeChangesResult {
+    /// Staged, changed, new and conflicted files, each path once.
+    pub changed: u32,
+}
+
+/// A file that goes with a worktree, as it was when it was named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LostFileDto {
+    /// Where it is, relative to the worktree.
+    pub path: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// When it was last written, in milliseconds since the Unix epoch.
+    pub modified: i64,
+}
+
+/// `worktree.loss` result: what goes with the folder of a worktree. Paths are relative to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the folder"
+)]
+pub struct WorktreeLossDto {
+    /// Its HEAD commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// Its branch (a full ref name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Locked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<WorktreeFlagDto>,
+    /// The folder is not there: removing the worktree only makes git forget it.
+    pub missing: bool,
+    /// Staged files.
+    pub staged: Vec<String>,
+    /// Changed files.
+    pub unstaged: Vec<String>,
+    /// New files.
+    pub untracked: Vec<String>,
+    /// Files with conflicts.
+    pub conflicted: Vec<String>,
+    /// Changed files that git was told not to look at.
+    pub unwatched: Vec<String>,
+    /// The operation in progress.
+    pub operation: RepositoryOperationState,
+    /// Commits that no branch, tag or remote holds once the folder is gone.
+    pub commits: u32,
+    /// Commits that nothing else holds once its branch is deleted as well.
+    pub branch_commits: u32,
+    /// Ignored files that look like local settings, keys or data.
+    pub settings: Vec<String>,
+    /// The other ignored files and folders that no known tool makes; a folder ends with `/`.
+    pub ignored: Vec<String>,
+    /// Those of `ignored` that could not be looked through to their end.
+    pub unread: Vec<String>,
+    /// Ignored files and folders that are build output.
+    pub build: Vec<String>,
+    /// Folders inside it that are repositories of their own.
+    pub nested: Vec<String>,
+    /// Folders inside it that are other worktrees of the repository.
+    pub worktrees: Vec<String>,
+    /// It has submodules, so git removes it only with force.
+    pub has_submodules: bool,
+    /// The repositories of its submodules are stored with it and go too.
+    pub submodule_data: bool,
+    /// Changes that a rebase or a merge set aside and that only the worktree keeps.
+    pub set_aside: Vec<SetAsideDto>,
+    /// It has git settings that hold for it alone.
+    pub own_config: bool,
+    /// The files that are named above, as they were then.
+    pub written: Vec<LostFileDto>,
+    /// A short mark of all of it, build output apart: `agreed` of `worktree.remove`.
+    pub fingerprint: String,
 }
 
 /// `submodule.list` result.

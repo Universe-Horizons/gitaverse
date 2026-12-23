@@ -188,10 +188,13 @@ pub struct Commit {
     pub msg: String,
     /// Author key (into the authors map).
     pub author: String,
-    /// Time column (left to right).
-    pub col: u32,
+    /// Its place in time: the oldest loaded commit is 0.
+    pub seq: u32,
     /// Author time, milliseconds since the Unix epoch (TS `ts`).
     pub ts: i64,
+    /// Committer time, milliseconds since the Unix epoch, where the core reports it
+    /// ([`Commit::committed_at`]).
+    pub committed: Option<i64>,
     /// Tag names at this commit.
     pub tags: Vec<String>,
     /// Message body.
@@ -204,6 +207,32 @@ pub struct Commit {
     pub churn: Option<Churn>,
     /// Real repositories: `Some(true)` when the signature verified as good.
     pub signed: Option<bool>,
+}
+
+/// What stands for the summary of a commit without a message.
+const NO_MESSAGE: &str = "(no message)";
+
+impl Commit {
+    /// Its summary, or words that say that it has none.
+    pub fn summary(&self) -> &str {
+        if self.has_message() {
+            &self.msg
+        } else {
+            NO_MESSAGE
+        }
+    }
+
+    /// Whether it has a summary (`git commit --allow-empty-message` makes one without).
+    pub fn has_message(&self) -> bool {
+        !self.msg.trim().is_empty()
+    }
+
+    /// When it was committed, milliseconds since the Unix epoch: the graph's Time column and
+    /// its days. A rebase renews this time and keeps the author's, so only this one follows
+    /// the order of the graph. The author's time stands in where the committer's is not known.
+    pub fn committed_at(&self) -> i64 {
+        self.committed.unwrap_or(self.ts)
+    }
 }
 
 /// What a real repository loads for a commit after its history (its details when it is
@@ -239,11 +268,11 @@ pub enum LaneKind {
     Detached,
     /// `merged`: merged branches and history no branch reaches.
     Merged,
-    /// `overflow`: branches beyond the lane budget sharing a row.
+    /// `overflow`: branches beyond the lane budget sharing a lane.
     Overflow,
 }
 
-/// A horizontal lane of the graph: one branch (TS `Lane`).
+/// A lane of the graph: one branch, drawn as a vertical line (TS `Lane`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct Lane {
     /// Branch name.
@@ -269,19 +298,23 @@ pub struct Lane {
     pub ref_name: Option<String>,
     /// Real repositories: what the lane is.
     pub kind: Option<LaneKind>,
-    /// Every name on a shared row (merged or overflow), oldest first; empty for a lane of one
+    /// Every name on a shared lane (merged or overflow), oldest first; empty for a lane of one
     /// branch. The tooltip, the accessible description and Go to branch read it.
     pub names: Vec<String>,
-    /// A row of merged history: the newest commit of each name in [`names`](Self::names), in
+    /// A lane of merged history: the newest commit of each name in [`names`](Self::names), in
     /// the same order (Go to branch goes there); empty for any other lane.
     pub tips: Vec<String>,
-    /// A row of merged history with several names: each commit's index into
+    /// A lane of merged history with several names: each commit's index into
     /// [`names`](Self::names), so a commit is named after its own chain (the details header,
     /// the star's accessible name); empty otherwise.
     pub chain_of: BTreeMap<String, usize>,
-    /// What the row's second line says in place of ahead/behind (`merged`, `not on a
+    /// What a pill's tooltip says in place of ahead/behind (`merged`, `not on a
     /// branch`, `3 more remote branches`).
     pub note: Option<String>,
+    /// The branch's newest commit was not among the commits a repository opens with. A main line
+    /// that turns up later stands where any branch would
+    /// ([`History`](crate::history::History)): at the far left it would push every other lane aside.
+    pub past_first_page: bool,
 }
 
 /// A stash, shown as a marker on its base commit (TS `Stash`).

@@ -1,6 +1,6 @@
-//! The capture harness of the Architecture view: pictures of the desktop window drawn off
-//! screen, one PNG per state, and `index.html` beside them (a review aid; it judges nothing
-//! unless `--check`).
+//! The capture harness of the Architecture view and of the commit graph: pictures of the desktop
+//! window drawn off screen, one PNG per state, and `index.html` beside them (a review
+//! aid; it judges nothing unless `--check`).
 //!
 //! ```text
 //! cargo run -p gitaverse-desktop --example arch_shots -- --out <folder> [--model <architecture.json>]
@@ -13,8 +13,8 @@
 //! system (`gpui_apple::AppleTextSystem`) and the Metal headless renderer of
 //! `gpui_platform::current_headless_renderer`, which renders a frame's scene to an image without
 //! presenting it. No window server is asked, so it works with the screen locked or asleep, and
-//! nothing reaches the screen, the pointer or the keyboard: the one click and the one pointer
-//! move are handed to the off-screen window object (`Window::dispatch_event`). The window has
+//! nothing reaches the screen, the pointer or the keyboard: the clicks, the pointer moves and
+//! the scrolling are handed to the off-screen window object (`Window::dispatch_event`). The window has
 //! the app's default size (`WINDOW_SIZE`) at scale factor 2, the app's assets and fonts, and the
 //! built-in demo repository, whose model holds all ten kinds, a baseline and ages. Each state is
 //! set through the store's own actions (the ones the pointer and the keys call) on a fake clock,
@@ -64,6 +64,8 @@ mod checks;
 mod driver;
 #[cfg(target_os = "macos")]
 mod fixtures;
+#[cfg(target_os = "macos")]
+mod garden;
 #[cfg(target_os = "macos")]
 mod index;
 #[cfg(target_os = "macos")]

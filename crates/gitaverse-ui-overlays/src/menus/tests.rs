@@ -73,6 +73,7 @@ fn the_demo_commit_menu() {
         [
             "Checkout this commit",
             "Create branch here",
+            "New worktree from here…",
             "Create tag here",
             "—",
             "Cherry-pick onto develop",
@@ -89,9 +90,9 @@ fn the_demo_commit_menu() {
     );
     let danger: Vec<bool> = entries.iter().map(MenuEntry::danger).collect();
     assert_eq!(danger.iter().filter(|d| **d).count(), 2);
-    assert!(entries[6].danger() && entries[10].danger());
+    assert!(entries[7].danger() && entries[11].danger());
     // A develop commit rebases onto main, any other onto develop.
-    let MenuEntry::Item { action, .. } = &entries[9] else {
+    let MenuEntry::Item { action, .. } = &entries[10] else {
         panic!("not an item");
     };
     assert_eq!(
@@ -101,11 +102,11 @@ fn the_demo_commit_menu() {
             onto: lane::MAIN
         }
     );
-    let MenuEntry::Item { keys, .. } = &entries[12] else {
+    let MenuEntry::Item { keys, .. } = &entries[13] else {
         panic!("not an item");
     };
     assert_eq!(*keys, "Ctrl Shift C");
-    let MenuEntry::Item { action, .. } = &entries[13] else {
+    let MenuEntry::Item { action, .. } = &entries[14] else {
         panic!("not an item");
     };
     assert_eq!(
@@ -125,6 +126,7 @@ fn the_real_commit_menu_offers_only_connected_actions() {
         [
             "Checkout this commit",
             "Create branch here",
+            "New worktree from here…",
             "—",
             "Cherry-pick onto main",
             "Revert commit",
@@ -143,6 +145,7 @@ fn the_demo_branch_menu() {
         labels(&entries),
         [
             "Checkout fix/crlf-diff",
+            "Open in a new worktree…",
             "Merge into develop",
             "Rebase fix/crlf-diff onto main",
             "Interactive rebase onto develop…",
@@ -162,7 +165,7 @@ fn the_demo_branch_menu() {
     );
     let mut hidden = demo();
     hidden.hidden.insert(lane::CRLF, true);
-    assert_eq!(branch_menu(&hidden, lane::CRLF)[10].label(), Some("Show"));
+    assert_eq!(branch_menu(&hidden, lane::CRLF)[11].label(), Some("Show"));
     assert_eq!(branch_menu(&s, 99), []);
 }
 
@@ -178,6 +181,7 @@ fn the_real_branch_menu_depends_on_head_and_kind() {
         labels(&real_branch_menu(&s, lane::CRLF)),
         [
             "Checkout fix/crlf-diff",
+            "Open in a new worktree…",
             "Merge fix/crlf-diff into main",
             "Rebase main onto fix/crlf-diff",
             "—",
@@ -190,7 +194,16 @@ fn the_real_branch_menu_depends_on_head_and_kind() {
     );
     assert_eq!(
         labels(&real_branch_menu(&s, lane::MAIN)),
-        ["—", "Push", "Pull", "—", "Hide", "Solo", "Copy branch name"]
+        [
+            "New worktree from here…",
+            "—",
+            "Push",
+            "Pull",
+            "—",
+            "Hide",
+            "Solo",
+            "Copy branch name"
+        ]
     );
     // Merged history: no checkout, merge or rebase; a remote lane: no delete.
     assert_eq!(
@@ -208,9 +221,10 @@ fn the_real_branch_menu_depends_on_head_and_kind() {
         ]
     );
     assert_eq!(
-        labels(&real_branch_menu(&s, lane::OAUTH))[..3],
+        labels(&real_branch_menu(&s, lane::OAUTH))[..4],
         [
             "Checkout feature/oauth-login",
+            "Open in a new worktree…",
             "Merge feature/oauth-login into main",
             "Rebase main onto feature/oauth-login"
         ]
@@ -308,7 +322,10 @@ fn the_open_menu_and_its_title() {
         context_title(&s),
         format!("{} · {}", short_sha(&c.id), c.msg)
     );
-    assert_eq!(context_entries(&s).len(), 14);
+    let entries = context_entries(&s);
+    let more = format!("More for {}…", s.lane_name(c.lane));
+    assert_eq!(entries.last().and_then(MenuEntry::label), Some(&*more));
+    assert_eq!(entries[..15], commit_menu(&s, &c.id));
     s.ctx = Some(Ctx {
         x: 0.0,
         y: 0.0,
@@ -322,6 +339,179 @@ fn the_open_menu_and_its_title() {
         context_entries(&s).last().and_then(MenuEntry::label),
         Some("Copy branch name")
     );
+}
+
+fn action_of<'a>(entries: &'a [MenuEntry], label: &str) -> &'a MenuAction {
+    entries
+        .iter()
+        .find_map(|e| match e {
+            MenuEntry::Item {
+                label: l, action, ..
+            } if l == label => Some(action),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no entry {label}"))
+}
+
+/// Why the entry `label` is off.
+fn off(entries: &[MenuEntry], label: &str) -> Option<String> {
+    entries.iter().find_map(|e| match e {
+        MenuEntry::Item { label: l, off, .. } if l == label => off.clone(),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_branch_of_the_left_panel_has_its_own_menu() {
+    let mut s = real(demo());
+    let local = |name: &str, current| gitaverse_ui_model::LocalBranch {
+        name: name.to_owned(),
+        at: String::new(),
+        current,
+        upstream: None,
+        ahead: 0,
+        behind: 0,
+        lane: None,
+    };
+    s.repo.as_mut().unwrap().branches = vec![local("main", true), local("fix/tax", false)];
+    let menu = |name: &str, remote: Option<&str>| {
+        let branch = BranchMenu {
+            x: 1.0,
+            y: 2.0,
+            name: name.to_owned(),
+            remote: remote.map(str::to_owned),
+        };
+        branch_row_menu(&s, &branch)
+    };
+    assert_eq!(
+        action_of(&menu("main", None), "New worktree from here…"),
+        &MenuAction::NewWorktreeAt("main".to_owned())
+    );
+    assert_eq!(
+        labels(&menu("main", None)),
+        ["New worktree from here…", "Copy branch name"]
+    );
+    assert_eq!(
+        action_of(&menu("fix/tax", None), "Copy branch name"),
+        &MenuAction::CopyText("fix/tax".to_owned())
+    );
+    assert_eq!(
+        action_of(&menu("fix/tax", None), "Delete branch…"),
+        &MenuAction::DeleteBranch("fix/tax".to_owned())
+    );
+    // Only a local branch is deleted.
+    assert!(!labels(&menu("topic", Some("origin"))).contains(&"Delete branch…"));
+    let new = "Open in a new worktree…";
+    assert_eq!(
+        action_of(&menu("fix/tax", None), new),
+        &MenuAction::NewWorktreeFor("fix/tax".to_owned())
+    );
+    // A remote branch stands for its local one, and gets one when there is none.
+    let remote = menu("fix/tax", Some("origin"));
+    assert_eq!(
+        action_of(&remote, new),
+        &MenuAction::NewWorktreeFor("fix/tax".to_owned())
+    );
+    assert_eq!(
+        action_of(&remote, "Checkout origin/fix/tax"),
+        &MenuAction::CheckoutBranch("fix/tax".to_owned())
+    );
+    assert_eq!(
+        action_of(&menu("topic", Some("origin")), new),
+        &MenuAction::NewWorktreeFor("origin/topic".to_owned())
+    );
+}
+
+#[test]
+fn a_branch_goes_to_its_worktree_or_gets_one() {
+    let mut s = demo();
+    s.lanes[lane::OAUTH].kind = Some(LaneKind::Local);
+    // Another folder has it: its worktree opens.
+    let open = action_of(&branch_menu(&s, lane::OAUTH), "Open its worktree").clone();
+    let MenuAction::Worktree { action, path } = open else {
+        panic!("a worktree action");
+    };
+    assert_eq!(action, WorktreeAction::Open);
+    assert!(path.ends_with("/gitaverse-demo-oauth"));
+    // Until then git refuses to check it out or delete it here.
+    for menu in [
+        branch_menu(&s, lane::OAUTH),
+        real_branch_menu(&s, lane::OAUTH),
+    ] {
+        for label in ["Checkout feature/oauth-login", "Delete branch…"] {
+            assert_eq!(
+                off(&menu, label).as_deref(),
+                Some("Checked out in gitaverse-demo-oauth"),
+                "{label}"
+            );
+        }
+    }
+    let free = branch_menu(&s, lane::CRLF);
+    assert_eq!(off(&free, "Delete branch…"), None);
+    // The branch here can't be in a second folder, but a new one can start at it.
+    assert_eq!(
+        action_of(&branch_menu(&s, lane::DEVELOP), "New worktree from here…"),
+        &MenuAction::NewWorktreeAt("develop".to_owned())
+    );
+    // A remote branch stands for its local one when there is one.
+    let mut s = real(demo());
+    s.head = lane::MAIN;
+    s.lanes[lane::CRLF].kind = Some(LaneKind::Remote);
+    s.lanes[lane::CRLF].name = "origin/fix/crlf-diff".to_owned();
+    let of = |s: &AppState| {
+        action_of(&real_branch_menu(s, lane::CRLF), "Open in a new worktree…").clone()
+    };
+    assert_eq!(
+        of(&s),
+        MenuAction::NewWorktreeFor("origin/fix/crlf-diff".to_owned())
+    );
+    let branches = &mut s.repo.as_mut().unwrap().branches;
+    branches.push(gitaverse_ui_model::LocalBranch {
+        name: "fix/crlf-diff".to_owned(),
+        at: String::new(),
+        current: false,
+        upstream: None,
+        ahead: 0,
+        behind: 0,
+        lane: None,
+    });
+    assert_eq!(
+        of(&s),
+        MenuAction::NewWorktreeFor("fix/crlf-diff".to_owned())
+    );
+}
+
+#[test]
+fn the_menu_of_a_worktree_says_what_is_off_and_why() {
+    let mut s = demo();
+    let rows = s.worktree_rows().unwrap();
+    let main = rows.list[0].path.clone();
+    s.worktree_menu = Some(gitaverse_ui_model::WorktreeMenu {
+        x: 1.0,
+        y: 2.0,
+        path: main,
+    });
+    assert_eq!(context_title(&s), "gitaverse-demo");
+    let entries = context_entries(&s);
+    assert_eq!(
+        labels(&entries),
+        [
+            "Open",
+            "Open in terminal",
+            "Reveal in file browser",
+            "Copy path",
+            "—",
+            "Lock",
+            "Remove…"
+        ]
+    );
+    let off = |e: &MenuEntry| match e {
+        MenuEntry::Item { off, .. } => off.clone(),
+        MenuEntry::Separator => None,
+    };
+    assert_eq!(off(&entries[0]).as_deref(), Some("This tab shows it"));
+    assert_eq!(off(&entries[3]), None);
+    assert!(entries[6].danger() && off(&entries[6]).is_some());
 }
 
 #[test]
@@ -368,6 +558,19 @@ fn the_drop_menu_offers_merge_rebase_and_pr() {
         drop_rows(&s).unwrap().1[2].sub,
         "Conflicts expected in 1 file"
     );
+    // In a repository, a branch that another folder has can't be merged into or rebased here.
+    s.drop = Some(Drop {
+        src: lane::OAUTH,
+        dst: lane::DEVELOP,
+        x: 0.0,
+        y: 0.0,
+    });
+    assert!(drop_rows(&s).unwrap().1[2].sub.starts_with("Replays"));
+    let active = s.active;
+    s.tabs[active].repo_id = Some("r1".to_owned());
+    let rows = drop_rows(&s).unwrap().1;
+    assert_eq!(rows[1].sub, "Creates a merge commit on develop");
+    assert_eq!(rows[2].sub, "Checked out in gitaverse-demo-oauth");
     s.drop = Some(Drop {
         src: 42,
         dst: lane::MAIN,
@@ -429,6 +632,16 @@ fn actions_run_on_the_store() {
     );
     assert_eq!(store.state().modal, Some(Modal::PullRequest));
     assert_eq!(store.state().pr_form.src, lane::CRLF);
+    store.close_modal();
+
+    run_menu_action(&store, &MenuAction::NewWorktreeAt(c.id.clone()));
+    assert_eq!(store.state().modal, Some(Modal::NewWorktree));
+    assert_eq!(store.state().new_worktree.as_ref().unwrap().start, c.id);
+    store.close_modal();
+    run_menu_action(&store, &MenuAction::NewWorktreeFor("main".to_owned()));
+    let form = store.state().new_worktree.clone().unwrap();
+    assert!(!form.new_branch);
+    assert_eq!(form.branch, "main");
     store.close_modal();
 
     run_menu_action(&store, &MenuAction::Solo(lane::MAIN));

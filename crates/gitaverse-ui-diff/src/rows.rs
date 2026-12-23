@@ -13,6 +13,7 @@ use gitaverse_ui_model::{
     AppState, DiffLine, DiffMode, FileArea, FileSource, Hunk, LineKind, Segment, SelectedFile,
     Selection,
 };
+use gitaverse_ui_theme::widgets::key_label;
 
 /// The diff the view shows for `f` (TS `hunks`): the core's diff for a real repository (while
 /// it reloads, the previous diff of the same file and side; empty while another file's diff
@@ -100,8 +101,11 @@ pub fn history_toast(path: &str) -> String {
 /// The toast of the external diff tool chip.
 pub const MELD_TOAST: &str = "Opened in Meld";
 
-/// The hint under the empty state.
-pub const EMPTY_HINT: &str = "J / K lanes · H / L time · Ctrl+G go to branch";
+/// The hint under the empty state, its keys as this platform writes them.
+pub fn empty_hint() -> String {
+    let branch = key_label("Ctrl+G");
+    format!("J / K commits · H / L lanes · {branch} go to branch")
+}
 
 /// The empty state's message.
 pub const EMPTY_TEXT: &str = "Select a file to see its changes";

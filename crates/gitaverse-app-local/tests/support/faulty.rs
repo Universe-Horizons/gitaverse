@@ -1097,6 +1097,18 @@ impl WorktreePort for FaultyWorktreePort {
         self.inner.unlock(repo, path, opts)
     }
 
+    fn forget<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        path: &'a RepoPath,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        if let Some(e) = self.state.tick() {
+            return Box::pin(std::future::ready(Err(e)));
+        }
+        self.inner.forget(repo, path, opts)
+    }
+
     fn prune<'a>(
         &'a self,
         repo: &'a RepositoryInfo,

@@ -8,11 +8,13 @@ mod common;
 
 use common::{advance, bounds, click, demo, press, scroll, settle, shop, shown, tab, type_text};
 use gitaverse_ui_model::demo::lane;
+use gitaverse_ui_model::panels::Panel;
+use gitaverse_ui_model::worktrees::WORKTREES_SECTION;
 use gitaverse_ui_model::{AppState, Modal, PullMode, RightPanelMode, Selection, ThemeKind};
 use gitaverse_ui_panels::left_panel::tree_row_id;
 use gitaverse_ui_panels::tree::TreeItem;
 use gitaverse_ui_theme::theme;
-use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
+use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext, point, px};
 
 /// The lanes the graph shows (what `.lane-row` counted in TS).
 fn lane_rows(s: &AppState) -> usize {
@@ -114,9 +116,54 @@ fn pull_request_panel_opens_from_the_left_panel(cx: &mut TestAppContext) {
     );
 }
 
+/// The narrowest left panel gives the room of a row's buttons to its name: they show for the row
+/// in use, and where one of them is on.
+#[gpui::test]
+fn a_narrow_left_panel_shows_the_buttons_of_the_row_in_use(cx: &mut TestAppContext) {
+    let (f, view, window) = demo(cx);
+    let eye = "icon-button-tree-row-b3-visibility";
+    let target = "icon-button-tree-row-b3-my_location";
+    assert!(shown(window, eye) && shown(window, target));
+    f.store.set_panel_size(Panel::Left, Some(160.0));
+    window.run_until_parked();
+    assert!(!shown(window, eye) && !shown(window, target));
+
+    let row = bounds(window, "tree-row-b3").unwrap().center();
+    window.simulate_mouse_move(row, None, Modifiers::none());
+    window.run_until_parked();
+    assert!(shown(window, eye) && shown(window, target), "pointed at");
+    click(window, eye);
+    assert_eq!(f.state().hidden.get(&3), Some(&true));
+    window.simulate_mouse_move(point(px(700.0), px(500.0)), None, Modifiers::none());
+    window.update(gpui::Window::blur);
+    window.run_until_parked();
+    let off = "icon-button-tree-row-b3-visibility_off";
+    assert!(shown(window, off), "a hidden branch says so");
+    assert!(!shown(window, target));
+
+    // The keyboard: the row's buttons are the next stops after the row.
+    let left = view.read_with(window, |v, _| v.left.clone());
+    window.update(|w, cx| left.update(cx, |l, cx| l.focus_filter(w, cx)));
+    let mut steps = 0;
+    while !shown(window, target) {
+        window.update(gpui::Window::focus_next);
+        window.run_until_parked();
+        steps += 1;
+        assert!(steps < 20, "Tab reaches the row");
+    }
+    window.update(gpui::Window::focus_next);
+    window.run_until_parked();
+    assert!(shown(window, target), "its button has the focus");
+    press(window, "enter");
+    assert_eq!(f.state().hidden.get(&3), Some(&false));
+}
+
 #[gpui::test]
 fn left_panel_filters_collapses_and_hides_lanes(cx: &mut TestAppContext) {
     let (f, view, window) = demo(cx);
+    // High enough for the rows down to the tags.
+    window.simulate_resize(gpui::size(px(1440.0), px(1100.0)));
+    window.run_until_parked();
     let left = view.read_with(window, |v, _| v.left.clone());
     window.update(|w, cx| left.update(cx, |l, cx| l.focus_filter(w, cx)));
     type_text(window, "oauth");
@@ -306,7 +353,7 @@ fn pull_and_push_run_in_the_demo(cx: &mut TestAppContext) {
 fn toolbar_labels_hide_in_narrow_windows(cx: &mut TestAppContext) {
     let (_f, _view, window) = demo(cx);
     let wide = bounds(window, "tool-fetch").unwrap().size.width;
-    window.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(900.0)));
+    window.simulate_resize(gpui::size(px(1200.0), px(900.0)));
     window.run_until_parked();
     let narrow = bounds(window, "tool-fetch").unwrap().size.width;
     // At or below 1240 px the labels go (`.nh`).
@@ -450,8 +497,8 @@ fn section_actions_run_without_collapsing(cx: &mut TestAppContext) {
     assert_eq!(f.state().collapsed.get("Remote"), None);
     click(window, "sec-Local");
     click(window, "sec-Remote");
-    click(window, "sec-Worktrees");
-    assert!(shown(window, "tree-row-wt"));
+    click(window, "sec-Submodules");
+    assert!(shown(window, "tree-row-sm"));
 }
 
 #[gpui::test]
@@ -475,9 +522,12 @@ fn arrow_keys_move_through_the_tree(cx: &mut TestAppContext) {
     let (f, view, window) = demo(cx);
     let left = view.read_with(window, |v, _| v.left.clone());
     window.update(|w, cx| left.update(cx, |l, cx| l.focus_filter(w, cx)));
-    // Tab leaves the filter for the Local header; Down moves through headers and rows (the
-    // row tools stay on Tab), skipping folders.
+    // Tab leaves the filter for the first header, of the worktrees, which Space closes. Down
+    // moves through headers and rows (the row tools stay on Tab), skipping folders.
     tab(window);
+    press(window, "space");
+    assert_eq!(f.state().collapsed.get(WORKTREES_SECTION), Some(&true));
+    press(window, "down");
     press(window, "down");
     press(window, "enter");
     let develop = gitaverse_ui_model::graph::head_of(&f.state().commits, lane::DEVELOP)
@@ -641,7 +691,23 @@ fn the_description_placeholder_wraps_and_lets_clicks_through(cx: &mut TestAppCon
     type_text(window, "x");
     assert_eq!(f.state().desc, "x");
     assert!(!shown(window, "desc-placeholder"));
-    assert!(placeholder.size.width > gpui::px(0.0));
+    assert!(placeholder.size.width > px(0.0));
+}
+
+#[gpui::test]
+fn a_commit_without_a_message_has_a_title(cx: &mut TestAppContext) {
+    let (f, _view, window) = demo(cx);
+    f.store.update(|s| {
+        let mut commits = s.commits.to_vec();
+        for c in commits.iter_mut().filter(|c| c.id == "c24") {
+            c.msg.clear();
+        }
+        s.commits = commits.into();
+        true
+    });
+    f.store.select("c24");
+    settle(window, &f);
+    assert!(shown(window, "commit-title:(no message)"));
 }
 
 #[gpui::test]
@@ -707,9 +773,11 @@ fn the_pull_request_panel_closes_and_checks_the_branch_out(cx: &mut TestAppConte
     let (f, _view, window) = demo(cx);
     click(window, "tree-row-pr42");
     click(window, "button-pr-worktree");
-    assert!(f.toasts().contains(
-        &"Created worktree ../gitaverse-demo-pr-42 and opened it in a new tab".to_owned()
-    ));
+    assert!(
+        f.toasts().contains(
+            &"Worktrees need a real repository — this is the demo repository.".to_owned()
+        )
+    );
     click(window, "icon-button-close-pr");
     assert_eq!(f.state().rp, RightPanelMode::Auto);
     assert!(shown(window, "working-changes"));

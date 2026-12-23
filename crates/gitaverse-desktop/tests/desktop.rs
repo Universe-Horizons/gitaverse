@@ -140,16 +140,26 @@ fn tab_on_the_start_screen_skips_what_the_screen_covers(cx: &mut TestAppContext)
     assert!(w.has("palette-trigger") && w.has("graph-canvas"));
 }
 
-/// TS `.graph-area { max-height: 62% }` of `.main`: the graph area alone (not its header)
-/// takes 62 % of the main column when the history is taller than that.
+/// TS `.graph-area { max-height: 62% }` of `.main`, a little more here: the graph's line of
+/// titles and its rows (not its header) take 65 % of the main column when the history is taller
+/// than that, and only the height of the rows when they are fewer: the bottom pane has the rest.
 #[gpui::test]
-fn the_graph_area_takes_62_percent_of_the_main_column(cx: &mut TestAppContext) {
+fn the_graph_area_takes_65_percent_of_the_main_column(cx: &mut TestAppContext) {
     let mut w = demo(cx);
     let main = w.must("main");
+    // The lane of HEAD alone is a few rows.
+    let head = w.st().head;
+    w.store.toggle_solo(head);
+    w.settle();
+    let rows = w.must("graph-area").size.height;
+    assert!(rows < main.size.height * 0.6, "they all fit: {rows}");
+    w.store.toggle_solo(head);
+    w.settle();
     let area = w.must("graph-area");
-    let expected = f32::from(main.size.height) * 0.62;
+    let titles = w.must("graph-titles").size.height;
+    let expected = f32::from(main.size.height) * 0.65;
     assert!(
-        (f32::from(area.size.height) - expected).abs() <= 1.0,
+        (f32::from(area.size.height + titles) - expected).abs() <= 1.0,
         "graph area {:?}, main {:?}",
         area.size,
         main.size
@@ -198,18 +208,20 @@ fn folders_dropped_on_the_window_open_as_tabs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn lanes_dragged_onto_lanes_still_reach_them_while_folders_can_be_dropped(cx: &mut TestAppContext) {
+fn branches_dragged_onto_branches_still_reach_them_while_folders_can_be_dropped(
+    cx: &mut TestAppContext,
+) {
     let mut w = real(cx, FakeBridge::new());
     let opening = w.store.open_repository("/home/ana/code/shop");
     w.store.spawn(opening);
     w.settle();
-    let from = w.must("lane-row-1").center();
-    let to = w.must("lane-row-0").center();
+    let names: Vec<String> = w.st().lanes.iter().map(|l| l.name.clone()).collect();
+    let from = w.must(&format!("branch-{}", names[1])).center();
+    let to = w.must(&format!("branch-{}", names[0])).center();
     w.window
         .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     for k in 1..=8_u8 {
-        let t = f32::from(k) / 8.0;
-        let at = point(from.x, from.y + (to.y - from.y) * t);
+        let at = from + (to - from) * (f32::from(k) / 8.0);
         w.window
             .simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
         w.settle();
@@ -304,32 +316,33 @@ fn ctrl_g_from_a_field_goes_to_a_branch(cx: &mut TestAppContext) {
     assert_eq!(lane, Some(gitaverse_ui_model::demo::lane::OAUTH));
 }
 
-/// Rust addition: a focused lane row takes Enter itself (it goes to the lane's newest commit);
-/// the window's Enter does not commit the working changes too.
+/// Rust addition: the focused row "Load older commits" takes Enter itself; the window's Enter does
+/// not commit the working changes too.
 #[gpui::test]
-fn enter_on_a_focused_lane_row_does_not_commit(cx: &mut TestAppContext) {
+fn enter_on_the_row_that_loads_older_commits_does_not_commit(cx: &mut TestAppContext) {
     let mut w = demo(cx);
-    let head = w.st().head;
-    let k = w
-        .st()
-        .visible_lanes()
-        .iter()
-        .position(|&l| l == head)
-        .unwrap();
-    // A click focuses the row (and selects the lane's newest commit).
-    w.click(&format!("lane-row-{k}"));
-    let tip = w.st().sel.clone();
-    assert_ne!(tip, Selection::Wip);
-    w.store.update(|s| {
-        s.sel = Selection::Wip;
-        true
-    });
-    let toasts = w.toasts();
+    w.store.select_wip();
+    w.scroll_rows_to("load-older");
+    // The graph, then the row in it.
+    let graph = w
+        .view
+        .read_with(w.window, |v, _| v.universe().clone())
+        .read_with(w.window, gpui::Focusable::focus_handle);
+    w.window.update(|window, cx| window.focus(&graph, cx));
+    w.keys("tab");
+    let (loaded, toasts) = (w.st().loaded, w.toasts());
     w.press("enter");
+    w.advance(2000);
     let st = w.st();
     assert!(st.hook.is_none(), "no commit started");
-    assert_eq!(w.toasts(), toasts, "no commit message either");
-    assert_eq!(st.sel, tip, "the row went to its newest commit");
+    assert!(st.loaded > loaded, "older commits came");
+    assert!(
+        !w.toasts()
+            .iter()
+            .any(|t| !toasts.contains(t) && t.to_lowercase().contains("commit message")),
+        "{:?}",
+        w.toasts()
+    );
 }
 
 #[gpui::test]

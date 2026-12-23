@@ -17,7 +17,7 @@ use gpui::{
 
 use crate::chrome::{
     close_tab_label, profile_color, profile_incomplete, profile_initials, profile_label,
-    profile_name, profile_title, tab_key, tab_title,
+    profile_name, profile_title, tab_key, tab_title, worktree_of, worktree_tab_title,
 };
 use crate::sizes;
 
@@ -90,11 +90,25 @@ impl Render for TitleBar {
                 let id = SharedString::from(format!("repo-tab-{}", tab.id));
                 let activate = store.clone();
                 let close = store.clone();
-                // A folder without git: a plain folder glyph instead of the dot.
-                let dot = if tab.kind == TabKind::Folder {
-                    Icon::new(IconName::Folder)
-                        .size(gitaverse_ui_theme::metrics::icon::SMALL)
-                        .color(tab_dot(tab.kind, &t))
+                // A folder without git and a linked worktree have a glyph instead of the dot.
+                let worktree = s.worktree_tab_of(i);
+                let glyph = match (tab.kind, worktree) {
+                    (TabKind::Folder, _) => Some(IconName::Folder),
+                    (_, Some(_)) => Some(IconName::Worktree),
+                    _ => None,
+                };
+                let title =
+                    worktree.map_or_else(|| tab_title(tab), |of| worktree_tab_title(tab, of));
+                let dot = if let Some(glyph) = glyph {
+                    let selector = format!("tab-glyph-{}-{}", glyph.as_str(), tab.id);
+                    div()
+                        .debug_selector(move || selector)
+                        .flex_none()
+                        .child(
+                            Icon::new(glyph)
+                                .size(gitaverse_ui_theme::metrics::icon::SMALL)
+                                .color(tab_dot(tab.kind, &t)),
+                        )
                         .into_any_element()
                 } else {
                     div()
@@ -123,10 +137,11 @@ impl Render for TitleBar {
                     .id(SharedString::from(format!("repo-tab-tip-{}", tab.id)))
                     .flex()
                     .min_w_0()
-                    .tooltip(tooltip(tab_title(tab)))
+                    .tooltip(tooltip(title))
                     .child(
                         Tab::new(id, tab.name.clone())
                             .active(i == s.active)
+                            .when_some(worktree, |tab, of| tab.description(worktree_of(of)))
                             .leading(dot)
                             .trailing(key)
                             .trailing(close_button)

@@ -1,8 +1,8 @@
 //! The left panel's tree, computed from the state without GPUI (TS `LeftPanel.tsx`:
 //! `buildSections`, `buildRealSections`, `grouped`, `branchRow` and the filter).
 //!
-//! A [`Section`] is a collapsible group (Local, Remote, Pull requests, Tags, Stashes and, in the
-//! demo, Worktrees and Submodules) of [`Row`]s. What a click does is data ([`RowAction`]),
+//! A [`Section`] is a collapsible group (Worktrees, Local, Remote, Pull requests, Tags, Stashes
+//! and, in the demo, Submodules) of [`Row`]s. What a click does is data ([`RowAction`]),
 //! resolved against the state when the tree is built, as the TS closures captured it; the view
 //! runs it on the store ([`crate::left_panel`]).
 
@@ -11,13 +11,21 @@ use std::collections::HashSet;
 
 use gitaverse_ui_model::demo::lane;
 use gitaverse_ui_model::graph::head_of;
-use gitaverse_ui_model::{AppState, BranchRef};
+use gitaverse_ui_model::worktrees::{MAIN_FOLDER_SECTION, WORKTREES_SECTION};
+use gitaverse_ui_model::{AppState, BranchRef, Worktree};
 use gitaverse_ui_theme::IconName;
 
 /// The indent of a top-level row, in pixels (TS `paddingLeft: 14`).
 pub const INDENT: u16 = 14;
 /// The extra indent of a row inside a folder (TS `base + 16`).
 pub const INDENT_STEP: u16 = 16;
+
+/// What the Worktrees section says while the repository has only its main folder.
+pub const NO_WORKTREES: &str = "Work on two branches at once, each in its own folder.";
+/// The link under it.
+pub const NEW_WORKTREE_LINK: &str = "New worktree…";
+/// What a branch without an upstream says after its name.
+const ONLY_LOCAL: &str = "local";
 
 /// The CSS colour strings the rows use (the view resolves them with
 /// `gitaverse_ui_theme::css_color`).
@@ -66,6 +74,10 @@ pub enum RowAction {
     Fetch,
     /// Stash all changes.
     Stash,
+    /// Open the worktree in this folder in its tab (Rust addition, F-066).
+    OpenWorktree(String),
+    /// Open the "New worktree" dialog.
+    NewWorktree,
 }
 
 impl RowAction {
@@ -77,6 +89,22 @@ impl RowAction {
     }
 }
 
+/// The menu of a row: a right click or Shift+F10 opens it (Rust addition, F-066).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowMenu {
+    /// Of the worktree in this folder.
+    Worktree(String),
+    /// Of a branch of a real repository.
+    Branch {
+        /// Its name, without its remote's.
+        name: String,
+        /// Its remote; `None` for a local one.
+        remote: Option<String>,
+    },
+    /// Of a branch lane of the demo.
+    Lane(usize),
+}
+
 /// A small button at the end of a row (hide, solo, pop, drop).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowTool {
@@ -86,8 +114,24 @@ pub struct RowTool {
     pub title: String,
     /// Its colour (a CSS colour string).
     pub color: String,
+    /// It has changed the graph (a hidden or a solo branch): it shows also where the panel has
+    /// room for the name only.
+    pub on: bool,
     /// What it does.
     pub action: RowAction,
+}
+
+/// The marks of a worktree's row (Rust addition, F-066); the row's tooltip says them in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeMarks {
+    /// The tab in front shows it.
+    pub shown: bool,
+    /// Its changed files.
+    pub changes: u32,
+    /// It is locked.
+    pub locked: bool,
+    /// Its folder can't be used.
+    pub missing: bool,
 }
 
 /// A row of the tree (TS `Row`).
@@ -109,6 +153,9 @@ pub struct Row {
     pub icon_color: String,
     /// The text.
     pub label: String,
+    /// The length in bytes of the start of a worktree's name that is the main folder's name: it
+    /// tells no rows apart, so it is drawn quiet and cut first. 0 on every other row.
+    pub shared_start: usize,
     /// Bold (the checked-out branch).
     pub bold: bool,
     /// Text on the right (`↑1 ↓0`, `local`, `#42`).
@@ -129,6 +176,12 @@ pub struct Row {
     pub on_double: Option<RowAction>,
     /// The lane highlighted in the graph while the pointer is over the row.
     pub hover_lane: Option<usize>,
+    /// Its menu.
+    pub menu: Option<RowMenu>,
+    /// A branch that another worktree uses: a small worktree mark.
+    pub elsewhere: bool,
+    /// A worktree's marks; `None` on every other row.
+    pub worktree: Option<WorktreeMarks>,
 }
 
 impl Row {
@@ -146,8 +199,10 @@ impl Row {
 /// A collapsible group of rows (TS `Section`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
-    /// The title (also the key of `AppState::collapsed`).
+    /// The title.
     pub title: &'static str,
+    /// The key in `AppState::collapsed`: the title, unless the section says otherwise.
+    pub key: &'static str,
     /// The glyph of its action button.
     pub action: IconName,
     /// The action's tooltip and accessible name.
@@ -164,18 +219,26 @@ impl Section {
         self.rows.iter().filter(|r| !r.folder).count()
     }
 
-    /// Whether the section is open (TS `!s.collapsed[title]`).
+    /// Whether the section is open (TS `!s.collapsed[title]`). Until the user opens or closes it,
+    /// that of the worktrees is open when there is more than the main folder: above dozens of
+    /// branches it takes no more than a line for nothing.
     pub fn is_open(&self, s: &AppState) -> bool {
-        s.collapsed.get(self.title) != Some(&true)
+        match s.collapsed.get(self.key) {
+            Some(collapsed) => !collapsed,
+            None => self.key != MAIN_FOLDER_SECTION,
+        }
     }
 
-    /// The rows matching the panel filter (case-insensitive substring of the label; TS
-    /// `toLowerCase().includes`), all of them when the filter is empty.
+    /// The rows matching the panel filter (case-insensitive substring of the label, or of the
+    /// branch of a worktree; TS `toLowerCase().includes`), all of them when the filter is empty.
     pub fn visible_rows(&self, filter: &str) -> Vec<&Row> {
         let fl = filter.to_lowercase();
         self.rows
             .iter()
-            .filter(|r| fl.is_empty() || r.label.to_lowercase().contains(&fl))
+            .filter(|r| {
+                r.label.to_lowercase().contains(&fl)
+                    || (r.worktree.is_some() && r.meta.to_lowercase().contains(&fl))
+            })
             .collect()
     }
 }
@@ -188,6 +251,7 @@ fn row(key: impl Into<String>, icon: IconName, label: impl Into<String>) -> Row 
         fill: false,
         icon_color: color::MUTED.to_owned(),
         label: label.into(),
+        shared_start: 0,
         bold: false,
         meta: String::new(),
         meta_color: color::MUTED.to_owned(),
@@ -198,6 +262,72 @@ fn row(key: impl Into<String>, icon: IconName, label: impl Into<String>) -> Row 
         on_click: None,
         on_double: None,
         hover_lane: None,
+        menu: None,
+        elsewhere: false,
+        worktree: None,
+    }
+}
+
+/// The mark of a branch row, and its words, when another worktree uses the branch. The
+/// mark takes the place of "local", so that the name keeps its width in a narrow panel.
+fn mark_elsewhere(s: &AppState, branch: &str, mut row: Row) -> Row {
+    if let Some(w) = s.worktree_of_branch(branch) {
+        row.elsewhere = true;
+        if row.meta == ONLY_LOCAL {
+            row.meta.clear();
+        }
+        row.title = Some(format!("{}\nIt is {}", row.tooltip(), w.used_here()));
+    }
+    row
+}
+
+/// The row of a worktree: its folder's name, the branch or commit at the right, and its marks.
+/// `main` is the name of the main folder, with which those of the others often begin.
+fn worktree_row(w: &Worktree, main: &str) -> Row {
+    let rest = w.name().strip_prefix(main);
+    let marks = WorktreeMarks {
+        shown: w.is_current,
+        changes: w.changes.unwrap_or_default(),
+        locked: w.locked,
+        missing: w.missing.is_some(),
+    };
+    Row {
+        shared_start: if rest.is_some_and(|rest| !rest.is_empty()) {
+            main.len()
+        } else {
+            0
+        },
+        bold: marks.shown,
+        meta: w.place(),
+        title: Some(w.tooltip()),
+        on_click: Some(RowAction::OpenWorktree(w.path.clone())),
+        menu: Some(RowMenu::Worktree(w.path.clone())),
+        worktree: Some(marks),
+        ..row(worktree_key(&w.path), IconName::Worktree, w.name())
+    }
+}
+
+/// The key of the row of the worktree in the folder `path`.
+pub(crate) fn worktree_key(path: &str) -> String {
+    format!("wt:{path}")
+}
+
+/// The section of the repository's worktrees: a row for each, the main folder first. It is the
+/// first section, since below dozens of branches nobody would see it.
+fn worktrees_section(s: &AppState) -> Section {
+    let rows = s.worktree_rows().unwrap_or_default().list;
+    let main = rows.iter().find(|w| w.is_main).map_or("", Worktree::name);
+    Section {
+        title: "Worktrees",
+        key: if rows.len() > 1 {
+            WORKTREES_SECTION
+        } else {
+            MAIN_FOLDER_SECTION
+        },
+        action: IconName::Add,
+        action_title: "New worktree",
+        on_action: RowAction::NewWorktree,
+        rows: rows.iter().map(|w| worktree_row(w, main)).collect(),
     }
 }
 
@@ -229,6 +359,7 @@ fn lane_tools(s: &AppState, li: usize) -> Vec<RowTool> {
             }
             .to_owned(),
             color: if hidden { color::WARN } else { color::FAINT }.to_owned(),
+            on: hidden,
             action: RowAction::ToggleHidden(li),
         },
         RowTool {
@@ -240,6 +371,7 @@ fn lane_tools(s: &AppState, li: usize) -> Vec<RowTool> {
             }
             .to_owned(),
             color: if solo { color::ACCENT } else { color::FAINT }.to_owned(),
+            on: solo,
             action: RowAction::ToggleSolo(li),
         },
     ]
@@ -249,7 +381,7 @@ fn lane_tools(s: &AppState, li: usize) -> Vec<RowTool> {
 /// without an upstream.
 fn ahead_behind_meta(has_upstream: bool, ahead: u32, behind: u32) -> String {
     if !has_upstream {
-        "local".to_owned()
+        ONLY_LOCAL.to_owned()
     } else if ahead > 0 || behind > 0 {
         format!("↑{ahead} ↓{behind}")
     } else {
@@ -274,7 +406,7 @@ fn branch_row(s: &AppState, li: usize, indent: u16) -> Row {
     } else {
         ""
     };
-    Row {
+    let r = Row {
         indent,
         fill: true,
         icon_color: l.color.clone(),
@@ -291,6 +423,7 @@ fn branch_row(s: &AppState, li: usize, indent: u16) -> Row {
         tools: lane_tools(s, li),
         on_click: head_of(&s.commits, li).map(|c| RowAction::Select(c.id.clone())),
         on_double: Some(RowAction::Checkout(li)),
+        menu: Some(RowMenu::Lane(li)),
         hover_lane: Some(li),
         ..row(
             format!("b{li}"),
@@ -301,7 +434,8 @@ fn branch_row(s: &AppState, li: usize, indent: u16) -> Row {
             },
             label,
         )
-    }
+    };
+    mark_elsewhere(s, &l.name, r)
 }
 
 /// The stash rows (the same in the demo and real repositories, apart from the click).
@@ -317,12 +451,14 @@ fn stash_rows(s: &AppState, select: impl Fn(&str) -> RowAction) -> Vec<Row> {
                     icon: IconName::Unarchive,
                     title: "Pop".to_owned(),
                     color: color::FAINT.to_owned(),
+                    on: false,
                     action: RowAction::Pop(i),
                 },
                 RowTool {
                     icon: IconName::Delete,
                     title: "Drop".to_owned(),
                     color: color::FAINT.to_owned(),
+                    on: false,
                     action: RowAction::DropStash(i),
                 },
             ],
@@ -341,6 +477,7 @@ pub fn demo_sections(s: &AppState) -> Vec<Section> {
             .and_then(|l| l.remote.as_ref())
             .filter(|id| s.commit(id).is_some())
             .map(|id| RowAction::Select(id.clone())),
+        menu: Some(RowMenu::Lane(li)),
         ..row(format!("r{li}"), IconName::Cloud, s.lane_name(li))
     };
     let sub = INDENT + INDENT_STEP;
@@ -363,8 +500,10 @@ pub fn demo_sections(s: &AppState) -> Vec<Section> {
         ..row("up-main", IconName::Cloud, "main")
     });
     vec![
+        worktrees_section(s),
         Section {
             title: "Local",
+            key: "Local",
             action: IconName::Add,
             action_title: "Create branch (Ctrl+B)",
             on_action: RowAction::NewBranchHere,
@@ -382,6 +521,7 @@ pub fn demo_sections(s: &AppState) -> Vec<Section> {
         },
         Section {
             title: "Remote",
+            key: "Remote",
             action: IconName::Add,
             action_title: "Add remote",
             on_action: RowAction::toast("Add remote: paste a URL or pick a fork", None),
@@ -389,6 +529,7 @@ pub fn demo_sections(s: &AppState) -> Vec<Section> {
         },
         Section {
             title: "Pull requests",
+            key: "Pull requests",
             action: IconName::Tune,
             action_title: "Filters: Mine · All · Needs review",
             on_action: RowAction::toast("PR filters: Mine, All, Needs my review", None),
@@ -414,6 +555,7 @@ pub fn demo_sections(s: &AppState) -> Vec<Section> {
         },
         Section {
             title: "Tags",
+            key: "Tags",
             action: IconName::Add,
             action_title: "Create tag",
             on_action: RowAction::toast("Create tag at selected commit", None),
@@ -431,24 +573,15 @@ pub fn demo_sections(s: &AppState) -> Vec<Section> {
         },
         Section {
             title: "Stashes",
+            key: "Stashes",
             action: IconName::Inventory2,
             action_title: "Stash all changes",
             on_action: RowAction::Stash,
             rows: stash_rows(s, |base| RowAction::Select(base.to_owned())),
         },
         Section {
-            title: "Worktrees",
-            action: IconName::Add,
-            action_title: "Create worktree",
-            on_action: RowAction::toast("Create worktree from a branch", None),
-            rows: vec![Row {
-                meta: "oauth-login".to_owned(),
-                on_double: Some(RowAction::toast("Opened worktree in a new tab", None)),
-                ..row("wt", IconName::AccountTree, "../gitaverse-demo-oauth")
-            }],
-        },
-        Section {
             title: "Submodules",
+            key: "Submodules",
             action: IconName::Add,
             action_title: "Add submodule",
             on_action: RowAction::toast("Add submodule", None),
@@ -546,7 +679,7 @@ pub fn grouped<T>(
 pub const OLDER_THAN_LOADED: &str =
     "That commit is older than the loaded history — use \"Load older\".";
 
-/// The sections of a real repository: its branches, remotes, tags and stashes (TS
+/// The sections of a real repository: its worktrees, branches, remotes, tags and stashes (TS
 /// `buildRealSections`); empty without one.
 pub fn real_sections(s: &AppState) -> Vec<Section> {
     let Some(repo) = &s.repo else {
@@ -566,7 +699,7 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
         |b, label, indent| {
             let lane = b.lane.and_then(|li| s.lanes.get(li));
             let hidden = b.lane.is_some_and(|li| s.hidden.get(&li) == Some(&true));
-            Row {
+            let r = Row {
                 indent,
                 fill: true,
                 icon_color: lane.map_or_else(|| color::FAINT.to_owned(), |l| l.color.clone()),
@@ -585,6 +718,10 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
                 }),
                 on_click: Some(select_at(&b.at)),
                 on_double: (!b.current).then(|| RowAction::CheckoutBranch(b.name.clone())),
+                menu: Some(RowMenu::Branch {
+                    name: b.name.clone(),
+                    remote: None,
+                }),
                 hover_lane: b.lane,
                 tools: b.lane.map(|li| lane_tools(s, li)).unwrap_or_default(),
                 ..row(
@@ -596,7 +733,8 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
                     },
                     label,
                 )
-            }
+            };
+            mark_elsewhere(s, &b.name, r)
         },
         INDENT,
     );
@@ -626,6 +764,10 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
                 )),
                 on_click: Some(select_at(&b.at)),
                 on_double: Some(RowAction::CheckoutBranch(b.name.clone())),
+                menu: Some(RowMenu::Branch {
+                    name: b.name.clone(),
+                    remote: Some(r.remote.clone()),
+                }),
                 ..row(format!("r:{}/{}", r.remote, b.name), IconName::Cloud, label)
             },
             INDENT + INDENT_STEP,
@@ -634,8 +776,10 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
     let mut tags: Vec<&BranchRef> = repo.tags.iter().collect();
     tags.sort_by(|a, b| numeric_cmp(&b.name, &a.name));
     vec![
+        worktrees_section(s),
         Section {
             title: "Local",
+            key: "Local",
             action: IconName::Add,
             action_title: "Create branch (Ctrl+B)",
             on_action: RowAction::NewBranchHere,
@@ -643,6 +787,7 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
         },
         Section {
             title: "Remote",
+            key: "Remote",
             action: IconName::Sync,
             action_title: "Fetch all remotes",
             on_action: RowAction::Fetch,
@@ -650,6 +795,7 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
         },
         Section {
             title: "Pull requests",
+            key: "Pull requests",
             action: IconName::OpenInNew,
             action_title: "Connect a hosting account",
             on_action: RowAction::toast(
@@ -660,6 +806,7 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
         },
         Section {
             title: "Tags",
+            key: "Tags",
             action: IconName::Sell,
             action_title: "Tags",
             on_action: RowAction::toast(
@@ -676,6 +823,7 @@ pub fn real_sections(s: &AppState) -> Vec<Section> {
         },
         Section {
             title: "Stashes",
+            key: "Stashes",
             action: IconName::Inventory2,
             action_title: "Stash all changes",
             on_action: RowAction::Stash,
@@ -703,6 +851,8 @@ pub enum TreeItem {
         section: usize,
         /// Its title.
         title: &'static str,
+        /// Its key in `AppState::collapsed`.
+        key: &'static str,
         /// Its count.
         count: usize,
         /// Open or collapsed.
@@ -715,7 +865,11 @@ pub enum TreeItem {
         on_action: RowAction,
     },
     /// A row of an open section, after filtering.
-    Row(Row),
+    Row(Box<Row>),
+    /// A quiet line in an open section: what it is for.
+    Note(&'static str),
+    /// A line that does what its text says.
+    Link(&'static str, RowAction),
 }
 
 /// The tree as the panel shows it: each section's header followed by its filtered rows when it
@@ -724,6 +878,8 @@ pub fn tree_items(s: &AppState) -> Vec<TreeItem> {
     let mut out = Vec::new();
     for (i, sec) in sections(s).into_iter().enumerate() {
         let open = sec.is_open(s);
+        let main_only =
+            open && sec.key == MAIN_FOLDER_SECTION && s.filter.is_empty() && sec.rows.len() == 1;
         let rows: Vec<Row> = if open {
             sec.visible_rows(&s.filter).into_iter().cloned().collect()
         } else {
@@ -732,13 +888,18 @@ pub fn tree_items(s: &AppState) -> Vec<TreeItem> {
         out.push(TreeItem::Head {
             section: i,
             title: sec.title,
+            key: sec.key,
             count: sec.count(),
             open,
             action: sec.action,
             action_title: sec.action_title,
             on_action: sec.on_action,
         });
-        out.extend(rows.into_iter().map(TreeItem::Row));
+        out.extend(rows.into_iter().map(|r| TreeItem::Row(Box::new(r))));
+        if main_only {
+            out.push(TreeItem::Note(NO_WORKTREES));
+            out.push(TreeItem::Link(NEW_WORKTREE_LINK, RowAction::NewWorktree));
+        }
     }
     out
 }

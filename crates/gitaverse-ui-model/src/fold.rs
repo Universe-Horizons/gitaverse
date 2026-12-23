@@ -1,12 +1,12 @@
 //! Merged work folded into its merge commit (Rust addition).
 //!
 //! The commits of a branch that was merged (and whose branch is gone) are reached by no
-//! branch's first parents. The layout packs them into grey rows of merged history; by default
-//! they are folded away: removed from the graph, the columns compacted, and kept beside the
+//! branch's first parents. The layout packs them into grey lanes of merged history; by default
+//! they are folded away: removed from the graph, the others moved together, and kept beside the
 //! history as a [`Fold`] of the merge commit that brought them in. The merge shows a chip with
 //! the branch name recovered from its message ([`merged_names`], which reads the formats git
 //! and the hosting services write), the details panel lists the folded commits, and a jump to
-//! one of them lands on its merge. With "Show merged work" on, the rows come back, named after
+//! one of them lands on its merge. With "Show merged work" on, they come back on lanes named after
 //! what each run of history came from ([`ChainSource`], [`name_merged_lanes`]): the merge's
 //! message, a stash or a tag that keeps it, and only when nothing names it a neutral label
 //! (`merged into main · 2e0d204`, `not on a branch · a10148a`).
@@ -15,7 +15,6 @@
 //! by position in its index, so a frame does no folding work.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fmt::Write as _;
 
 use crate::types::{Churn, Commit, Lane, LaneKind};
 
@@ -32,7 +31,7 @@ pub struct Fold {
     pub name: String,
     /// Whether the message named the work (`false`: `name` is the `merged into …` fallback).
     pub named: bool,
-    /// The folded commits, newest first. Each takes the merge's lane and column, so a jump to
+    /// The folded commits, newest first. Each takes the merge's lane and place in time, so a jump to
     /// one scrolls to its merge.
     pub commits: Vec<Commit>,
 }
@@ -359,7 +358,7 @@ fn merged_into(target: &str) -> String {
     }
 }
 
-/// `a`, `a, b`, `a, b +2`: the names of a shared row, oldest first.
+/// `a`, `a, b`, `a, b +2`: the names of a shared lane, oldest first.
 pub fn summarise_names(names: &[String]) -> String {
     match names {
         [] => String::new(),
@@ -374,18 +373,28 @@ pub fn commits_label(n: usize) -> String {
     format!("{n} {}", if n == 1 { "commit" } else { "commits" })
 }
 
-/// The chip of a merge commit: `feature/x · 3 commits · +120 −14`, the sizes only when known.
-pub fn chip_label(fold: &Fold, churn: Option<Churn>) -> String {
-    let mut out = format!("{} · {}", fold.name, commits_label(fold.commits.len()));
-    if let Some(ch) = churn {
-        let _ = write!(
-            out,
-            " · +{} −{}",
-            crate::graph::kfmt(ch.add),
-            crate::graph::kfmt(ch.del)
-        );
+/// What pointing at the chip of a merge commit says: `Show 3 commits merged from feature/x`,
+/// then their size when it is known: `+1.9k −14`.
+pub fn chip_tooltip(fold: &Fold, churn: Option<Churn>) -> String {
+    let title = chip_title(fold);
+    match churn {
+        Some(ch) => {
+            let (add, del) = (crate::graph::kfmt(ch.add), crate::graph::kfmt(ch.del));
+            format!("{title}\n+{add} −{del}")
+        }
+        None => title,
     }
-    out
+}
+
+/// What the chip of a merge commit does, its accessible name: `Show 3 commits merged from
+/// feature/x`, or `Show 3 commits merged into main` when the message named nothing.
+pub fn chip_title(fold: &Fold) -> String {
+    let n = commits_label(fold.commits.len());
+    if fold.named {
+        format!("Show {n} merged from {}", fold.name)
+    } else {
+        format!("Show {n} {}", fold.name)
+    }
 }
 
 /// What the details header says of a folded commit in place of its lane (which is its
@@ -440,18 +449,18 @@ fn merged_chains(commits: &[Commit], merged: &[bool]) -> Vec<Chain> {
         .enumerate()
         .map(|(i, c)| (c.id.as_str(), i))
         .collect();
-    let mut by_col: Vec<usize> = (0..commits.len()).collect();
-    by_col.sort_by_key(|&i| commits[i].col);
+    let mut by_seq: Vec<usize> = (0..commits.len()).collect();
+    by_seq.sort_by_key(|&i| commits[i].seq);
     // The oldest child of each commit that has it as a second or further parent.
     let mut merged_by: HashMap<&str, (usize, usize)> = HashMap::new();
-    for &i in &by_col {
+    for &i in &by_seq {
         for (k, p) in commits[i].parents.iter().enumerate().skip(1) {
             merged_by.entry(p.as_str()).or_insert((i, k));
         }
     }
     let mut taken = vec![false; commits.len()];
     let mut out = Vec::new();
-    for &tip in by_col.iter().rev() {
+    for &tip in by_seq.iter().rev() {
         if !merged.get(tip).copied().unwrap_or(false) || taken[tip] {
             continue;
         }
@@ -530,7 +539,7 @@ pub enum ChainSource {
 }
 
 impl ChainSource {
-    /// The chain's name on a row of merged history: `#12 feature/x`, `merged into main ·
+    /// The chain's name on a lane of merged history: `#12 feature/x`, `merged into main ·
     /// 2e0d204`, `feature/x` (a stash), `tag v0-spike`, `not on a branch · a10148a`.
     pub fn lane_label(&self) -> String {
         match self {
@@ -614,19 +623,19 @@ fn chain_source(
 /// What [`fold_merged`] did besides changing the lists.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Folded {
-    /// The folds, by merge column (oldest first).
+    /// The folds, by their merges (oldest first).
     pub folds: Vec<Fold>,
     /// The new index of each old lane; `None` for a lane of merged history that is gone.
     pub lane_map: Vec<Option<usize>>,
 }
 
 /// Folds the commits of the [`LaneKind::Merged`] lanes into the merge commits that brought
-/// them in: they leave `commits`, the columns are compacted so no gap remains, and lanes left
+/// them in: they leave `commits`, the others are numbered again so no gap remains, and lanes left
 /// without commits are removed. A chain merged into another folded chain goes with it into
 /// the outer merge; a chain no merge commit reaches (a tag or a stash keeps it) stays on its
 /// lane. A fold is named after the chains its merge brought in directly (each by its parent
-/// position), or `merged into <target>` when the message names none. `commits` is in column
-/// order.
+/// position), or `merged into <target>` when the message names none. `commits` is in
+/// order of time.
 pub fn fold_merged(commits: &mut Vec<Commit>, lanes: &mut Vec<Lane>) -> Folded {
     let merged = on_merged_lanes(commits, lanes);
     if !merged.contains(&true) {
@@ -700,22 +709,22 @@ pub fn fold_merged(commits: &mut Vec<Commit>, lanes: &mut Vec<Lane>) -> Folded {
         keep
     });
 
-    // Columns: kept commits are numbered again in column order.
-    let mut by_col: Vec<usize> = (0..commits.len()).collect();
-    by_col.sort_by_key(|&i| commits[i].col);
-    let mut new_col = vec![0_u32; commits.len()];
-    let mut col = 0_u32;
-    for &i in &by_col {
+    // The kept commits are numbered again in their order in time.
+    let mut by_seq: Vec<usize> = (0..commits.len()).collect();
+    by_seq.sort_by_key(|&i| commits[i].seq);
+    let mut new_seq = vec![0_u32; commits.len()];
+    let mut seq = 0_u32;
+    for &i in &by_seq {
         if !folded[i] {
-            new_col[i] = col;
-            col += 1;
+            new_seq[i] = seq;
+            seq += 1;
         }
     }
     let lane_of = |old: usize| lane_map.get(old).copied().flatten().unwrap_or(0);
     let mut folds: Vec<Fold> = groups
         .into_iter()
         .map(|(m, mut members)| {
-            members.sort_by_key(|&i| std::cmp::Reverse(commits[i].col));
+            members.sort_by_key(|&i| std::cmp::Reverse(commits[i].seq));
             let merge = &commits[m];
             let (name, named) = fold_name(&chains, m, &merge.msg, &target);
             Fold {
@@ -726,18 +735,18 @@ pub fn fold_merged(commits: &mut Vec<Commit>, lanes: &mut Vec<Lane>) -> Folded {
                     .into_iter()
                     .map(|i| Commit {
                         lane: lane_of(merge.lane),
-                        col: new_col[m],
+                        seq: new_seq[m],
                         ..commits[i].clone()
                     })
                     .collect(),
             }
         })
         .collect();
-    folds.sort_by_key(|f| f.commits.first().map_or(0, |c| c.col));
+    folds.sort_by_key(|f| f.commits.first().map_or(0, |c| c.seq));
     let mut i = 0;
     commits.retain_mut(|c| {
         let keep = !folded[i];
-        c.col = new_col[i];
+        c.seq = new_seq[i];
         c.lane = lane_of(c.lane);
         i += 1;
         keep
@@ -778,7 +787,7 @@ fn fold_name(
 
 /// Names the [`LaneKind::Merged`] lanes after what each chain on them came from
 /// ([`ChainSource`]): the labels oldest first, deduplicated, in [`Lane::names`] (each with its
-/// newest commit in [`Lane::tips`], and on a shared row each commit's label in
+/// newest commit in [`Lane::tips`], and on a shared lane each commit's label in
 /// [`Lane::chain_of`]), summarised in
 /// [`Lane::name`] (`feature/a, fix/b +2`), and the second line in [`Lane::note`]: `merged`
 /// (`merged · 3 branches`) when merges brought everything in, `9 merged · 1 not on a branch`
@@ -815,7 +824,7 @@ pub fn name_merged_lanes(commits: &[Commit], lanes: &mut [Lane], hints: &ChainHi
             let label = src.lane_label();
             let tip = ch.members[0];
             let k = if let Some(k) = names.iter().position(|n| *n == label) {
-                if commits[tip].col > commits[tips[k]].col {
+                if commits[tip].seq > commits[tips[k]].seq {
                     tips[k] = tip;
                 }
                 k
@@ -892,9 +901,9 @@ pub fn unfold_merged(
         }));
     }
     // Time order; a commit stays after the commits drawn before it at the same time.
-    all.sort_by_key(|c| c.ts);
+    all.sort_by_key(Commit::committed_at);
     for (i, c) in all.iter_mut().enumerate() {
-        c.col = u32::try_from(i).unwrap_or(u32::MAX);
+        c.seq = u32::try_from(i).unwrap_or(u32::MAX);
     }
     (all, lanes)
 }

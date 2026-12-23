@@ -1,12 +1,11 @@
 //! The Universe on GPUI's headless test platform (`TestAppContext`, rust-coding-standards.md
 //! §15.6): the `App.test.tsx` cases this crate owns (`PARITY.md`), driven like a user over the
-//! demo repository, plus the graph's own interactions (selection, menus, lanes, pan, wheel and
-//! zoom, the store's view hooks, and a 100,000-commit history).
+//! demo repository, plus the graph's own interactions (picking, menus, dragging pills, panning,
+//! wheel and zoom, the store's view hooks, narrow panes and a 100,000-commit history).
 //!
 //! The test platform has no text system (text has no width) and no accessibility tree
 //! (`gitaverse-ui-theme`'s canary), so these tests check state, geometry and which elements
-//! exist; what the tooltip and the count say is checked through the same functions the view
-//! renders from.
+//! exist. What needs the width of a text is tested in `names` and `plan`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -14,15 +13,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gitaverse_testing::FakeClock;
-use gitaverse_ui_graph::index::GraphIndex;
-use gitaverse_ui_graph::plan::{GraphMetrics, Search};
-use gitaverse_ui_graph::tooltip::{TipAnchor, tip_content, tooltip_position};
+use gitaverse_ui_graph::plan::Search;
+use gitaverse_ui_graph::tooltip::{TipAnchor, TipOf, tip_content, tooltip_position};
 use gitaverse_ui_graph::{Universe, zoom_label};
-use gitaverse_ui_model::demo::DEMO_NOW;
+use gitaverse_ui_model::demo::{DEMO_NOW, lane};
 use gitaverse_ui_model::graph::head_of;
+use gitaverse_ui_model::history::geometry::Scroll;
+use gitaverse_ui_model::test_support::{FakeBridge, oid, snapshot};
 use gitaverse_ui_model::{
-    AppState, AppStore, Commit, KeyInput, RightPanelMode, Selection, StoreDeps, ThemeKind,
-    handle_key, initial_state,
+    AppState, AppStore, BranchRef, Commit, GitBridge, KeyInput, Lane, LaneKind, RepoOp,
+    RightPanelMode, Selection, StoreDeps, ThemeKind, Worktree, handle_key, initial_state,
 };
 use gitaverse_ui_theme::{StoreHandle, set_theme};
 use gpui::{
@@ -31,8 +31,12 @@ use gpui::{
 };
 
 const WIDTH: f32 = 1440.0;
+/// The whole demo fits.
 const HEIGHT: f32 = 1600.0;
-const SHORT_HEIGHT: f32 = 640.0;
+/// Ten rows or so: the demo scrolls.
+const SHORT_HEIGHT: f32 = 360.0;
+/// A row at 100 %.
+const ROW: f64 = 28.0;
 
 struct Ui<'a> {
     store: Arc<AppStore>,
@@ -40,7 +44,11 @@ struct Ui<'a> {
     window: &'a mut VisualTestContext,
 }
 
-fn store_over(cx: &TestAppContext, state: AppState) -> Arc<AppStore> {
+fn store_over(
+    cx: &TestAppContext,
+    state: AppState,
+    bridge: Option<Arc<FakeBridge>>,
+) -> Arc<AppStore> {
     let executor = cx.executor();
     AppStore::with_state(
         state,
@@ -49,7 +57,7 @@ fn store_over(cx: &TestAppContext, state: AppState) -> Arc<AppStore> {
                 Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
                 Duration::ZERO,
             )),
-            bridge: None,
+            bridge: bridge.map(|b| b as Arc<dyn GitBridge>),
             spawn: Arc::new(move |future| executor.spawn(future).detach()),
         },
     )
@@ -60,21 +68,24 @@ fn open(cx: &mut TestAppContext) -> Ui<'_> {
     open_with(cx, initial_state(false))
 }
 
-/// The demo window at a laptop height: the graph area shows about three lanes, so the lanes
-/// scroll.
+/// The demo window made low, so that the rows scroll. It stands at the top.
 fn open_short(cx: &mut TestAppContext) -> Ui<'_> {
-    let ui = open(cx);
-    ui.window.simulate_resize(size(px(WIDTH), px(SHORT_HEIGHT)));
-    ui.window.run_until_parked();
+    let mut ui = open(cx);
+    ui.resize(WIDTH, SHORT_HEIGHT);
+    assert_eq!(ui.scroll(), Scroll::default());
     ui
 }
 
 fn open_with(cx: &mut TestAppContext, state: AppState) -> Ui<'_> {
+    open_over(cx, state, None)
+}
+
+fn open_over(cx: &mut TestAppContext, state: AppState, bridge: Option<Arc<FakeBridge>>) -> Ui<'_> {
     cx.update(|cx| {
         gpui_component::init(cx);
         set_theme(cx, ThemeKind::Dark);
     });
-    let store = store_over(cx, state);
+    let store = store_over(cx, state, bridge);
     let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
     let (view, window) = cx.add_window_view(|window, cx| Universe::new(handle.clone(), window, cx));
     window.simulate_resize(size(px(WIDTH), px(HEIGHT)));
@@ -133,12 +144,18 @@ impl Ui<'_> {
             .read_with(self.window, |v, _| v.tooltip_commit().map(str::to_owned))
     }
 
-    fn scroll_x(&mut self) -> Option<f64> {
-        self.view.read_with(self.window, |v, _| v.scroll_x())
+    fn scroll(&mut self) -> Scroll {
+        self.view.read_with(self.window, |v, _| v.scroll())
     }
 
-    fn scroll_y(&mut self) -> f64 {
-        self.view.read_with(self.window, |v, _| v.scroll_y())
+    fn line_name(&mut self) -> Option<String> {
+        self.view
+            .read_with(self.window, |v, _| v.tooltip_line().map(str::to_owned))
+    }
+
+    fn resize(&mut self, width: f32, height: f32) {
+        self.window.simulate_resize(size(px(width), px(height)));
+        self.settle();
     }
 
     fn wheel(&mut self, at: gpui::Point<Pixels>, dy: f32, modifiers: Modifiers) {
@@ -151,14 +168,130 @@ impl Ui<'_> {
         self.settle();
     }
 
-    /// An empty spot of the canvas: just under the axis band, left of the newest commits.
-    fn canvas_spot(&mut self) -> gpui::Point<Pixels> {
-        let b = self.must("graph-canvas");
-        point(b.origin.x + px(300.0), b.origin.y + px(37.0))
+    fn press(&mut self, at: gpui::Point<Pixels>, button: MouseButton, click_count: usize) {
+        self.window.simulate_event(gpui::MouseDownEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button,
+            click_count,
+            first_mouse: false,
+        });
+    }
+
+    fn release(&mut self, at: gpui::Point<Pixels>, button: MouseButton, click_count: usize) {
+        self.window.simulate_event(gpui::MouseUpEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button,
+            click_count,
+        });
+        self.settle();
+    }
+
+    fn right_click(&mut self, at: gpui::Point<Pixels>) {
+        self.press(at, MouseButton::Right, 1);
+        self.release(at, MouseButton::Right, 1);
+    }
+
+    fn double_click(&mut self, at: gpui::Point<Pixels>) {
+        for count in 1..=2 {
+            self.press(at, MouseButton::Left, count);
+            self.release(at, MouseButton::Left, count);
+        }
+    }
+
+    /// Presses at `from` and moves to `to` in small steps, without letting go.
+    fn drag(&mut self, from: gpui::Point<Pixels>, to: gpui::Point<Pixels>) {
+        self.press(from, MouseButton::Left, 1);
+        for k in 1..=8_u8 {
+            let t = f32::from(k) / 8.0;
+            let at = from + (to - from) * t;
+            self.window
+                .simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        }
+        self.window.run_until_parked();
+    }
+
+    /// The pill of a lane.
+    fn pill(&mut self, lane: usize) -> Bounds<Pixels> {
+        let name = self.st().lanes[lane].name.clone();
+        self.must(&format!("branch-{name}"))
+    }
+
+    /// Whether all of an element is in the rows' area.
+    fn in_view(&mut self, selector: &str) -> bool {
+        let area = self.must("graph-canvas");
+        self.bounds(selector)
+            .is_some_and(|b| b.top() >= area.top() && b.bottom() <= area.bottom())
+    }
+
+    /// Of a row, how far below the top of the rows' area it stands.
+    fn row_top(&mut self, id: &str) -> f32 {
+        let area = self.must("graph-canvas");
+        f32::from(self.must(&format!("row-{id}")).top() - area.top())
     }
 }
 
+/// A commit some rows below the newest one.
 const ELECTRON: &str = "c24";
+
+/// `n` commits over six lanes, one per hour.
+fn long_history(n: u32) -> AppState {
+    let mut state = initial_state(false);
+    state.commits = (0..n)
+        .map(|i| Commit {
+            id: format!("s{i}"),
+            lane: (i % 6) as usize,
+            parents: i
+                .checked_sub(6)
+                .map(|p| format!("s{p}"))
+                .into_iter()
+                .collect(),
+            msg: format!("Commit {i}"),
+            author: "ana".to_owned(),
+            seq: i,
+            ts: 1_700_000_000_000 + i64::from(i) * 3_600_000,
+            ..Commit::default()
+        })
+        .collect();
+    state.stashes.clear();
+    state.sel = Selection::Wip;
+    state
+}
+
+/// As many branches as lanes, each with one commit of its own.
+fn many_lanes(lanes: u32) -> AppState {
+    let mut state = long_history(0);
+    state.commits = (0..lanes * 4)
+        .map(|i| Commit {
+            id: format!("s{i}"),
+            lane: (i % lanes) as usize,
+            parents: i
+                .checked_sub(lanes)
+                .map(|p| format!("s{p}"))
+                .into_iter()
+                .collect(),
+            msg: format!("Commit {i}"),
+            seq: i,
+            ts: 1_700_000_000_000 + i64::from(i) * 3_600_000,
+            ..Commit::default()
+        })
+        .collect();
+    state.lanes = (0..lanes)
+        .map(|k| Lane {
+            name: format!("topic/{k}"),
+            color: "#56B4E9".to_owned(),
+            kind: Some(LaneKind::Local),
+            ..Lane::default()
+        })
+        .collect::<Vec<_>>()
+        .into();
+    state.refs.clear();
+    state.folds = Vec::new().into();
+    state.hidden.clear();
+    state.head = 0;
+    state
+}
 
 // ------------------------------------------------------------------ App.test.tsx (graph)
 
@@ -182,7 +315,7 @@ fn hovering_a_star_shows_a_floating_tooltip_after_a_short_pause(cx: &mut TestApp
     // Floats in window coordinates beside the star, above every panel (TS: a fixed portal).
     let expected = tooltip_position(
         &TipAnchor {
-            id: ELECTRON.to_owned(),
+            of: TipOf::Commit(ELECTRON.to_owned()),
             left: f32::from(star.origin.x),
             right: f32::from(star.right()),
             top: f32::from(star.origin.y),
@@ -234,6 +367,34 @@ fn search_counts_matches(cx: &mut TestAppContext) {
     assert!(ui.bounds("search-count").is_some());
 }
 
+/// Enter goes on to the next commit found, Shift+Enter back, and the search keeps the focus.
+#[gpui::test]
+fn enter_in_the_search_goes_to_the_commits_it_finds(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let input = ui
+        .view
+        .read_with(ui.window, |v, _| v.search_input().clone());
+    ui.window
+        .update(|window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
+    ui.settle();
+    ui.window.simulate_input("oauth");
+    let mut press = |keys: &str| {
+        ui.window.simulate_keystrokes(keys);
+        ui.settle();
+        let s = ui.st();
+        let Selection::Commit(id) = &s.sel else {
+            panic!("no commit is selected after {keys}");
+        };
+        assert!(s.commit(id).unwrap().msg.to_lowercase().contains("oauth"));
+        assert!(ui.in_view(&format!("row-{id}")), "{id} after {keys}");
+        id.clone()
+    };
+    let first = press("enter");
+    let second = press("enter");
+    assert_ne!(first, second);
+    assert_eq!(press("shift-enter"), first);
+}
+
 /// App.test.tsx `zoom buttons change the zoom level`.
 #[gpui::test]
 fn zoom_buttons_change_the_zoom_level(cx: &mut TestAppContext) {
@@ -248,35 +409,24 @@ fn zoom_buttons_change_the_zoom_level(cx: &mut TestAppContext) {
     assert_eq!(zoom_label(ui.st().zoom), "83%");
 }
 
-/// App.test.tsx `dropping a lane on another offers merge, rebase and PR`.
+/// App.test.tsx `dropping a lane on another offers merge, rebase and PR`: the pills of the two
+/// branches are dragged now.
 #[gpui::test]
-fn dropping_a_lane_on_another_offers_merge_rebase_and_pr(cx: &mut TestAppContext) {
+fn dropping_a_branch_on_another_offers_merge_rebase_and_pr(cx: &mut TestAppContext) {
     let mut ui = open(cx);
-    let from = ui.must("lane-row-3").center();
-    let to = ui.must("lane-row-2").center();
-    ui.window
-        .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    for k in 1..=8_u8 {
-        let t = f32::from(k) / 8.0;
-        let at = point(from.x, from.y + (to.y - from.y) * t);
-        ui.window
-            .simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
-    }
-    ui.window.run_until_parked();
-    assert_eq!(ui.st().drag_over, Some(2));
-    ui.window
-        .simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
-    ui.settle();
+    let from = ui.pill(lane::MINIMAP).center();
+    let to = ui.pill(lane::DEVELOP).center();
+    let (scroll, sel) = (ui.scroll(), ui.st().sel.clone());
+    ui.drag(from, to);
+    assert_eq!(ui.st().drag_over, Some(lane::DEVELOP));
+    ui.release(to, MouseButton::Left, 1);
     let st = ui.st();
     let drop = st.drop.clone().expect("the drop menu opens");
-    assert_eq!((drop.src, drop.dst), (3, 2));
+    assert_eq!((drop.src, drop.dst), (lane::MINIMAP, lane::DEVELOP));
     assert_eq!(st.drag_over, None);
+    assert_eq!((ui.scroll(), &st.sel), (scroll, &sel), "no pan, no pick");
     // The drop menu (gitaverse-ui-overlays) is named `src → dst`; its merge item clears the
     // menu and merges.
-    assert_eq!(
-        format!("{} → {}", st.lane_name(drop.src), st.lane_name(drop.dst)),
-        "feature/graph-minimap → develop"
-    );
     ui.store.update(|s| {
         s.drop = None;
         true
@@ -291,29 +441,166 @@ fn dropping_a_lane_on_another_offers_merge_rebase_and_pr(cx: &mut TestAppContext
     );
 }
 
-// ------------------------------------------------------------------ the graph's own behaviour
+// ------------------------------------------------------------------ rows
 
+/// One row per commit, from the newest down, with the working changes first and no gaps.
 #[gpui::test]
-fn clicking_a_star_selects_it_and_right_click_opens_the_commit_menu(cx: &mut TestAppContext) {
+fn the_rows_go_from_the_newest_commit_down(cx: &mut TestAppContext) {
     let mut ui = open(cx);
+    let mut commits = ui.st().commits.to_vec();
+    commits.sort_by_key(|c| std::cmp::Reverse(c.seq));
+    let area = ui.must("graph-canvas");
+    assert_eq!(ui.must("row-wip").top(), area.top());
+    let mut above = ui.must("row-wip").bottom();
+    for c in commits {
+        let row = ui.must(&format!("row-{}", c.id));
+        let gap = f32::from(row.top() - above);
+        // A stash has its own row above the commit it was made on.
+        let stashes = ui.st().stashes.iter().filter(|s| s.base == c.id).count();
+        #[expect(clippy::cast_precision_loss, reason = "a few rows")]
+        let expected = stashes as f32 * 28.0;
+        assert!((gap - expected).abs() < 0.01, "{}: {gap}", c.id);
+        assert!((f32::from(row.size.height) - 28.0).abs() < 0.01);
+        assert_eq!((row.left(), row.right()), (area.left(), area.right()));
+        let star = ui.must(&format!("star-{}", c.id));
+        assert!((f32::from(star.center().y - row.center().y)).abs() < 0.01);
+        above = row.bottom();
+    }
+}
+
+/// The whole row takes the click, not only the star.
+#[gpui::test]
+fn a_click_anywhere_in_a_row_picks_it_and_right_click_opens_the_commit_menu(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = open(cx);
+    let row = ui.must(&format!("row-{ELECTRON}"));
+    for x in [row.left() + px(4.0), row.center().x, row.right() - px(20.0)] {
+        ui.store.select_wip();
+        ui.settle();
+        ui.window
+            .simulate_click(point(x, row.top() + px(3.0)), Modifiers::none());
+        ui.settle();
+        assert_eq!(ui.st().sel, Selection::Commit(ELECTRON.to_owned()), "{x:?}");
+    }
+    ui.store.select_wip();
+    ui.settle();
     ui.click(&format!("star-{ELECTRON}"));
     assert_eq!(ui.st().sel, Selection::Commit(ELECTRON.to_owned()));
 
-    let c = ui.must("star-c17").center();
-    ui.move_to(c);
+    let star = ui.must("star-c17").center();
+    ui.move_to(star);
     assert_eq!(ui.st().hover_node.as_deref(), Some("c17"));
-    ui.window
-        .simulate_mouse_down(c, MouseButton::Right, Modifiers::none());
-    ui.window
-        .simulate_mouse_up(c, MouseButton::Right, Modifiers::none());
-    ui.settle();
-    let menu = ui.st().ctx.clone().unwrap();
-    assert_eq!(menu.id.as_deref(), Some("c17"));
-    assert_eq!(
-        (menu.x, menu.y),
-        (f64::from(f32::from(c.x)), f64::from(f32::from(c.y)))
-    );
+    let text = point(ui.must("row-c17").left() + px(200.0), star.y);
+    for at in [star, text] {
+        ui.right_click(at);
+        let menu = ui.st().ctx.clone().unwrap();
+        assert_eq!(menu.id.as_deref(), Some("c17"));
+        assert_eq!(
+            (menu.x, menu.y),
+            (f64::from(f32::from(at.x)), f64::from(f32::from(at.y)))
+        );
+        assert_eq!(ui.st().hover_node, None);
+    }
+}
+
+/// Reading a summary must not make the rest of the history fade.
+#[gpui::test]
+fn only_the_star_lights_the_lineage(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    let row = ui.must(&format!("row-{ELECTRON}"));
+    ui.move_to(point(row.left() + px(200.0), row.center().y));
+    ui.wait(300);
     assert_eq!(ui.st().hover_node, None);
+    assert_eq!(ui.tooltip_commit(), None);
+}
+
+/// However small a star is drawn, it is easy to point at, and it stays in its row.
+#[gpui::test]
+fn a_star_can_be_pointed_at_in_its_own_row_at_every_zoom(cx: &mut TestAppContext) {
+    for zoom in [3.0, 1.0, 0.5] {
+        let mut state = initial_state(false);
+        state.zoom = zoom;
+        let mut ui = open_with(cx, state);
+        for c in &*ui.st().commits.clone() {
+            let Some(star) = ui.bounds(&format!("star-{}", c.id)) else {
+                continue;
+            };
+            let row = ui.must(&format!("row-{}", c.id));
+            assert!(star.size.width >= px(16.0));
+            assert!(
+                star.top() >= row.top() && star.bottom() <= row.bottom(),
+                "{} at {zoom}: {star:?} in {row:?}",
+                c.id
+            );
+        }
+    }
+}
+
+/// A star that leaves the view under a resting pointer takes its light with it.
+#[gpui::test]
+fn the_lineage_is_not_lit_by_a_star_that_is_gone(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, long_history(300));
+    ui.resize(WIDTH, 700.0);
+    let star = ui.must("star-s296").center();
+    let far = |ui: &mut Ui<'_>| ui.wheel(star, -300.0, Modifiers::none());
+    let key = |ui: &mut Ui<'_>| {
+        handle_key(&ui.store, &KeyInput::new("End").ctrl());
+        ui.settle();
+    };
+    let moves: [&dyn Fn(&mut Ui<'_>); 2] = [&far, &key];
+    for away in moves {
+        ui.wheel(star, 100_000.0, Modifiers::none());
+        ui.move_to(point(px(5.0), px(5.0)));
+        ui.move_to(star);
+        ui.wait(300);
+        assert_eq!(ui.st().hover_node.as_deref(), Some("s296"));
+        assert_eq!(ui.tooltip_commit().as_deref(), Some("s296"));
+        away(&mut ui);
+        assert_eq!(ui.st().hover_node, None);
+        assert_eq!(ui.tooltip_commit(), None);
+    }
+}
+
+/// Pointing at a line between two stars says whose line it is.
+#[gpui::test]
+fn a_line_between_two_stars_names_its_branch(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    let (star, row) = (ui.must("star-c12"), ui.must("row-c13"));
+    let main = ui.st().commit("c12").unwrap().lane;
+    assert_ne!(ui.st().commit("c13").unwrap().lane, main);
+    ui.move_to(point(star.center().x, row.center().y));
+    assert_eq!(ui.line_name(), None, "not before the pause");
+    ui.wait(300);
+    let name = ui.line_name().expect("a name");
+    assert!(
+        name.starts_with(&ui.st().lane_name(main).to_owned()),
+        "{name}"
+    );
+    assert!(ui.bounds("line-tooltip").is_some());
+    assert_eq!(ui.st().hover_node, None);
+    // Beside the line there is nothing to say.
+    ui.move_to(point(row.left() + px(200.0), row.center().y));
+    assert_eq!(ui.line_name(), None);
+    assert!(ui.bounds("line-tooltip").is_none());
+}
+
+/// A graph that gets lower keeps the picked row in view, unless it was scrolled away.
+#[gpui::test]
+fn a_lower_graph_keeps_the_picked_row_in_view(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    ui.store.select("c2");
+    ui.settle();
+    for height in [500.0, SHORT_HEIGHT] {
+        ui.resize(WIDTH, height);
+        assert!(ui.in_view("row-c2"), "{height}");
+    }
+    // Scrolled to the newest rows, the picked one stays out of view.
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, 4_000.0, Modifiers::none());
+    assert_eq!(ui.scroll().rows, 0.0);
+    ui.resize(WIDTH, 300.0);
+    assert_eq!(ui.scroll().rows, 0.0);
 }
 
 #[gpui::test]
@@ -331,238 +618,584 @@ fn shift_f10_opens_the_menu_of_the_selected_commit(cx: &mut TestAppContext) {
     );
 }
 
+// ------------------------------------------------------------------ pills
+
+/// The mouse acts on a branch at its pill.
 #[gpui::test]
-fn lanes_select_their_head_highlight_on_hover_and_open_the_branch_menu(cx: &mut TestAppContext) {
+fn a_pill_picks_the_newest_commit_and_opens_the_branch_menu(cx: &mut TestAppContext) {
     let mut ui = open(cx);
-    let row = ui.must("lane-row-2");
-    ui.move_to(row.center());
-    assert_eq!(ui.st().hover_lane, Some(2));
-    ui.click("lane-row-2");
-    let head = head_of(&ui.st().commits, 2).unwrap().id.clone();
+    let pill = ui.pill(lane::DEVELOP);
+    let name = ui.st().lanes[lane::DEVELOP].name.clone();
+    ui.click(&format!("branch-{name}"));
+    let head = head_of(&ui.st().commits, lane::DEVELOP).unwrap().id.clone();
     assert_eq!(ui.st().sel, Selection::Commit(head));
-    ui.window
-        .simulate_mouse_down(row.center(), MouseButton::Right, Modifiers::none());
-    ui.settle();
-    assert_eq!(ui.st().ctx.clone().and_then(|m| m.lane), Some(2));
-    ui.move_to(point(px(WIDTH - 5.0), px(HEIGHT - 5.0)));
-    assert_eq!(ui.st().hover_lane, None);
+    ui.right_click(pill.center());
+    let menu = ui.st().ctx.clone().unwrap();
+    assert_eq!((menu.lane, menu.id), (Some(lane::DEVELOP), None));
 }
 
 #[gpui::test]
-fn double_clicking_a_lane_checks_it_out(cx: &mut TestAppContext) {
+fn double_clicking_a_pill_checks_the_branch_out(cx: &mut TestAppContext) {
     let mut ui = open(cx);
-    let before = ui.st().head;
-    let target = usize::from(before != 1);
-    let c = ui.must(&format!("lane-row-{target}")).center();
-    ui.window.simulate_event(gpui::MouseDownEvent {
-        position: c,
-        modifiers: Modifiers::none(),
-        button: MouseButton::Left,
-        click_count: 2,
-        first_mouse: false,
-    });
-    ui.window.simulate_event(gpui::MouseUpEvent {
-        position: c,
-        modifiers: Modifiers::none(),
-        button: MouseButton::Left,
-        click_count: 2,
-    });
-    ui.settle();
+    let target = if ui.st().head == lane::MAIN {
+        lane::DEVELOP
+    } else {
+        lane::MAIN
+    };
+    let at = ui.pill(target).center();
+    ui.double_click(at);
     let st = ui.st();
     // The demo has local changes, so checkout either switches or asks how to carry them.
     assert!(st.head == target || st.co_target == Some(target) || st.modal.is_some());
 }
 
-/// Rust addition: the drag pans the lanes too, like a map (still no selection).
+/// The demo's branch that another worktree has: its pill carries the mark, and a double-click
+/// offers to go there.
 #[gpui::test]
-fn dragging_the_canvas_pans_through_time_and_lanes(cx: &mut TestAppContext) {
-    let mut ui = open_short(cx);
-    let centre = ui.must("graph-canvas").center();
-    ui.wheel(centre, 600.0, Modifiers::shift());
-    let start = ui.scroll_x().unwrap();
-    assert_eq!(ui.scroll_y(), 0.0);
-    let from = ui.canvas_spot();
-    let sel = ui.st().sel.clone();
-    ui.window
-        .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    ui.window.simulate_mouse_move(
-        point(from.x + px(100.0), from.y - px(60.0)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    ui.window.simulate_mouse_up(
-        point(from.x + px(100.0), from.y - px(60.0)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    ui.settle();
-    assert!((ui.scroll_x().unwrap() - (start - 100.0)).abs() < 0.5);
-    assert!((ui.scroll_y() - 60.0).abs() < 0.5, "{}", ui.scroll_y());
-    assert_eq!(ui.st().sel, sel);
-}
-
-/// Rust addition: while the lanes do not all fit, the wheel over the graph scrolls them (the
-/// branch bar follows) and Shift+wheel moves through time.
-#[gpui::test]
-fn the_wheel_over_the_graph_scrolls_the_lanes_when_they_do_not_fit(cx: &mut TestAppContext) {
-    let mut ui = open_short(cx);
-    let centre = ui.must("graph-canvas").center();
-    let row_before = ui.must("lane-row-1").origin.y;
-    let x_before = ui.scroll_x();
-    ui.wheel(centre, -50.0, Modifiers::none());
-    assert!((ui.scroll_y() - 50.0).abs() < 0.5, "{}", ui.scroll_y());
-    assert_eq!(ui.scroll_x(), x_before, "time stays put");
-    let row_after = ui.must("lane-row-1").origin.y;
-    assert!((f32::from(row_before - row_after) - 50.0).abs() < 0.5);
-    // Back up; never above the top.
-    ui.wheel(centre, 500.0, Modifiers::none());
-    assert_eq!(ui.scroll_y(), 0.0);
-    // Shift+wheel: through time, the lanes stay put.
-    ui.wheel(centre, 200.0, Modifiers::shift());
-    assert_eq!(ui.scroll_y(), 0.0);
-    assert!(ui.scroll_x().is_some());
-}
-
-/// Rust addition: the vertical scrollbar's thumb drags the lanes.
-#[gpui::test]
-fn the_vertical_scrollbar_drags_the_lanes(cx: &mut TestAppContext) {
-    let mut ui = open_short(cx);
-    let thumb = ui.must("lane-scrollbar");
-    let sel = ui.st().sel.clone();
-    let from = thumb.center();
-    ui.window
-        .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    ui.window.simulate_mouse_move(
-        point(from.x, from.y + px(30.0)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    ui.window.simulate_mouse_up(
-        point(from.x, from.y + px(30.0)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    ui.settle();
-    // One pixel of the track is more than one pixel of the lanes.
-    assert!(ui.scroll_y() > 30.0, "{}", ui.scroll_y());
-    // The drag did not pan through time nor select.
-    assert_eq!(ui.scroll_x(), None);
-    assert_eq!(ui.st().sel, sel);
-}
-
-/// Rust addition: selecting a commit on a lane already on screen leaves the rows still; one off
-/// screen is centred.
-#[gpui::test]
-fn selecting_a_commit_on_a_visible_lane_keeps_the_rows_still(cx: &mut TestAppContext) {
-    let mut ui = open_short(cx);
-    let main = gitaverse_ui_model::demo::lane::MAIN;
-    let tip = head_of(&ui.st().commits, main).unwrap().id.clone();
-    ui.store.select(&tip);
-    ui.settle();
-    assert_eq!(ui.scroll_y(), 0.0);
-}
-
-#[gpui::test]
-fn selecting_a_commit_off_screen_centres_its_lane(cx: &mut TestAppContext) {
-    let mut ui = open_short(cx);
-    let crlf = gitaverse_ui_model::demo::lane::CRLF;
-    let tip = head_of(&ui.st().commits, crlf).unwrap().id.clone();
-    ui.store.select(&tip);
-    ui.settle();
-    assert!(ui.scroll_y() > 0.0);
-    let row = ui.must(&format!("lane-row-{crlf}"));
-    let canvas = ui.must("graph-canvas");
-    assert!(row.center().y > canvas.origin.y && row.center().y < canvas.bottom());
-    // The next lane up is on screen too: K leaves the rows where they are.
-    let y = ui.scroll_y();
-    handle_key(&ui.store, &KeyInput::new("k"));
-    ui.settle();
-    assert_eq!(ui.scroll_y(), y);
-}
-
-/// Rust addition: the selected lane keeps its row marked and a band across the graph.
-#[gpui::test]
-fn the_selected_lane_is_marked_in_the_bar_and_the_graph(cx: &mut TestAppContext) {
+fn the_pill_of_a_branch_of_another_worktree_is_marked(cx: &mut TestAppContext) {
     let mut ui = open(cx);
-    ui.click("lane-row-3");
-    let st = ui.st();
-    assert_eq!(gitaverse_ui_model::graph::selected_lane(&st), Some(3));
-    let band = gitaverse_ui_graph::plan::plan_frame(
-        gitaverse_ui_graph::plan::PlanInput {
-            s: &st,
-            index: &GraphIndex::with_folds(&st.commits, &st.folds),
-            related: None,
-            theme: &gitaverse_ui_theme::Theme::DARK,
-            now_ms: 0,
-        },
-        gitaverse_ui_graph::plan::Viewport {
-            x: 0.0,
-            y: 0.0,
-            width: 2000.0,
-            height: 2000.0,
-        },
-    )
-    .lane_band
-    .map(|b| b.lane);
-    assert_eq!(band, Some(3));
-    assert!(ui.bounds("lane-col").is_some());
-    // Selecting a commit elsewhere moves the mark with it.
-    ui.store.select("c0");
-    ui.settle();
-    let lane = ui.st().commit("c0").map(|c| c.lane);
-    assert_eq!(gitaverse_ui_model::graph::selected_lane(&ui.st()), lane);
+    let pill = ui.pill(lane::OAUTH);
+    let mark = ui.must("branch-feature/oauth-login-elsewhere");
+    assert!(pill.left() < mark.left() && mark.right() < pill.right());
+    let main = ui.st().lanes[lane::MAIN].name.clone();
+    assert!(ui.bounds(&format!("branch-{main}-elsewhere")).is_none());
+    let head = ui.st().head;
+    ui.double_click(pill.center());
+    let s = ui.st();
+    assert_eq!((s.head, s.modal, s.co_target), (head, None, None));
+    let toast = s.toasts.last().unwrap();
+    assert_eq!(
+        toast.msg,
+        "feature/oauth-login is checked out in the worktree gitaverse-demo-oauth"
+    );
+    assert_eq!(toast.actions[0].label, "Open it");
 }
 
-/// Rust addition: a click on a hidden lane's row is impossible, but Go to branch reaches it:
-/// the row comes back and its newest commit is selected and scrolled to.
+/// A new worktree's branch stands at a commit of another branch, so it has no line of its own: its
+/// pill does what its row in the left panel does. So does that of a remote's branch.
 #[gpui::test]
-fn going_to_a_hidden_lane_shows_its_row_again(cx: &mut TestAppContext) {
-    let mut ui = open(cx);
+fn the_pill_of_a_branch_without_a_line_has_its_menu_and_checks_out(cx: &mut TestAppContext) {
+    let snap = snapshot();
+    let folder = |path: &str, branch: &str| Worktree {
+        path: path.to_owned(),
+        branch: Some(branch.to_owned()),
+        is_current: path == snap.path,
+        is_main: path == snap.path,
+        ..Worktree::default()
+    };
+    let bridge = FakeBridge::new();
+    {
+        let mut b = bridge.lock();
+        let at = snap.commits[1].id.clone();
+        let mut login = snap.branches[0].clone();
+        login.name = "login".to_owned();
+        login.current = false;
+        b.snap.branches.push(login);
+        b.snap.lanes.truncate(1);
+        b.snap.commits.retain(|c| c.lane == 0);
+        b.snap.refs = ["login", "origin/topic"]
+            .map(|name| BranchRef {
+                name: name.to_owned(),
+                at: at.clone(),
+            })
+            .into();
+        let list = vec![
+            folder(&snap.path, "main"),
+            folder("/home/ana/code/shop-login", "login"),
+        ];
+        b.worktrees.lists.insert(snap.repo_id.clone(), Ok(list));
+    }
+    let mut ui = open_over(cx, initial_state(true), Some(Arc::clone(&bridge)));
+    let open = ui.store.open_repository(&snap.path);
+    ui.window.executor().spawn(open).detach();
+    ui.settle();
+    let index = |ui: &mut Ui<'_>, name: &str| {
+        (0..10)
+            .map(|row| format!("name-{row}-{name}"))
+            .find(|id| ui.bounds(id).is_some())
+            .unwrap_or_else(|| panic!("no pill of {name}"))
+    };
+    let (login, topic) = (index(&mut ui, "login"), index(&mut ui, "origin/topic"));
+    assert!(ui.bounds(&format!("{login}-elsewhere")).is_some());
+    assert!(ui.bounds(&format!("{topic}-elsewhere")).is_none());
+
+    for (pill, name, remote) in [(&login, "login", None), (&topic, "topic", Some("origin"))] {
+        let at = ui.must(pill).center();
+        ui.right_click(at);
+        let s = ui.st();
+        let menu = s.branch_menu.as_ref().expect("the menu of the branch");
+        assert_eq!((menu.name.as_str(), menu.remote.as_deref()), (name, remote));
+        assert_eq!(s.ctx, None);
+        ui.store.close_menus();
+        ui.settle();
+    }
+
+    let at = ui.must(&login).center();
+    ui.double_click(at);
+    assert_eq!(
+        ui.st().toasts.last().unwrap().msg,
+        "login is checked out in the worktree shop-login"
+    );
+    assert!(bridge.ops().is_empty(), "git is not asked");
+    let at = ui.must(&topic).center();
+    ui.double_click(at);
+    let ops = bridge.ops();
+    assert!(
+        matches!(&ops[..], [RepoOp::Checkout { target, .. }] if target == "topic"),
+        "{ops:?}"
+    );
+}
+
+/// The list must not move under the pointer between the two clicks: the second one would check out
+/// the branch that came to stand there.
+#[gpui::test]
+fn double_clicking_a_pill_that_is_partly_cut_off_checks_out_its_branch(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, many_lanes(48));
     ui.store.update(|s| {
-        s.focus_head = true;
+        s.wip.clear();
+        true
+    });
+    let mut tried = 0;
+    for height in (548_u16..604).step_by(4) {
+        ui.resize(WIDTH, f32::from(height));
+        let area = ui.must("graph-canvas");
+        let bottom = area.bottom();
+        let cut = (1..48).find_map(|k| {
+            let pill = ui.bounds(&format!("branch-topic/{k}"))?;
+            (pill.top() + px(3.0) < bottom && pill.bottom() > bottom).then_some((k, pill))
+        });
+        let Some((k, pill)) = cut else { continue };
+        tried += 1;
+        let scroll = ui.scroll().rows;
+        ui.double_click(point(pill.center().x, pill.top() + px(2.0)));
+        ui.wait(1000);
+        let st = ui.st();
+        assert_eq!(st.lanes[st.head].name, format!("topic/{k}"), "{height}");
+        assert_eq!(ui.scroll().rows, scroll, "{height}");
+    }
+    assert!(tried > 2, "{tried}");
+}
+
+/// Also when something else moves the rows between the clicks.
+#[gpui::test]
+fn a_second_click_on_another_pill_checks_nothing_out(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, many_lanes(48));
+    ui.store.update(|s| {
+        s.wip.clear();
         true
     });
     ui.settle();
-    let minimap = gitaverse_ui_model::demo::lane::MINIMAP;
-    assert!(ui.bounds(&format!("lane-row-{minimap}")).is_none());
-    ui.store.go_to_lane(minimap);
+    let (first, second) = (ui.pill(47).center(), ui.pill(46).center());
+    ui.press(first, MouseButton::Left, 1);
+    ui.release(first, MouseButton::Left, 1);
+    ui.press(second, MouseButton::Left, 2);
+    ui.release(second, MouseButton::Left, 2);
+    ui.wait(1000);
+    assert_eq!(ui.st().head, 0);
+    assert_eq!(ui.st().sel, Selection::Commit("s190".to_owned()));
+}
+
+/// Several merged branches share a lane: each pill stands for its own commit.
+#[gpui::test]
+fn the_pill_of_merged_work_picks_its_own_commit(cx: &mut TestAppContext) {
+    let mut state = many_lanes(3);
+    let tips = ["s2".to_owned(), "s8".to_owned()];
+    state.lanes[2].kind = Some(LaneKind::Merged);
+    state.lanes[2].names = vec!["old/one".to_owned(), "new/two".to_owned()];
+    state.lanes[2].tips = tips.to_vec();
+    let mut ui = open_with(cx, state);
+    for (name, tip) in ["old/one", "new/two"].into_iter().zip(tips) {
+        ui.click(&format!("branch-{name}"));
+        assert_eq!(ui.st().sel, Selection::Commit(tip));
+    }
+}
+
+/// Resting on the name of a branch, or on its mark, dims the other branches; passing over it does
+/// not.
+#[gpui::test]
+fn resting_on_a_pill_or_a_mark_lights_its_branch(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let away = point(px(5.0), px(5.0));
+    let pill = ui.pill(lane::DEVELOP).center();
+    ui.move_to(pill);
+    ui.wait(50);
+    assert_eq!(ui.st().hover_lane, None);
+    ui.move_to(away);
+    ui.wait(1000);
+    assert_eq!(ui.st().hover_lane, None);
+    ui.move_to(pill);
+    ui.wait(1000);
+    assert_eq!(ui.st().hover_lane, Some(lane::DEVELOP));
+    // The wheel takes the pill away: nothing stays dimmed.
+    ui.wheel(pill, -100_000.0, Modifiers::none());
+    assert_eq!(ui.st().hover_lane, None);
+    let mark = ui.must(&format!("lane-mark-{}-0", lane::MAIN)).center();
+    ui.move_to(mark);
+    ui.wait(1000);
+    assert_eq!(ui.st().hover_lane, Some(lane::MAIN));
+    ui.move_to(away);
+    assert_eq!(ui.st().hover_lane, None);
+}
+
+/// Merged work is no branch: its pill picks and opens its menu, but it can't be checked out nor
+/// take part in a merge.
+#[gpui::test]
+fn the_pill_of_merged_work_cannot_be_dragged_nor_checked_out(cx: &mut TestAppContext) {
+    let mut state = initial_state(false);
+    state.lanes[lane::CRLF].kind = Some(LaneKind::Merged);
+    state.lanes[lane::CRLF].conflict = None;
+    let mut ui = open_with(cx, state);
+    let head = ui.st().head;
+    let (from, to) = (
+        ui.pill(lane::CRLF).center(),
+        ui.pill(lane::DEVELOP).center(),
+    );
+    ui.double_click(from);
+    let st = ui.st();
+    assert_eq!((st.head, st.co_target), (head, None));
+    ui.drag(from, to);
+    assert_eq!(ui.st().drag_over, None);
+    ui.release(to, MouseButton::Left, 1);
+    assert_eq!(ui.st().drop, None);
+}
+
+/// The branch to drop on may be far away: near an edge the list moves under the pill.
+#[gpui::test]
+fn a_pill_held_near_an_edge_scrolls_the_list(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let area = ui.must("graph-canvas");
+    let head = ui.st().head;
+    let from = ui.pill(head).center();
+    ui.drag(from, point(from.x, area.bottom() - px(3.0)));
+    ui.wait(200);
+    let down = ui.scroll().rows;
+    assert!(down > 3.0 * ROW, "{down}");
+    // Away from the edge it rests.
+    ui.window.simulate_mouse_move(
+        point(from.x, area.center().y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    ui.wait(100);
+    let rests = ui.scroll().rows;
+    ui.wait(200);
+    assert_eq!(ui.scroll().rows, rests);
+    // Near the top it moves up again, and letting go ends it.
+    ui.window.simulate_mouse_move(
+        point(from.x, area.top() + px(3.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    ui.wait(64);
+    let up = ui.scroll().rows;
+    assert!(up < rests, "{up} from {rests}");
+    ui.release(point(from.x, area.top() + px(3.0)), MouseButton::Left, 1);
+    ui.wait(32);
+    let ended = ui.scroll().rows;
+    ui.wait(500);
+    assert_eq!(ui.scroll().rows, ended);
+}
+
+// ------------------------------------------------------------------ moving around
+
+#[gpui::test]
+fn dragging_pans_and_picks_nothing(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, many_lanes(60));
+    ui.resize(900.0, SHORT_HEIGHT);
+    ui.wheel(point(px(300.0), px(200.0)), -300.0, Modifiers::none());
+    let (start, sel) = (ui.scroll(), ui.st().sel.clone());
+    assert_eq!((start.rows, start.lanes), (300.0, 0.0));
+    let from = point(px(300.0), px(200.0));
+    let to = point(px(240.0), px(120.0));
+    ui.drag(from, to);
+    ui.release(to, MouseButton::Left, 1);
+    assert_eq!(
+        ui.scroll(),
+        Scroll {
+            rows: 380.0,
+            lanes: 60.0
+        }
+    );
+    assert_eq!(ui.st().sel, sel);
+}
+
+/// The wheel moves through time; Shift with the wheel, or a sideways scroll, moves the lanes
+/// while they don't all fit.
+#[gpui::test]
+fn the_wheel_moves_through_time_and_with_shift_over_the_lanes(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, many_lanes(60));
+    ui.resize(900.0, SHORT_HEIGHT);
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, -50.0, Modifiers::none());
+    assert_eq!((ui.scroll().rows, ui.scroll().lanes), (50.0, 0.0));
+    ui.wheel(at, 500.0, Modifiers::none());
+    assert_eq!(ui.scroll().rows, 0.0, "never above the top");
+    ui.wheel(at, -40.0, Modifiers::shift());
+    assert_eq!((ui.scroll().rows, ui.scroll().lanes), (0.0, 40.0));
+    ui.window.simulate_event(ScrollWheelEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(-30.0), px(4.0))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+    });
+    ui.settle();
+    assert_eq!((ui.scroll().rows, ui.scroll().lanes), (0.0, 70.0));
+    // To the end, and no further.
+    ui.wheel(at, -100_000.0, Modifiers::none());
+    ui.wheel(at, -100_000.0, Modifiers::shift());
+    let layout = ui.view.read_with(ui.window, |v, _| *v.layout().unwrap());
+    assert_eq!(ui.scroll().lanes, layout.max_lanes_scroll());
+    assert!(ui.in_view("row-s0"));
+
+    // Where all lanes fit, there is nothing to move and no scrollbar.
+    let mut ui = open_short(cx);
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, -40.0, Modifiers::shift());
+    assert_eq!(ui.scroll().lanes, 0.0);
+    assert!(ui.bounds("lanes-scrollbar").is_none());
+}
+
+/// The time under the pointer stays there while the wheel zooms; the buttons keep the top row.
+#[gpui::test]
+fn ctrl_wheel_zooms_on_the_pointer(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, long_history(300));
+    ui.resize(WIDTH, 700.0);
+    let area = ui.must("graph-canvas");
+    ui.wheel(area.center(), -1_400.0, Modifiers::none());
+    let pointer = point(area.center().x, area.top() + px(280.0));
+    let row_at = |ui: &mut Ui<'_>, y: f64| {
+        let row = ui.view.read_with(ui.window, |v, _| v.layout().unwrap().row);
+        (ui.scroll().rows + y) / row
+    };
+    let before = row_at(&mut ui, 280.0);
+    ui.wheel(pointer, 120.0, Modifiers::control());
+    assert!((ui.st().zoom - 1.1).abs() < 1e-9);
+    assert!((row_at(&mut ui, 280.0) - before).abs() < 0.01);
+    ui.wheel(pointer, -120.0, Modifiers::command());
+    assert!((ui.st().zoom - 1.0).abs() < 1e-9);
+    assert!((row_at(&mut ui, 280.0) - before).abs() < 0.01);
+    let top = row_at(&mut ui, 0.0);
+    ui.click("zoom-in");
+    assert!((row_at(&mut ui, 0.0) - top).abs() < 0.01);
+}
+
+#[gpui::test]
+fn the_scrollbars_drag_the_rows_and_the_lanes(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, many_lanes(60));
+    ui.resize(900.0, SHORT_HEIGHT);
+    let sel = ui.st().sel.clone();
+    let from = ui.must("rows-scrollbar").center();
+    let to = point(from.x, from.y + px(30.0));
+    ui.drag(from, to);
+    ui.release(to, MouseButton::Left, 1);
+    // One pixel of the track is more than one pixel of the rows.
+    let rows = ui.scroll().rows;
+    assert!(rows > 30.0, "{rows}");
+    let from = ui.must("lanes-scrollbar").center();
+    let to = point(from.x + px(20.0), from.y);
+    ui.drag(from, to);
+    ui.release(to, MouseButton::Left, 1);
+    assert!(ui.scroll().lanes > 20.0);
+    assert_eq!((ui.scroll().rows, &ui.st().sel), (rows, &sel));
+}
+
+/// A commit picked elsewhere scrolls only when its row is not in view, and then centres it.
+#[gpui::test]
+fn picking_a_commit_scrolls_only_when_its_row_is_out_of_view(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, long_history(300));
+    ui.resize(WIDTH, 700.0);
+    assert_eq!(ui.scroll().rows, 0.0, "a repository opens at the top");
+    ui.store.select("s290");
+    ui.settle();
+    assert_eq!(ui.scroll().rows, 0.0);
+    ui.store.select("s200");
+    ui.settle();
+    let (row, area) = (ui.must("row-s200"), ui.must("graph-canvas"));
+    assert!((f32::from(row.center().y - area.center().y)).abs() < 1.0);
+    let rows = ui.scroll().rows;
+    ui.store.select("s196");
+    ui.settle();
+    assert_eq!(ui.scroll().rows, rows);
+}
+
+/// A click in the list is not elsewhere: the row it was on stays under the pointer.
+#[gpui::test]
+fn a_click_on_a_row_that_is_partly_cut_off_moves_no_row(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, long_history(300));
+    ui.resize(WIDTH, 700.0);
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, -45.0, Modifiers::none());
+    let area = ui.must("graph-canvas");
+    for y in [area.top() + px(3.0), area.bottom() - px(3.0)] {
+        ui.window
+            .simulate_click(point(at.x - px(300.0), y), Modifiers::none());
+        ui.settle();
+        let Selection::Commit(id) = ui.st().sel.clone() else {
+            panic!("a commit is picked");
+        };
+        assert!(!ui.in_view(&format!("row-{id}")));
+        assert_eq!(ui.scroll().rows, 45.0);
+    }
+}
+
+/// The lines move sideways only as far as it takes to show the star, not to the other end.
+#[gpui::test]
+fn picking_a_commit_moves_the_lanes_no_further_than_it_takes(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, many_lanes(60));
+    ui.resize(900.0, SHORT_HEIGHT);
+    let layout = ui.view.read_with(ui.window, |v, _| *v.layout().unwrap());
+    let x = |column| layout.column_x(column, 0.0) - layout.lanes.x;
+    let column = |ui: &mut Ui<'_>, id: &str| {
+        let star = ui.must(&format!("star-{id}")).center().x - ui.must("graph-canvas").left();
+        layout.column_at(f64::from(f32::from(star)), ui.scroll().lanes)
+    };
+    // The newest commit stands beside HEAD's lane, the ones below it further and further right.
+    ui.store.select("s200");
+    ui.settle();
+    let at = ui.scroll().lanes;
+    let own = column(&mut ui, "s200").unwrap();
+    assert!(at > 0.0, "it was out of view");
+    let beyond = x(own) + layout.star / 2.0 + 2.0 * layout.gap - layout.lanes.width;
+    assert!((at - beyond).abs() < 0.01, "{at} {beyond}");
+    // The next ones are in view: the lines rest.
+    ui.store.select("s202");
+    ui.settle();
+    assert_eq!(ui.scroll().lanes, at);
+}
+
+/// New commits come in at the top and older ones at the end; whoever reads in between keeps
+/// reading the same commits.
+#[gpui::test]
+fn new_and_older_commits_do_not_move_what_is_being_read(cx: &mut TestAppContext) {
+    let mut state = long_history(300);
+    state.commits = state.commits[50..].to_vec().into();
+    let mut ui = open_with(cx, state);
+    ui.resize(WIDTH, 700.0);
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, -1_000.0, Modifiers::none());
+    let before = ui.row_top("s260");
+    for (commits, what) in [
+        (long_history(300).commits, "older ones"),
+        (long_history(310).commits, "new ones"),
+    ] {
+        ui.store.update(|s| {
+            s.commits = commits;
+            true
+        });
+        ui.settle();
+        assert!((ui.row_top("s260") - before).abs() < 0.5, "{what}");
+    }
+    // At the top it stays at the top.
+    ui.wheel(at, 100_000.0, Modifiers::none());
+    ui.store.update(|s| {
+        s.commits = long_history(320).commits;
+        true
+    });
+    ui.settle();
+    assert_eq!(ui.scroll().rows, 0.0);
+    assert!(ui.in_view("row-s319"));
+}
+
+/// Over every lane that comes from above the view stands a mark that leads to its newest commit.
+#[gpui::test]
+fn a_mark_over_a_lane_goes_to_its_newest_commit(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let newest = head_of(&ui.st().commits, lane::MAIN).unwrap().id.clone();
+    let mark = format!("lane-mark-{}-0", lane::MAIN);
+    assert!(ui.bounds(&mark).is_none(), "its name is in view");
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, -100_000.0, Modifiers::none());
+    assert!(!ui.in_view(&format!("row-{newest}")));
+    let (bounds, titles) = (ui.must(&mark), ui.must("graph-titles"));
+    assert!(bounds.top() >= titles.top() && bounds.bottom() <= titles.bottom());
+    ui.click(&mark);
+    assert_eq!(ui.st().sel, Selection::Commit(newest.clone()));
+    assert!(ui.in_view(&format!("row-{newest}")));
+}
+
+/// Go to branch reaches a hidden branch: it comes back, and its newest commit is picked.
+#[gpui::test]
+fn going_to_a_hidden_branch_shows_it_again(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    ui.click("chip-focus-head");
+    let newest = head_of(&ui.st().commits, lane::MINIMAP).unwrap().id.clone();
+    let row = format!("row-{newest}");
+    assert!(ui.bounds(&row).is_none());
+    ui.store.go_to_lane(lane::MINIMAP);
     ui.settle();
     assert!(!ui.st().focus_head);
-    assert!(ui.bounds(&format!("lane-row-{minimap}")).is_some());
+    assert!(ui.bounds(&row).is_some());
 }
 
-#[gpui::test]
-fn the_wheel_scrolls_through_time_and_ctrl_wheel_zooms_on_the_pointer(cx: &mut TestAppContext) {
-    // Focus HEAD: the two lanes shown fit, so the plain wheel moves through time.
-    let mut state = initial_state(false);
-    state.focus_head = true;
-    let mut ui = open_with(cx, state);
-    // Starts scrolled to the newest commits.
-    assert_eq!(ui.scroll_x(), None);
-    let canvas = ui.must("graph-canvas");
-    ui.wheel(canvas.center(), 200.0, Modifiers::none());
-    assert_eq!(ui.scroll_y(), 0.0);
-    let after = ui.scroll_x().unwrap();
-    let st = ui.st();
-    let m = GraphMetrics::new(&st, &GraphIndex::new(&st.commits));
-    let max = m.max_scroll_x(f64::from(f32::from(canvas.size.width)));
-    assert!((after - (max - 200.0)).abs() < 0.5, "{after} vs {max}");
+// ------------------------------------------------------------------ narrow panes
 
-    // The column under the pointer stays put while zooming.
-    let pointer = point(canvas.origin.x + px(400.0), canvas.center().y);
-    let col_before = (after + 400.0 - m.g.pad_left) / (96.0 * st.zoom);
-    ui.wheel(pointer, 120.0, Modifiers::control());
-    let z = ui.st().zoom;
-    assert!((z - 1.1).abs() < 1e-9);
-    let scrolled = ui.scroll_x().unwrap();
-    let col_after = (scrolled + 400.0 - m.g.pad_left) / (96.0 * z);
-    assert!((col_after - col_before).abs() < 0.01);
-    ui.wheel(pointer, -120.0, Modifiers::control());
-    assert!((ui.st().zoom - 1.0).abs() < 1e-9);
+/// As the pane gets narrower, the changes go first, then the author, then the time; the summary,
+/// the names and the lanes stay, and nothing reaches over its neighbour.
+#[gpui::test]
+fn a_narrow_pane_drops_columns_in_order(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    let mut last = 4;
+    for width in (360_u16..=1512).rev().step_by(16) {
+        ui.resize(f32::from(width), HEIGHT);
+        let l = ui.view.read_with(ui.window, |v, _| *v.layout().unwrap());
+        let shown = [l.time.is_some(), l.author.is_some(), l.changes.is_some()];
+        let step = match shown {
+            [true, true, true] => 3,
+            [true, true, false] => 2,
+            [true, false, false] => 1,
+            [false, false, false] => 0,
+            other => panic!("{width}: {other:?}"),
+        };
+        assert!(step <= last, "{width}");
+        last = step;
+        let area = ui.must("graph-canvas");
+        let text_end = area.left() + px(num(l.text.x + l.text.width));
+        let lanes_end = area.left() + px(num(l.lanes.x + l.lanes.width));
+        for li in 0..ui.st().lanes.len() {
+            let name = ui.st().lanes[li].name.clone();
+            if let Some(pill) = ui.bounds(&format!("branch-{name}")) {
+                assert!(pill.right() <= text_end + px(0.5), "{width}: {name}");
+                assert!(pill.left() >= area.left() + px(num(l.text.x)) - px(0.5));
+            }
+        }
+        for c in &*ui.st().commits.clone() {
+            let star = ui.must(&format!("star-{}", c.id));
+            assert!(star.left() >= text_end, "{width}: {}", c.id);
+            assert!(star.right() <= lanes_end + px(4.0), "{width}: {}", c.id);
+        }
+    }
+    assert_eq!(last, 0, "at 360 px the three are gone");
 }
 
+fn num(v: f64) -> f32 {
+    #[expect(clippy::cast_possible_truncation, reason = "a position on screen")]
+    let v = v as f32;
+    v
+}
+
+/// Another tab starts at its own top.
 #[gpui::test]
-fn header_toggles_focus_head_star_size_and_loads_older_commits(cx: &mut TestAppContext) {
+fn another_tab_starts_at_the_top(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, -200.0, Modifiers::none());
+    assert!(ui.scroll().rows > 0.0);
+    ui.store.update(|s| {
+        let mut other = s.tabs[s.active].clone();
+        other.id = "another".to_owned();
+        s.tabs.push(other);
+        s.active = s.tabs.len() - 1;
+        s.sel = Selection::Wip;
+        true
+    });
+    ui.settle();
+    assert_eq!(ui.scroll(), Scroll::default());
+}
+
+// ------------------------------------------------------------------ the rest
+
+#[gpui::test]
+fn header_toggles_focus_head_and_star_size(cx: &mut TestAppContext) {
     let mut ui = open(cx);
     ui.click("chip-focus-head");
     assert!(ui.st().focus_head);
@@ -572,18 +1205,36 @@ fn header_toggles_focus_head_star_size_and_loads_older_commits(cx: &mut TestAppC
     assert_eq!(ui.st().size_by, gitaverse_ui_model::SizeBy::Files);
     ui.click("seg-size-uniform");
     assert_eq!(ui.st().size_by, gitaverse_ui_model::SizeBy::Uniform);
-    let loaded = ui.st().loaded;
-    ui.click("button-load-older-head");
-    ui.wait(2000);
-    assert!(ui.st().loaded > loaded || ui.st().op.is_some() || !ui.st().toasts.is_empty());
+}
+
+/// The button in the header and the row after the oldest commit load older commits.
+#[gpui::test]
+fn older_commits_are_loaded_from_the_header_and_from_the_last_row(cx: &mut TestAppContext) {
+    for control in ["button-load-older-head", "load-older"] {
+        let mut ui = open(cx);
+        let loaded = ui.st().loaded;
+        let last = ui.must("row-c0").bottom();
+        assert_eq!(ui.must("load-older").top(), last);
+        ui.click(control);
+        ui.wait(2000);
+        assert!(
+            ui.st().loaded > loaded || ui.st().op.is_some() || !ui.st().toasts.is_empty(),
+            "{control}"
+        );
+    }
 }
 
 #[gpui::test]
-fn the_working_changes_node_and_stash_markers_act_on_click(cx: &mut TestAppContext) {
+fn the_working_changes_and_the_stashes_act_on_click(cx: &mut TestAppContext) {
     let mut ui = open(cx);
-    ui.click(&format!("star-{ELECTRON}"));
-    ui.click("wip-node");
-    assert_eq!(ui.st().sel, Selection::Wip);
+    // The ring and the diamond lie in their rows, which take the click.
+    for wip in ["wip-node", "row-wip"] {
+        ui.click(&format!("star-{ELECTRON}"));
+        ui.click(wip);
+        assert_eq!(ui.st().sel, Selection::Wip);
+    }
+    let (diamond, row) = (ui.must("stash-0"), ui.must("row-stash-0"));
+    assert!(row.contains(&diamond.center()));
     ui.click("stash-0");
     let st = ui.st();
     let toast = st
@@ -626,21 +1277,38 @@ fn the_conflict_pill_starts_the_rebase(cx: &mut TestAppContext) {
     assert!(ui.st().rebase.is_some() || ui.st().op.is_some());
 }
 
+/// Without room for a pill of its own the sign stands in the branch's pill, and still works.
+#[gpui::test]
+fn the_conflict_sign_in_a_narrow_pane_starts_the_rebase(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    ui.resize(360.0, 800.0);
+    let lane = ui
+        .st()
+        .lanes
+        .iter()
+        .position(|l| l.conflict.is_some())
+        .unwrap();
+    let sign = ui.must(&format!("conflict-{lane}"));
+    let pill = ui.pill(lane);
+    assert!(pill.contains(&sign.center()), "{sign:?} in {pill:?}");
+    ui.click(&format!("conflict-{lane}"));
+    ui.wait(3000);
+    assert!(ui.st().rebase.is_some() || ui.st().op.is_some());
+}
+
 #[gpui::test]
 fn the_store_scrolls_the_graph_and_focuses_the_search(cx: &mut TestAppContext) {
-    let mut ui = open(cx);
+    let mut ui = open_short(cx);
     let first = ui
         .st()
         .commits
         .iter()
-        .min_by_key(|c| c.col)
+        .min_by_key(|c| c.seq)
         .unwrap()
         .clone();
     ui.store.select(&first.id);
     ui.settle();
-    // Scrolled so the oldest commit is centred (clamped at the start of the canvas).
-    assert_eq!(ui.scroll_x(), Some(0.0));
-    assert!(ui.bounds(&format!("star-{}", first.id)).is_some());
+    assert!(ui.in_view(&format!("row-{}", first.id)));
 
     handle_key(&ui.store, &KeyInput::new("f").ctrl());
     ui.settle();
@@ -655,29 +1323,11 @@ fn the_store_scrolls_the_graph_and_focuses_the_search(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn only_the_visible_part_of_a_hundred_thousand_commits_is_built(cx: &mut TestAppContext) {
-    let mut state = initial_state(false);
-    state.commits = (0..100_000_u32)
-        .map(|i| Commit {
-            id: format!("s{i}"),
-            lane: (i % 6) as usize,
-            parents: if i >= 6 {
-                vec![format!("s{}", i - 6)]
-            } else {
-                Vec::new()
-            },
-            msg: format!("Commit {i}"),
-            author: "ana".to_owned(),
-            col: i,
-            ts: 1_700_000_000_000 + i64::from(i) * 3_600_000,
-            ..Commit::default()
-        })
-        .collect();
-    state.stashes.clear();
-    state.sel = Selection::Wip;
-    let mut ui = open_with(cx, state);
+    let mut ui = open_with(cx, long_history(100_000));
     // The newest commits are on screen, the oldest are not built at all.
     assert!(ui.bounds("star-s99999").is_some());
-    assert!(ui.bounds("star-s0").is_none());
+    assert!(ui.bounds("row-s99999").is_some());
+    assert!(ui.bounds("row-s0").is_none());
     // Hovering re-renders without walking the history.
     let star = ui.must("star-s99990");
     let started = Instant::now();
@@ -688,54 +1338,32 @@ fn only_the_visible_part_of_a_hundred_thousand_commits_is_built(cx: &mut TestApp
 
 /// rust-coding-standards.md §15.5 and ADR-0004 decision 9: only the visible commits have an
 /// accessible item, so moving through the history with the keyboard scrolls the graph and the
-/// selected commit (the list's active descendant) is always built, even hundreds of columns
-/// away from where the walk started.
+/// picked commit (the list's active descendant) is always built, even hundreds of rows away from
+/// where the walk started.
 #[gpui::test]
-fn walking_a_hundred_thousand_commits_with_the_keyboard_keeps_the_selection_built(
+fn walking_a_hundred_thousand_commits_with_the_keyboard_keeps_the_picked_row_built(
     cx: &mut TestAppContext,
 ) {
-    let mut state = initial_state(false);
-    state.commits = (0..100_000_u32)
-        .map(|i| Commit {
-            id: format!("s{i}"),
-            lane: (i % 6) as usize,
-            parents: if i >= 6 {
-                vec![format!("s{}", i - 6)]
-            } else {
-                Vec::new()
-            },
-            msg: format!("Commit {i}"),
-            author: "ana".to_owned(),
-            col: i,
-            ts: 1_700_000_000_000 + i64::from(i) * 3_600_000,
-            ..Commit::default()
-        })
-        .collect();
-    state.stashes.clear();
-    state.sel = Selection::Wip;
-    let mut ui = open_with(cx, state);
+    let mut ui = open_with(cx, long_history(100_000));
     ui.store.select("s99999");
     ui.settle();
     for step in 1..=60_u32 {
-        handle_key(&ui.store, &KeyInput::new("ArrowLeft"));
+        handle_key(&ui.store, &KeyInput::new("ArrowDown").shift());
         ui.settle();
         let id = format!("s{}", 99_999 - 6 * step);
         assert_eq!(ui.st().sel, Selection::Commit(id.clone()), "step {step}");
-        assert!(
-            ui.bounds(&format!("star-{id}")).is_some(),
-            "step {step}: {id} is built"
-        );
+        assert!(ui.in_view(&format!("row-{id}")), "step {step}: {id}");
     }
-    // 360 columns to the left: the first viewport's stars are gone.
-    assert!(ui.bounds("star-s99999").is_none());
+    // 360 rows down: the first view's rows are gone.
+    assert!(ui.bounds("row-s99999").is_none());
 
-    handle_key(&ui.store, &KeyInput::new("ArrowUp"));
-    ui.settle();
-    let Selection::Commit(id) = ui.st().sel.clone() else {
-        panic!("a commit stays selected");
-    };
-    assert_ne!(id, "s99639");
-    assert!(ui.bounds(&format!("star-{id}")).is_some());
+    // Down and Up go to the rows beside it.
+    for (key, id) in [("ArrowDown", "s99638"), ("ArrowUp", "s99639")] {
+        handle_key(&ui.store, &KeyInput::new(key));
+        ui.settle();
+        assert_eq!(ui.st().sel, Selection::Commit(id.to_owned()));
+        assert!(ui.in_view(&format!("row-{id}")));
+    }
 }
 
 /// Debug selectors of the stars the last frame built.
@@ -756,7 +1384,7 @@ fn a_resized_canvas_draws_its_stars_without_another_event(cx: &mut TestAppContex
         gpui_component::init(cx);
         set_theme(cx, ThemeKind::Dark);
     });
-    let store = store_over(cx, initial_state(false));
+    let store = store_over(cx, initial_state(false), None);
     let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
     let (view, window) = cx.add_window_view(|window, cx| Universe::new(handle.clone(), window, cx));
     let mut ui = Ui {
@@ -811,4 +1439,67 @@ fn a_merge_chip_selects_the_merge_and_opens_its_folded_commits(cx: &mut TestAppC
     ui.settle();
     assert!(ui.bounds("fold-chip-c11").is_some());
     assert_eq!(ui.st().sel, Selection::Commit("w2".to_owned()));
+}
+
+/// The background load has the sizes of the newest commits only. Further down the Changes column
+/// fills once the rows rest, and a resting view asks for nothing more.
+#[gpui::test]
+fn sizes_load_for_the_rows_that_rest_on_screen(cx: &mut TestAppContext) {
+    let bridge = FakeBridge::new();
+    let commits = 2_000_u64;
+    {
+        let mut b = bridge.lock();
+        b.snap.lanes.truncate(1);
+        b.snap.refs.clear();
+        b.snap.commits = (1..=commits)
+            .map(|k| Commit {
+                id: oid(k),
+                parents: if k == 1 { Vec::new() } else { vec![oid(k - 1)] },
+                msg: format!("Commit {k}"),
+                author: "ana@example.dev".to_owned(),
+                seq: u32::try_from(k).unwrap(),
+                ts: 1_700_000_000_000 + i64::try_from(k).unwrap() * 3_600_000,
+                ..Commit::default()
+            })
+            .collect();
+    }
+    let path = bridge.lock().snap.path.clone();
+    let mut ui = open_over(cx, initial_state(true), Some(Arc::clone(&bridge)));
+    let open = ui.store.open_repository(&path);
+    ui.window.executor().spawn(open).detach();
+    ui.settle();
+    ui.wait(1_000);
+    let asked = || bridge.lock().churn_calls.len();
+    // The first screen and the one below it are among the newest.
+    let newest = asked();
+    let on_screen = |ui: &mut Ui<'_>| -> Vec<String> {
+        let ids: Vec<String> = (1..=commits).map(oid).collect();
+        ids.into_iter()
+            .filter(|id| ui.bounds(&format!("row-{id}")).is_some())
+            .collect()
+    };
+    let known = |ui: &Ui<'_>, id: &str| ui.st().loaded_churn(id).is_some();
+
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, -30_000.0, Modifiers::none());
+    ui.wait(100);
+    ui.wheel(at, -300.0, Modifiers::none());
+    ui.wait(100);
+    assert_eq!(asked(), newest, "the rows still move");
+    ui.wait(60);
+    let rows = on_screen(&mut ui);
+    assert!(rows.len() > 5 && rows.iter().all(|id| known(&ui, id)));
+    // The rows in view go first, then one screen more on each side.
+    let calls = bridge.lock().churn_calls[newest..].to_vec();
+    assert!(rows.contains(&calls[0].1[0]));
+    let all: usize = calls.iter().map(|(_, ids)| ids.len()).sum();
+    assert!(all > 2 * rows.len() && all <= 3 * (rows.len() + 1), "{all}");
+
+    // At rest nothing happens, whatever else is drawn again.
+    let settled = asked();
+    ui.move_to(at);
+    ui.store.set_window_active(true);
+    ui.settle();
+    ui.wait(1_000);
+    assert_eq!(asked(), settled);
 }

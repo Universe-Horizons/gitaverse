@@ -29,6 +29,7 @@ use gitaverse_ui_model::architecture::{
     privacy_text,
 };
 use gitaverse_ui_model::demo::DEMO_NOW;
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
 use gitaverse_ui_model::{AppStore, GitBridge, StoreDeps, ThemeKind, ViewHooks};
 use gitaverse_ui_theme::{IconName, StoreHandle, Theme};
@@ -528,7 +529,8 @@ impl Win<'_> {
     /// A point of the canvas no card or label covers: its top left corner.
     fn empty_spot(&mut self) -> Point<Pixels> {
         let c = self.bounds("arch-canvas");
-        point(c.origin.x + px(3.0), c.origin.y + px(3.0))
+        // Clear of the outline's divider, which reacts a few pixels into the canvas.
+        point(c.origin.x + px(6.0), c.origin.y + px(3.0))
     }
 
     /// A drag with the left button from `from` by `by`, released at `to` (where the pointer
@@ -1449,6 +1451,54 @@ fn tab_goes_from_the_canvas_to_the_legend_the_corner_the_outline_and_details(
         next(&mut w);
         more += 1;
         assert!(more < 10, "Tab reaches Details after the outline");
+    }
+}
+
+/// A panel's divider is the last stop of its panel, not the first one of the view.
+#[gpui::test]
+fn tab_reaches_each_divider_after_its_panel(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    if !w.v().outline_open {
+        w.store.toggle_panel(Panel::Left);
+        w.settle();
+    }
+    let view = w.view.clone();
+    let next = |w: &mut Win<'_>| {
+        w.window.update(gpui::Window::focus_next);
+        w.settle();
+    };
+    // Home gives the panel its smallest width where its divider has the focus.
+    let resized = |w: &mut Win<'_>, panel: Panel| {
+        w.window.simulate_keystrokes("home");
+        w.settle();
+        w.store.state().panel_size(panel).is_some()
+    };
+    w.window.update(gpui::Window::blur);
+    next(&mut w);
+    let first = w.window.update(|window, cx| window.focused(cx));
+    assert!(first.is_some());
+    assert!(!resized(&mut w, Panel::Left) && !resized(&mut w, Panel::Right));
+
+    for panel in [Panel::Left, Panel::Right] {
+        w.window.update(|window, cx| {
+            let v = view.read(cx);
+            let focus = match panel {
+                Panel::Left => v.outline().read(cx).focus_handle(),
+                Panel::Right | Panel::Bottom => v.details().read(cx).focus_handle(),
+            }
+            .clone();
+            window.focus(&focus, cx);
+        });
+        w.settle();
+        let mut steps = 0;
+        loop {
+            next(&mut w);
+            steps += 1;
+            assert!(steps < 20, "Tab reaches the divider after {panel:?}");
+            if resized(&mut w, panel) {
+                break;
+            }
+        }
     }
 }
 

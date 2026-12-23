@@ -1090,6 +1090,13 @@ fn undo_and_redo_use_the_journal_labels() {
     r.store.redo();
     r.settle();
     assert_eq!(r.ops(), [RepoOp::Undo, RepoOp::Redo]);
+    // An undo that is refused says why (a new worktree that has files by now, for one).
+    let why = "The worktree shop-login has files that would be lost: notes.txt";
+    r.bridge.lock().next_run = Some(Err(bridge_error("PreconditionFailed", why)));
+    r.store.undo();
+    r.settle();
+    let t = r.last_toast();
+    assert_eq!((t.kind, t.msg.as_str()), (Some(ToastKind::Error), why));
 }
 
 #[test]
@@ -1218,7 +1225,7 @@ fn merged_history_rows_cannot_be_checked_out() {
         });
     });
     r.store.checkout(2);
-    assert!(r.last_toast().msg.contains("merged history"));
+    assert!(r.last_toast().msg.contains("not one branch"));
 }
 
 #[test]
@@ -1275,6 +1282,46 @@ fn conflicts_after_an_operation_are_reported_continue_skip_and_abort() {
         ops[ops.len() - 3..],
         [RepoOp::Continue, RepoOp::Skip, RepoOp::Abort]
     );
+}
+
+#[test]
+fn conflicts_that_were_there_before_do_not_speak_for_another_operation() {
+    let r = shop();
+    let stopped = |s: &AppState| {
+        let words = |t: &&Toast| t.msg.starts_with("Stopped on conflicts");
+        s.toasts.iter().filter(words).count()
+    };
+    let answer = |snapshot: RepoSnapshot| {
+        r.bridge.lock().next_run = Some(Ok(OpOutcome {
+            message: String::new(),
+            warnings: Vec::new(),
+            conflicts: true,
+            snapshot,
+        }));
+    };
+    answer(merge_snapshot());
+    r.store.merge(1, 0);
+    r.settle();
+    assert_eq!(stopped(&r.st()), 1);
+    // A new branch while the merge waits says that it was made.
+    answer(merge_snapshot());
+    r.store.open_branch_at(&oid(2));
+    r.set(|s| "feature/tax".clone_into(&mut s.new_branch));
+    r.store.create_branch();
+    r.settle();
+    assert_eq!(stopped(&r.st()), 1);
+    assert!(
+        r.last_toast().msg.contains("feature/tax"),
+        "{}",
+        r.last_toast().msg
+    );
+    // The next step of the operation stops in the same file: that is new.
+    let mut next = merge_snapshot();
+    next.operation.current = Some(2);
+    answer(next);
+    r.store.skip_rebase();
+    r.settle();
+    assert!(r.last_toast().msg.starts_with("Stopped on conflicts"));
 }
 
 #[test]
@@ -1649,7 +1696,7 @@ fn long_history(n: u64) -> RepoSnapshot {
             parents: if k == 1 { Vec::new() } else { vec![oid(k - 1)] },
             msg: format!("Commit {k}"),
             author: "ana@example.dev".to_owned(),
-            col: u32::try_from(k - 1).unwrap(),
+            seq: u32::try_from(k - 1).unwrap(),
             ..crate::types::Commit::default()
         })
         .collect();

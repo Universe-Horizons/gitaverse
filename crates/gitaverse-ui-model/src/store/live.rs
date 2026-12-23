@@ -7,6 +7,7 @@ use std::time::Duration;
 use gitaverse_kernel::Release;
 
 use super::AppStore;
+use super::worktrees::Counts;
 
 /// The safety-net poll while the window has focus, in milliseconds.
 pub const LIVE_POLL_MS: u64 = 60_000;
@@ -37,6 +38,9 @@ impl AppStore {
         drop(old);
         if active {
             self.check_live();
+            if let Some(real) = self.real() {
+                self.load_worktrees(&real.repo_id, Counts::All);
+            }
             // A shown Architecture whose files changed reads them again.
             self.arch_auto_refresh();
         }
@@ -48,6 +52,11 @@ impl AppStore {
             self.arm_live_poll();
             return;
         };
+        if self.is_removed(&real.repo_id) {
+            self.look_for_removed(&real.repo_id);
+            self.arm_live_poll();
+            return;
+        }
         {
             let mut inner = self.inner();
             if inner.checking {
@@ -140,6 +149,9 @@ impl AppStore {
     /// so and, while the window has focus, the poll runs every [`LIVE_POLL_DEGRADED_MS`]. A
     /// repository with no tab is ignored, unless a repository is opening (it may be that one).
     pub(super) fn repo_degraded(&self, repo_id: &str, reason: &str) {
+        if self.is_removed(repo_id) {
+            return;
+        }
         let added = self.update(|s| {
             let known = s.tabs.iter().any(|t| t.repo_id.as_deref() == Some(repo_id));
             if !known && s.opening.is_none() {

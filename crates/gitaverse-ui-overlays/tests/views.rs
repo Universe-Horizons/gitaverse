@@ -13,7 +13,8 @@ mod support;
 use gitaverse_ui_model::demo::{lane, short_sha};
 use gitaverse_ui_model::rebase::plan_rebase;
 use gitaverse_ui_model::{
-    ContextMenu, KeyInput, Modal, RebaseAction, ResetMode, TabKind, ThemeKind, ToastOptions,
+    Callback, Confirm, ContextMenu, KeyInput, Modal, RebaseAction, ResetMode, TabKind, ThemeKind,
+    ToastOptions,
 };
 use gitaverse_ui_overlays::menus::context_entries;
 use gitaverse_ui_overlays::screens::{LOADING_TITLE, START_HEADING};
@@ -45,7 +46,7 @@ fn right_click_commit(w: &mut Win<'_>, msg: &str) {
     });
 }
 
-/// The graph's right click on a lane row.
+/// The graph's right click on a branch's pill.
 fn right_click_lane(w: &mut Win<'_>, li: usize) {
     w.set(|s| {
         s.ctx = Some(ContextMenu {
@@ -123,6 +124,25 @@ fn right_click_on_a_star_opens_the_commit_menu_reset_asks_for_a_mode(cx: &mut Te
     // "Working copy is clean."
     assert_eq!(w.st().wip, []);
     assert!(!w.has("dialog-reset"));
+}
+
+/// A branch's pill is no Tab stop: from the picked commit, its menu leads to the branch's.
+#[gpui::test]
+fn the_commit_menu_leads_to_the_menu_of_its_branch_with_the_keyboard(cx: &mut TestAppContext) {
+    let mut w = open(cx, None);
+    right_click_commit(&mut w, "Staging: hunk and line selection");
+    let at = w.st().ctx.clone().map(|c| (c.x, c.y));
+    // Up goes from the menu to its last entry.
+    w.keys("up");
+    w.press("enter");
+    let ctx = w.st().ctx.clone().expect("the branch's menu");
+    assert_eq!((ctx.id, ctx.lane), (None, Some(2)));
+    assert_eq!(Some((ctx.x, ctx.y)), at, "in the same place");
+    assert!(w.has("menu-item-ctx-Merge into develop"));
+    // It has the focus: its entries take the keys.
+    w.keys("down");
+    w.press("enter");
+    assert!(w.st().ctx.is_none());
 }
 
 #[gpui::test]
@@ -417,6 +437,26 @@ fn the_backdrop_and_the_close_buttons_close_dialogs(cx: &mut TestAppContext) {
     assert_eq!(w.st().modal, Some(Modal::Clone));
     w.click("button-dialog-cancel");
     assert!(w.st().modal.is_none());
+}
+
+#[gpui::test]
+fn a_question_promises_undo_only_when_it_is_true(cx: &mut TestAppContext) {
+    let mut w = open(cx, None);
+    for undoable in [true, false] {
+        w.set(|s| {
+            s.confirm = Some(Confirm {
+                title: "Clean up missing worktrees?".to_owned(),
+                body: "Git forgets these worktrees.\n/code/shop-login".to_owned(),
+                lost: Vec::new(),
+                label: "Clean up".to_owned(),
+                danger: false,
+                undoable,
+                run: Callback::new(|| {}),
+                alternative: None,
+            });
+        });
+        assert_eq!(w.has("undo-hint"), undoable);
+    }
 }
 
 #[gpui::test]

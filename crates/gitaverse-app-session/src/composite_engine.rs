@@ -293,6 +293,7 @@ routed_port!(RoutedLog: CommitLogPort {
     async fn merge_base(&self, repo: &'a RepositoryInfo, a: &'a Revspec, b: &'a Revspec) -> Option<Oid>;
     async fn is_ancestor(&self, repo: &'a RepositoryInfo, a: &'a Revspec, b: &'a Revspec) -> bool;
     async fn containing_refs(&self, repo: &'a RepositoryInfo, oid: &'a Oid, kind: ContainingRefKind) -> Vec<RefName>;
+    async fn count_unreferenced(&self, repo: &'a RepositoryInfo, oid: &'a Oid, without: Option<&'a RefName>) -> u32;
     stream fn search(&self, repo: &RepositoryInfo, query: &CommitQuery) -> CommitSummary;
 });
 
@@ -304,8 +305,11 @@ routed_port!(RoutedRefs: RefsPort {
 
 routed_port!(RoutedStatus: StatusPort {
     async fn status(&self, repo: &'a RepositoryInfo, status: &'a StatusOptions) -> gitaverse_domain::WorkingTreeStatus;
+    async fn ignored_entries(&self, repo: &'a RepositoryInfo) -> Vec<String>;
     async fn ignored_directories(&self, repo: &'a RepositoryInfo) -> Vec<String>;
     async fn ignored_paths(&self, repo: &'a RepositoryInfo, paths: &'a [String]) -> Vec<String>;
+    async fn unwatched_changes(&self, repo: &'a RepositoryInfo) -> Vec<String>;
+    async fn submodule_paths(&self, repo: &'a RepositoryInfo) -> Vec<String>;
 });
 
 /// `DiffPort::patch` takes a slice, which the stream macro cannot own generically.
@@ -474,6 +478,7 @@ routed_port!(RoutedWorktree: WorktreePort {
     async fn remove(&self, repo: &'a RepositoryInfo, path: &'a RepoPath, remove: &'a WorktreeRemoveOptions) -> ();
     async fn lock(&self, repo: &'a RepositoryInfo, path: &'a RepoPath, reason: Option<&'a str>) -> ();
     async fn unlock(&self, repo: &'a RepositoryInfo, path: &'a RepoPath) -> ();
+    async fn forget(&self, repo: &'a RepositoryInfo, path: &'a RepoPath) -> ();
     async fn prune(&self, repo: &'a RepositoryInfo) -> ();
 });
 

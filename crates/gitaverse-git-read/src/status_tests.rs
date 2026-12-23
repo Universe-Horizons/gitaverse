@@ -394,6 +394,13 @@ fn ignored_directories_read_matching_ignored_entries_read_only_and_keep_director
         u.engine.status.ignored_directories(&repo(), &o()),
     ));
     assert_eq!(dirs, ["target/", "sub/cache/", "dir with space/"]);
+    u.spawner
+        .on(["status"])
+        .stdout("!! target/\0!! notes.log\0?? new/\0");
+    let all = unwrap(smol::block_on(
+        u.engine.status.ignored_entries(&repo(), &o()),
+    ));
+    assert_eq!(all, ["target/", "notes.log"]);
     assert_eq!(
         u.args(0),
         [

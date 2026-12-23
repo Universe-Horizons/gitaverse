@@ -1,4 +1,7 @@
+use std::sync::Arc;
+
 use gitaverse_ui_model::test_support::oid;
+use gitaverse_ui_model::{Missing, Worktree, Worktrees};
 
 use super::*;
 use crate::test_util::{demo, shop};
@@ -25,12 +28,12 @@ fn the_demo_has_seven_sections_with_branches_in_folders() {
     assert_eq!(
         titles(&secs),
         [
+            "Worktrees",
             "Local",
             "Remote",
             "Pull requests",
             "Tags",
             "Stashes",
-            "Worktrees",
             "Submodules"
         ]
     );
@@ -184,23 +187,15 @@ fn the_demo_remotes_pull_requests_tags_and_stashes() {
         Some(RowAction::Select(s.stashes[0].base.clone()))
     );
     assert_eq!(stashes.on_action, RowAction::Stash);
-    let wt = section(&secs, "Worktrees");
-    assert_eq!(
-        wt.rows[0].on_double,
-        Some(RowAction::Toast {
-            msg: "Opened worktree in a new tab".to_owned(),
-            icon: None
-        })
-    );
     assert_eq!(section(&secs, "Submodules").rows[0].meta, "a41c2e0");
 }
 
 #[test]
-fn worktrees_and_submodules_start_collapsed() {
+fn only_submodules_start_collapsed() {
     let s = demo();
     let secs = demo_sections(&s);
     let open: Vec<_> = secs.iter().map(|sec| sec.is_open(&s)).collect();
-    assert_eq!(open, [true, true, true, true, true, false, false]);
+    assert_eq!(open, [true, true, true, true, true, true, false]);
 }
 
 #[test]
@@ -232,23 +227,24 @@ fn tree_items_show_headers_and_the_rows_of_open_sections() {
             TreeItem::Head {
                 title, count, open, ..
             } => Some((*title, *count, *open)),
-            TreeItem::Row(_) => None,
+            TreeItem::Row(_) | TreeItem::Note(_) | TreeItem::Link(..) => None,
         })
         .collect();
     assert_eq!(heads.len(), 7);
-    assert_eq!(heads[0], ("Local", 6, true));
-    assert_eq!(heads[5], ("Worktrees", 1, false));
+    assert_eq!(heads[0], ("Worktrees", 3, true));
+    assert_eq!(heads[1], ("Local", 6, true));
     let rows = |items: &[TreeItem]| {
         items
             .iter()
             .filter_map(|i| match i {
                 TreeItem::Row(r) => Some(r.label.clone()),
-                TreeItem::Head { .. } => None,
+                TreeItem::Head { .. } | TreeItem::Note(_) | TreeItem::Link(..) => None,
             })
             .collect::<Vec<_>>()
     };
     assert!(rows(&items).contains(&"v0.2.0".to_owned()));
-    assert!(!rows(&items).contains(&"../gitaverse-demo-oauth".to_owned()));
+    assert!(rows(&items).contains(&"gitaverse-demo-oauth".to_owned()));
+    assert!(!rows(&items).contains(&"vendor/git-fixtures".to_owned()));
     s.collapsed.insert("Tags".to_owned(), true);
     assert!(!rows(&tree_items(&s)).contains(&"v0.2.0".to_owned()));
     s.filter = "oauth".to_owned();
@@ -256,10 +252,15 @@ fn tree_items_show_headers_and_the_rows_of_open_sections() {
     assert!(filtered.contains(&"oauth-login".to_owned()));
     assert!(!filtered.contains(&"graph-minimap".to_owned()));
     // Counts are taken before filtering.
-    let TreeItem::Head { count, .. } = &tree_items(&s)[0] else {
-        panic!("no header");
-    };
-    assert_eq!(*count, 6);
+    let local = tree_items(&s).into_iter().find_map(|i| match i {
+        TreeItem::Head {
+            title: "Local",
+            count,
+            ..
+        } => Some(count),
+        _ => None,
+    });
+    assert_eq!(local, Some(6));
 }
 
 #[test]
@@ -269,7 +270,14 @@ fn a_real_repository_lists_its_branches_remotes_tags_and_stashes() {
     let secs = sections(&s);
     assert_eq!(
         titles(&secs),
-        ["Local", "Remote", "Pull requests", "Tags", "Stashes"]
+        [
+            "Worktrees",
+            "Local",
+            "Remote",
+            "Pull requests",
+            "Tags",
+            "Stashes"
+        ]
     );
     let local = section(&secs, "Local");
     let main = &local.rows[0];
@@ -375,4 +383,194 @@ fn tags_sort_newest_version_first() {
     assert_eq!(locale_cmp("b", "B"), Ordering::Less);
     assert_eq!(numeric_cmp("x2", "x10"), Ordering::Less);
     assert_eq!(numeric_cmp("same", "same"), Ordering::Equal);
+}
+
+/// The shop repository with `others` beside its main folder.
+fn with_worktrees(others: Vec<Worktree>) -> AppState {
+    let mut s = (*shop(None).state()).clone();
+    let id = s.active_tab().unwrap().repo_id.clone().unwrap();
+    let main = Worktree {
+        path: "/code/shop".to_owned(),
+        branch: Some("main".to_owned()),
+        is_main: true,
+        is_current: true,
+        ..Worktree::default()
+    };
+    let list = std::iter::once(main).chain(others).collect();
+    s.worktrees.insert(id, Arc::new(Worktrees::new(list)));
+    s
+}
+
+#[test]
+fn a_worktree_shows_its_branch_and_marks_and_opens() {
+    let s = with_worktrees(vec![
+        Worktree {
+            path: "/code/shop-gone".to_owned(),
+            head: Some(oid(9)),
+            missing: Some(Missing::NoFolder),
+            locked: true,
+            ..Worktree::default()
+        },
+        Worktree {
+            path: "/code/shop-login".to_owned(),
+            branch: Some("feature/login".to_owned()),
+            changes: Some(3),
+            ..Worktree::default()
+        },
+    ]);
+    let secs = sections(&s);
+    let sec = section(&secs, "Worktrees");
+    assert_eq!(sec.count(), 3);
+    assert_eq!(sec.on_action, RowAction::NewWorktree);
+    let [main, gone, login] = sec.rows.as_slice() else {
+        panic!("three rows");
+    };
+    assert!(main.bold && main.worktree.as_ref().unwrap().shown);
+    assert_eq!(main.meta, "main");
+    assert_eq!(gone.meta, gitaverse_ui_model::demo::short_sha(&oid(9)));
+    let marks = gone.worktree.as_ref().unwrap();
+    assert!(marks.locked && marks.missing && !marks.shown);
+    assert_eq!(login.label, "shop-login");
+    assert_eq!(login.meta, "feature/login");
+    assert_eq!(login.worktree.as_ref().unwrap().changes, 3);
+    assert_eq!(
+        login.tooltip(),
+        "/code/shop-login\nbranch feature/login · 3 changed files"
+    );
+    assert_eq!(
+        login.on_click,
+        Some(RowAction::OpenWorktree("/code/shop-login".to_owned()))
+    );
+    // The filter finds a worktree by its folder or its branch.
+    assert_eq!(labels_of(&sec.visible_rows("shop-lo")), ["shop-login"]);
+    assert_eq!(labels_of(&sec.visible_rows("feature")), ["shop-login"]);
+}
+
+#[test]
+fn the_section_of_the_worktrees_starts_open_when_there_are_some() {
+    let head = |s: &AppState| match tree_items(s).swap_remove(0) {
+        TreeItem::Head {
+            title, count, open, ..
+        } => (title, count, open),
+        other => panic!("not a header: {other:?}"),
+    };
+    let lines = |s: &AppState| {
+        tree_items(s)
+            .iter()
+            .skip(1)
+            .take_while(|i| !matches!(i, TreeItem::Head { .. }))
+            .count()
+    };
+    let other = Worktree {
+        path: "/code/shop-login".to_owned(),
+        ..Worktree::default()
+    };
+    let mut one = with_worktrees(Vec::new());
+    let mut two = with_worktrees(vec![other]);
+    // The main folder alone takes one line.
+    assert_eq!((head(&one), lines(&one)), (("Worktrees", 1, false), 0));
+    assert_eq!((head(&two), lines(&two)), (("Worktrees", 2, true), 2));
+    // What the user did wins.
+    // Each is remembered apart: closing the one says nothing about the other.
+    one.collapsed.insert(WORKTREES_SECTION.to_owned(), true);
+    two.collapsed.insert(MAIN_FOLDER_SECTION.to_owned(), true);
+    assert_eq!((head(&one), lines(&one)), (("Worktrees", 1, false), 0));
+    assert_eq!((head(&two), lines(&two)), (("Worktrees", 2, true), 2));
+    one.collapsed.insert(MAIN_FOLDER_SECTION.to_owned(), false);
+    two.collapsed.insert(WORKTREES_SECTION.to_owned(), true);
+    assert_eq!((head(&one), lines(&one)), (("Worktrees", 1, true), 3));
+    assert_eq!((head(&two), lines(&two)), (("Worktrees", 2, false), 0));
+}
+
+#[test]
+fn with_the_main_folder_only_a_line_says_what_worktrees_are_for() {
+    let mut s = with_worktrees(Vec::new());
+    s.collapsed.insert(MAIN_FOLDER_SECTION.to_owned(), false);
+    let note = |s: &AppState| tree_items(s).contains(&TreeItem::Note(NO_WORKTREES));
+    let link = TreeItem::Link(NEW_WORKTREE_LINK, RowAction::NewWorktree);
+    assert!(note(&s) && tree_items(&s).contains(&link));
+    // Counted like any other number of folders: the rows are what the number says.
+    let secs = sections(&s);
+    let sec = section(&secs, "Worktrees");
+    assert_eq!(
+        (sec.count(), labels_of(&sec.visible_rows(""))),
+        (1, vec!["shop"])
+    );
+    s.filter = "x".to_owned();
+    assert!(!note(&s), "the filter shows only what it finds");
+    s.filter.clear();
+    s.worktrees.clear();
+    assert!(!note(&s), "nothing is said before the list is read");
+}
+
+#[test]
+fn a_branch_of_another_worktree_has_a_mark() {
+    let mut s = with_worktrees(vec![Worktree {
+        path: "/code/shop-x".to_owned(),
+        ..Worktree::default()
+    }]);
+    let branch = "topic".to_owned();
+    let branches = &mut s.repo.as_mut().unwrap().branches;
+    let mut topic = branches[0].clone();
+    topic.name.clone_from(&branch);
+    branches.push(topic);
+    let id = s.active_tab().unwrap().repo_id.clone().unwrap();
+    let list = Arc::make_mut(s.worktrees.get_mut(&id).unwrap());
+    list.list[1].branch = Some(branch.clone());
+    let secs = sections(&s);
+    let marked: Vec<&Row> = section(&secs, "Local")
+        .rows
+        .iter()
+        .filter(|r| r.elsewhere)
+        .collect();
+    assert_eq!(marked.len(), 1);
+    assert_eq!(marked[0].key, format!("b:{branch}"));
+    assert!(
+        marked[0]
+            .tooltip()
+            .ends_with("\nIt is checked out in shop-x")
+    );
+}
+
+#[test]
+fn branches_have_a_menu_with_their_own_name() {
+    let s = with_worktrees(Vec::new());
+    let secs = sections(&s);
+    let menus = |title| -> Vec<&RowMenu> {
+        let rows = &section(&secs, title).rows;
+        rows.iter().filter_map(|r| r.menu.as_ref()).collect()
+    };
+    assert!(menus("Local").contains(&&RowMenu::Branch {
+        name: "main".to_owned(),
+        remote: None
+    }));
+    assert!(menus("Remote").contains(&&RowMenu::Branch {
+        name: "main".to_owned(),
+        remote: Some("origin".to_owned())
+    }));
+    assert_eq!(menus("Tags").len(), 0);
+}
+
+#[test]
+fn a_worktree_s_name_that_begins_like_the_main_folder_s_says_how_far() {
+    let folder = |path: &str| Worktree {
+        path: path.to_owned(),
+        ..Worktree::default()
+    };
+    let s = with_worktrees(vec![
+        folder("/code/shop-login"),
+        folder("/code/books"),
+        folder("/other/shop"),
+    ]);
+    let secs = sections(&s);
+    let rows = &section(&secs, "Worktrees").rows;
+    let start = |name: &str, path: &str| {
+        let row = rows.iter().find(|r| r.key == worktree_key(path)).unwrap();
+        assert_eq!(row.label, name, "the name itself stays whole");
+        &row.label[..row.shared_start]
+    };
+    assert_eq!(start("shop-login", "/code/shop-login"), "shop");
+    assert_eq!(start("books", "/code/books"), "");
+    // Nothing of a folder of the same name would be left.
+    assert_eq!(start("shop", "/other/shop"), "");
 }

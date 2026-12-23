@@ -956,13 +956,7 @@ impl AppStore {
         self.spawn(self.load_diff());
         self.spawn(self.load_wip_stats());
         self.analysis_selection_changed();
-        let target = s
-            .sel
-            .commit_id()
-            .and_then(|id| s.commit(id))
-            .map(|c| (c.col, c.lane));
-        let (col, lane) = target.unwrap_or_else(|| (crate::graph::next_col(&s.commits), s.head));
-        self.scroll_to(col, lane);
+        self.scroll_to(&s.sel);
     }
 
     /// The end of a restore: the notice of the tabs not reopened, then saving starts. The

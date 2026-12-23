@@ -21,8 +21,8 @@ use crate::schemas::{
     StashPushParams, StashRenameParams, SubmoduleAddParams, SubmoduleInitParams,
     SubmoduleListResult, SubmoduleRemoveParams, SubmoduleUpdateParams, TagCreateParams,
     TagDeleteParams, TagMoveParams, TagRenameParams, UndoEntriesResult, UndoPruneParams,
-    WorktreeAddParams, WorktreeListResult, WorktreeLockParams, WorktreePruneParams,
-    WorktreeRemoveParams, WorktreeUnlockParams,
+    WorktreeAddParams, WorktreeChangesResult, WorktreeListResult, WorktreeLockParams,
+    WorktreeLossDto, WorktreePruneParams, WorktreeRemoveParams, WorktreeUnlockParams,
 };
 
 gitaverse_api::api_method! {
@@ -112,6 +112,10 @@ gitaverse_api::api_method! {
 
     /// `worktree.list`: the worktrees.
     pub WorktreeList = "worktree.list" (RepoIdParams) -> WorktreeListResult;
+    /// `worktree.changes`: the number of changed files of one worktree.
+    pub WorktreeChanges = "worktree.changes" (WorktreeUnlockParams) -> WorktreeChangesResult;
+    /// `worktree.loss`: what removing a worktree would delete.
+    pub WorktreeLoss = "worktree.loss" (WorktreeUnlockParams) -> WorktreeLossDto;
     /// `worktree.add`: adds a linked worktree.
     pub WorktreeAdd = "worktree.add" (WorktreeAddParams) -> CommandResultDto;
     /// `worktree.remove`: removes a linked worktree.

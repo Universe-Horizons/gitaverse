@@ -1102,3 +1102,55 @@ fn ignored_paths_match_ignored_files_even_when_force_added() {
     )));
     assert_eq!(ignored, [".env", "key.pem", "build/x.o"]);
 }
+
+#[test]
+fn changes_of_files_git_was_told_not_to_look_at_are_found() {
+    let env = IsolatedGitEnv::new();
+    let repo = build(&env, |b| {
+        b.commit(
+            "a",
+            CommitOptions::with_files([
+                ("skipped.txt", "a\n"),
+                ("assumed ñ.txt", "a\n"),
+                ("same.txt", "a\n"),
+                ("absent.txt", "a\n"),
+                ("plain.txt", "a\n"),
+            ]),
+        )
+    });
+    let (engine, info) = engine_for(&env, &repo, IntEngineOptions::default());
+    let read = || ok(smol::block_on(engine.status.unwatched_changes(&info, &o())));
+    assert!(read().is_empty());
+    repo.git(&["update-index", "--skip-worktree", "skipped.txt", "same.txt"])
+        .unwrap();
+    repo.git(&["update-index", "--skip-worktree", "absent.txt"])
+        .unwrap();
+    repo.git(&["update-index", "--assume-unchanged", "assumed ñ.txt"])
+        .unwrap();
+    for changed in ["skipped.txt", "assumed ñ.txt", "plain.txt"] {
+        std::fs::write(repo.path().join(changed), "changed\n").unwrap();
+    }
+    std::fs::remove_file(repo.path().join("absent.txt")).unwrap();
+    // `plain.txt` is a change that every status names.
+    assert_eq!(read(), ["assumed ñ.txt", "skipped.txt"]);
+}
+
+#[test]
+fn the_repositories_that_the_index_records_are_listed_without_gitmodules() {
+    let env = IsolatedGitEnv::new();
+    let repo = build(&env, |b| {
+        b.commit("a", CommitOptions::with_files([("a.txt", "a\n")]))
+    });
+    let (engine, info) = engine_for(&env, &repo, IntEngineOptions::default());
+    let read = || ok(smol::block_on(engine.status.submodule_paths(&info, &o())));
+    assert!(read().is_empty());
+    for inner in ["inner ñ", "libs/two"] {
+        let at = repo.path().join(inner);
+        let at = at.to_str().unwrap();
+        repo.git(&["init", "-q", at]).unwrap();
+        repo.git(&["-C", at, "commit", "-q", "--allow-empty", "-m", "own"])
+            .unwrap();
+        repo.git(&["add", inner]).unwrap();
+    }
+    assert_eq!(read(), ["inner ñ", "libs/two"]);
+}

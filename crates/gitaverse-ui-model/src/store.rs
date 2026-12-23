@@ -30,7 +30,8 @@
 //!   diff of the selected file, the details of the selected commit and the churn of each
 //!   repository (closing a tab cancels its churn; the backend cancels the rest of a closed
 //!   session). Results of cancelled loads are dropped; stale results are also still dropped by
-//!   key, as in TS.
+//!   key, as in TS. The sizes of commits near the view stop loading when the view moves on
+//!   ([`AppStore::load_sizes`]).
 //! - **Refreshes** (Rust addition). Each real repository keeps the changes not shown yet and
 //!   the loads running. A `repo.changed` is loaded at once, without a debounce of the store's
 //!   own (the core's scheduler already waits), or after the refresh or operation running. A
@@ -58,14 +59,17 @@ mod branches;
 mod changes;
 mod folder_repos;
 mod folders;
+mod history;
 mod layout;
 mod live;
 mod merged;
 mod profile;
 mod repos;
 mod session;
+mod sizes;
 mod slice;
 mod whats_new;
+mod worktrees;
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -77,10 +81,10 @@ use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, EventBus, Rele
 
 use self::repos::Loaded;
 use crate::bridge::{
-    BridgeEvent, BridgeResult, ChangedAreas, GitBridge, OpOutcome, OperationKind, RepoGenerations,
-    RepoOp,
+    BridgeError, BridgeEvent, BridgeResult, ChangedAreas, GitBridge, OpOutcome, OperationKind,
+    RepoGenerations, RepoOp, RepoOperation,
 };
-use crate::state::{AppState, Callback, Operation, Tab, Toast, ToastKind, ToastOptions};
+use crate::state::{AppState, Callback, Operation, Selection, Tab, Toast, ToastKind, ToastOptions};
 
 pub use self::analysis::{WIP_LOOKUP_MS, analysis_target, wip_probe};
 pub use self::architecture::{ARCH_REFRESH_MS, ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, ARCH_ZOOM_STEP};
@@ -137,8 +141,8 @@ impl std::fmt::Debug for StoreDeps {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreChanged;
 
-/// Scrolls the graph to a column (time) and a lane.
-pub type ScrollHook = Arc<dyn Fn(u32, usize) + Send + Sync>;
+/// Scrolls the graph to the row of a commit or of the working changes.
+pub type ScrollHook = Arc<dyn Fn(&Selection) + Send + Sync>;
 /// A hook without arguments.
 pub type ActionHook = Arc<dyn Fn() + Send + Sync>;
 /// Writes text to the clipboard.
@@ -149,7 +153,7 @@ pub type ClipboardHook = Arc<dyn Fn(&str) + Send + Sync>;
 /// forwards them to its foreground task.
 #[derive(Clone, Default)]
 pub struct ViewHooks {
-    /// Scrolls the graph to a column and a lane (TS `scrollTo`).
+    /// Brings a row of the graph into view (TS `scrollTo`).
     pub scroll_to: Option<ScrollHook>,
     /// Focuses the commit search (TS `focusSearch`).
     pub focus_search: Option<ActionHook>,
@@ -201,6 +205,8 @@ struct Inner {
     /// One-shot timers by id, kept until they fire (dropping one cancels it).
     timers: HashMap<u64, Release>,
     view: (u64, ViewHooks),
+    /// The last computed history ([`AppStore::history`]).
+    history: Option<history::HistoryMemo>,
     /// Saved state of the tabs that are not active, by tab id.
     slices: HashMap<String, slice::Slice>,
     /// Snapshot bookkeeping of each real repository: changes not shown yet (a background tab's
@@ -209,6 +215,11 @@ struct Inner {
     churn_asked: HashMap<String, HashSet<String>>,
     /// The running churn load of each repository.
     churn_loads: HashMap<String, ChurnLoad>,
+    /// The commits whose size was asked for because they were near the view, by repository. They
+    /// do not count for [`CHURN_BUDGET`].
+    sizes_asked: HashMap<String, HashSet<String>>,
+    /// The running load of sizes near the view.
+    sizes: Option<sizes::NearSizes>,
     /// Cancelled by [`AppStore::dispose`]: the token of every bridge call that no newer call
     /// supersedes.
     root: CancellationToken,
@@ -291,6 +302,14 @@ struct Inner {
     /// from a session restore.
     bulk_open: folder_repos::BulkOpen,
     arch: architecture::ArchInner,
+    /// The running read of each repository's worktrees, by repository id (Rust addition,
+    /// F-066): it stops when the tab closes.
+    worktree_loads: HashMap<String, worktrees::WorktreeLoad>,
+    /// The running count of the changes in each repository's worktrees, by repository id: a list
+    /// that is read again only adds to it.
+    worktree_counts: HashMap<String, worktrees::WorktreeCount>,
+    /// The repositories in background tabs whose worktrees changed: read again when shown.
+    worktrees_stale: HashSet<String>,
 }
 
 impl Inner {
@@ -370,7 +389,7 @@ struct ChurnLoad {
 }
 
 /// What a failed operation does instead of the error toast (TS `RunOptions.onFail`).
-type FailHandler = Box<dyn FnOnce(&AppStore, String) + Send>;
+type FailHandler = Box<dyn FnOnce(&AppStore, BridgeError) + Send>;
 /// The body of a repeating timer.
 type Tick = Arc<dyn Fn(&AppStore) + Send + Sync>;
 /// What runs when a simulated operation completes.
@@ -528,8 +547,11 @@ impl AppStore {
             tokens.extend(inner.details_token.take());
             tokens.extend(inner.wip_stats_token.take());
             tokens.extend(inner.churn_loads.drain().map(|(_, l)| l.token));
+            tokens.extend(inner.take_sizes_token());
             tokens.extend(Self::take_folder_tokens(&mut inner));
             tokens.extend(inner.arch.take_tokens());
+            tokens.extend(inner.worktree_loads.drain().map(|(_, l)| l.token));
+            tokens.extend(inner.worktree_counts.drain().map(|(_, c)| c.token));
             (
                 (
                     inner.op_timer.take(),
@@ -878,10 +900,10 @@ impl AppStore {
         }
     }
 
-    fn scroll_to(&self, col: u32, lane: usize) {
+    fn scroll_to(&self, target: &Selection) {
         let hook = self.inner().view.1.scroll_to.clone();
         if let Some(hook) = hook {
-            hook(col, lane);
+            hook(target);
         }
     }
 
@@ -937,6 +959,7 @@ impl AppStore {
                 areas,
             } => {
                 self.repo_changed(repo_id, *generations, *areas);
+                self.worktrees_changed(repo_id, *areas);
                 self.folder_repo_changed(repo_id);
                 self.architecture_repo_changed(repo_id, *areas);
             }
@@ -993,19 +1016,48 @@ impl AppStore {
     /// The status bar shows `o.progress` until the core answers; then the snapshot is applied
     /// and the outcome toasted. Resolves to `None` when nothing ran or the operation failed.
     fn run(&self, op: RepoOp, o: RunOptions) -> BoxFuture<'static, Option<OpOutcome>> {
-        let Some((real, bridge)) = self.real_bridge() else {
+        match self.real() {
+            Some(real) => self.run_in(real.repo_id, op, o),
+            None => ready(None),
+        }
+    }
+
+    /// [`run`](Self::run) in the open repository `repo_id`, whichever tab is in front.
+    fn run_in(
+        &self,
+        repo_id: String,
+        op: RepoOp,
+        o: RunOptions,
+    ) -> BoxFuture<'static, Option<OpOutcome>> {
+        let Some(bridge) = self.deps.bridge.clone() else {
             return ready(None);
         };
         let label = o.progress.clone();
+        let before = self.stopped_on(&repo_id);
         self.set(|s| s.op = Some(Operation { label, pct: -1 }));
         // The operation's snapshot is the refresh: changes meanwhile wait for it.
-        let asked = self.begin_load(&real.repo_id);
-        let pending = bridge.run(real.repo_id.clone(), op, self.call_options());
+        let asked = self.begin_load(&repo_id);
+        let worktrees = op.touches_worktrees();
+        let pending = bridge.run(repo_id.clone(), op, self.call_options());
         let me = self.me.clone();
         Box::pin(async move {
-            let result = pending.await;
+            let mut result = pending.await;
+            if let Err(e) = &mut result {
+                let removed = me.upgrade()?.notice_removed(&repo_id);
+                if removed.await {
+                    let list = me.upgrade()?.state().worktrees.get(&repo_id).cloned();
+                    if let Some(w) = list.and_then(|l| l.removed.clone()) {
+                        e.message = w.removed_words();
+                    }
+                }
+            }
             let store = me.upgrade()?;
-            store.finish_run(&real.repo_id, asked, result, o)
+            let outcome = store.finish_run(&repo_id, asked, before, result, o);
+            if worktrees {
+                // Also when it failed: git may have stopped half way.
+                store.load_worktrees(&repo_id, worktrees::Counts::All);
+            }
+            outcome
         })
     }
 
@@ -1013,6 +1065,7 @@ impl AppStore {
         &self,
         repo_id: &str,
         asked: u64,
+        before: Option<(RepoOperation, Vec<String>)>,
         result: BridgeResult<OpOutcome>,
         o: RunOptions,
     ) -> Option<OpOutcome> {
@@ -1025,7 +1078,7 @@ impl AppStore {
                 self.end_load(repo_id, asked, order, None, ChangedAreas::ALL);
                 tracing::debug!(code = %e.code, "ui.store.operationFailed");
                 if let Some(on_fail) = o.on_fail {
-                    on_fail(self, e.message);
+                    on_fail(self, e);
                 } else {
                     self.error(e.message, ToastOptions::default());
                 }
@@ -1039,7 +1092,13 @@ impl AppStore {
             Some(Loaded::Full(&outcome.snapshot)),
             ChangedAreas::ALL,
         );
-        if outcome.conflicts {
+        // Conflicts that were there before are not what this operation did: a lock, a new
+        // branch or a fetch while a merge waits says its own words.
+        let known = before.is_some_and(|(operation, files)| {
+            let now = &outcome.snapshot;
+            operation == now.operation && now.conflicted.iter().all(|p| files.contains(p))
+        });
+        if outcome.conflicts && !known {
             // A merge, rebase, cherry-pick or revert waits for Continue; a re-applied stash
             // does not.
             let sequenced = outcome.snapshot.operation.kind != OperationKind::None;
@@ -1065,16 +1124,6 @@ impl AppStore {
     /// Runs a repository operation and forgets the result (TS `void this.run(..)`).
     fn run_detached(&self, op: RepoOp, o: RunOptions) {
         self.spawn(self.run(op, o));
-    }
-
-    /// The lane HEAD is on: the rebased lane during the scripted rebase (TS `headLane`).
-    fn head_lane(&self) -> usize {
-        let s = self.state();
-        if s.rebase.is_some() {
-            crate::demo::lane::CRLF
-        } else {
-            s.head
-        }
     }
 }
 
@@ -1139,12 +1188,18 @@ mod tests_folders;
 #[cfg(test)]
 mod tests_merged;
 #[cfg(test)]
+mod tests_panels;
+#[cfg(test)]
 mod tests_profile;
 #[cfg(test)]
 mod tests_real;
 #[cfg(test)]
 mod tests_session;
 #[cfg(test)]
+mod tests_sizes;
+#[cfg(test)]
 mod tests_whats_new;
 #[cfg(test)]
 mod tests_window;
+#[cfg(test)]
+mod tests_worktrees;

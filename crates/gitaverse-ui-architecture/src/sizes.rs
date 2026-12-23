@@ -200,6 +200,9 @@ pub(crate) const OUTLINE_INDENT: Pixels = px(18.0);
 /// The narrowest an outline row cuts a part's name to (with an ellipsis), after its second
 /// text and its age's text gave way; a shorter name keeps its own width.
 pub(crate) const OUTLINE_NAME_MIN: Pixels = px(48.0);
+/// An outline row's badge has its word, and a guess is marked beside it, from this width of the
+/// outline on.
+pub(crate) const OUTLINE_WORDS_FROM: Pixels = px(230.0);
 /// How much faster than the name an outline row's age text shrinks (a flex shrink factor): the
 /// age's text is cut before the name is, its dot stays.
 pub(crate) const OUTLINE_AGE_SHRINK: f32 = 1000.0;

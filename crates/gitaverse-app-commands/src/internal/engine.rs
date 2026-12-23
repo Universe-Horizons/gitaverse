@@ -570,6 +570,15 @@ impl WorktreePort for UnsupportedPort {
         self.fail("unlock")
     }
 
+    fn forget<'a>(
+        &'a self,
+        _: &'a RepositoryInfo,
+        _: &'a RepoPath,
+        _: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.fail("forget")
+    }
+
     fn prune<'a>(&'a self, _: &'a RepositoryInfo, _: &'a CallOptions) -> BoxFuture<'a, Result<()>> {
         self.fail("prune")
     }

@@ -916,9 +916,12 @@ impl AppStore {
             self.confirm(Confirm {
                 title: format!("Open {n} repositories in tabs?"),
                 body: OPEN_MANY_BODY.to_owned(),
+                lost: Vec::new(),
                 label: "Open".to_owned(),
                 danger: false,
+                undoable: false,
                 run,
+                alternative: None,
             });
             return;
         }

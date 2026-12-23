@@ -162,3 +162,30 @@ fn the_rebuilt_flows_plan_of_the_polyglot_shop_follows_the_cores_rule() {
     assert!(!preview.contains("\"path\":\"services/api/package.json\""));
     assert!(!preview.contains("\"path\":\".github/"));
 }
+
+#[test]
+fn the_marks_of_the_worktrees_stay_inside_the_smallest_left_panel() {
+    const FOLDER: &str = "/home/alex/code/atlas";
+    let row = |name: &str| format!("tree-row-wt:{FOLDER}{name}");
+    let marks = [
+        ("", "mark-shown"),
+        ("", "mark-changes"),
+        ("-search", "mark-changes"),
+        ("-release", "mark-locked"),
+        ("-print", "mark-missing"),
+    ];
+    let mut wanted: Vec<String> = marks
+        .iter()
+        .map(|(name, mark)| format!("{}-{mark}", row(name)))
+        .collect();
+    wanted.push(format!("icon-button-{}-menu", row("-offline-maps")));
+    let found = crate::measure::measure(&config(None, None), "worktrees-narrow-dark", move |_| {
+        wanted.clone()
+    });
+    assert_eq!(found.len(), marks.len() + 1);
+    for (selector, bounds) in found {
+        let bounds = bounds.unwrap_or_else(|| panic!("{selector} is not drawn"));
+        assert!(bounds.size.width > gpui::px(0.0), "{selector}");
+        assert!(bounds.right() <= gpui::px(180.0), "{selector}: {bounds:?}");
+    }
+}

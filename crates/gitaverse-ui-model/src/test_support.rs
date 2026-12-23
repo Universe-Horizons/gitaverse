@@ -46,6 +46,7 @@ use crate::types::{
     Author, BranchRef, Churn, Commit, DiffLine, FileChange, FileStat, FileStatus, Hunk, Lane,
     LaneKind, LineKind, StageState, Stash, WipFile,
 };
+use crate::worktrees::{Worktree, WorktreeLoss};
 
 /// The object id of fixture commit `n`: `n` in hex, padded to 40 digits (TS `oid`).
 pub fn oid(n: u64) -> String {
@@ -62,7 +63,7 @@ pub fn snapshot() -> RepoSnapshot {
         parents: parents.iter().map(|p| oid(*p)).collect(),
         msg: msg.to_owned(),
         author: "ana@example.dev".to_owned(),
-        col: u32::try_from(n - 1).unwrap_or(0),
+        seq: u32::try_from(n - 1).unwrap_or(0),
         ts: t0 + i64::try_from(n).unwrap_or(0) * 86_400_000,
         tags: if n == 1 {
             vec!["v1.0".to_owned()]
@@ -219,6 +220,10 @@ fn answer<T: Send + 'static>(hold: bool, held: &mut Vec<Gate>, result: T) -> Box
 /// The calls a [`FakeBridge`] received and the answers it gives (TS `FakeBridge` fields and
 /// `vi.fn` call records). Tests edit it through [`FakeBridge::lock`].
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a switch of its own that a test turns"
+)]
 pub struct FakeState {
     /// The repository every call answers with (TS `snap`).
     pub snap: RepoSnapshot,
@@ -243,6 +248,8 @@ pub struct FakeState {
     pub held: Vec<Gate>,
     /// Operations run, in order (TS `ops`).
     pub ops: Vec<RepoOp>,
+    /// The repository of each operation run, in order.
+    pub op_repos: Vec<String>,
     /// Calls of `launch_paths`.
     pub launch_paths_calls: usize,
     /// Calls of `pick_folder`.
@@ -262,6 +269,12 @@ pub struct FakeState {
     pub details_calls: Vec<(String, String)>,
     /// `churn` calls: repository and commits.
     pub churn_calls: Vec<(String, Vec<String>)>,
+    /// The commits whose size can't be read: `churn` leaves them out.
+    pub churn_fails: Vec<String>,
+    /// While true, `churn` answers only once its gate in `churn_held` is opened.
+    pub hold_churn: bool,
+    /// The gates of the held sizes, in call order.
+    pub churn_held: Vec<Gate>,
     /// `diff` calls: repository, target and path.
     pub diff_calls: Vec<(String, DiffTarget, String)>,
     /// Whether each `diff` call asked for the whole diff (its `full`).
@@ -323,6 +336,8 @@ pub struct FakeState {
     pub whats_new_seen: BridgeResult<Option<crate::whats_new::SeenNotes>>,
     /// The records written by `record_whats_new` (each also becomes `whats_new_seen`).
     pub whats_new_records: Vec<crate::whats_new::SeenNotes>,
+    /// The worktrees of the repositories (F-066): answers and calls.
+    pub worktrees: FakeWorktrees,
     /// Architecture (F-197, F-198): its answers and calls.
     pub architecture: FakeArchitecture,
 }
@@ -678,6 +693,40 @@ pub struct FakeFolderRepos {
     pub hold_summaries: bool,
     /// The gates of the held summary calls, in call order.
     pub summary_held: Vec<Gate>,
+}
+
+/// The worktree half of a [`FakeBridge`] (F-066).
+#[derive(Debug, Clone, Default)]
+pub struct FakeWorktrees {
+    /// What `worktrees` answers, by repository id (default: none).
+    pub lists: BTreeMap<String, BridgeResult<Vec<Worktree>>>,
+    /// `worktrees` calls: repository.
+    pub list_calls: Vec<String>,
+    /// The changed files `worktree_changes` answers, by folder (default: can't be read).
+    pub changes: BTreeMap<String, u32>,
+    /// `worktree_changes` calls: the folders of each.
+    pub changes_calls: Vec<Vec<String>>,
+    /// While true, `worktree_changes` answers only once its gate in `changes_held` is opened.
+    pub hold_changes: bool,
+    /// The gates of the held counts, in call order.
+    pub changes_held: Vec<Gate>,
+    /// The answers of `worktree_loss`, in order; the last one repeats (default: nothing lost).
+    pub losses: VecDeque<BridgeResult<WorktreeLoss>>,
+    /// `worktree_loss` calls: the folders.
+    pub loss_calls: Vec<String>,
+    /// While true, `worktree_loss` answers (with what it would answer when called) only once its
+    /// gate in `losses_held` is opened.
+    pub hold_losses: bool,
+    /// The gates of the held answers, in call order.
+    pub losses_held: Vec<Gate>,
+    /// The folders `free_folder` finds something at.
+    pub occupied: Vec<String>,
+    /// The folders that `worktree_gone` finds gone.
+    pub gone: Vec<String>,
+    /// The folders that worktrees were moved to, by their old one.
+    pub moved: BTreeMap<String, String>,
+    /// `worktree_gone` calls: the folders.
+    pub gone_calls: Vec<String>,
 }
 
 /// The summary a [`FakeBridge`] answers for a repository without a scripted one: on branch
@@ -1105,6 +1154,7 @@ impl FakeBridge {
                 hold: false,
                 held: Vec::new(),
                 ops: Vec::new(),
+                op_repos: Vec::new(),
                 launch_paths_calls: 0,
                 pick_folder_calls: 0,
                 recents_calls: 0,
@@ -1114,6 +1164,9 @@ impl FakeBridge {
                 status_refreshes: Vec::new(),
                 details_calls: Vec::new(),
                 churn_calls: Vec::new(),
+                churn_fails: Vec::new(),
+                hold_churn: false,
+                churn_held: Vec::new(),
                 diff_calls: Vec::new(),
                 diff_full: Vec::new(),
                 credential_answers: Vec::new(),
@@ -1142,6 +1195,7 @@ impl FakeBridge {
                 open_by_path: BTreeMap::new(),
                 whats_new_seen: Ok(None),
                 whats_new_records: Vec::new(),
+                worktrees: FakeWorktrees::default(),
                 architecture: FakeArchitecture::default(),
             }),
             events: EventBus::new(),
@@ -1695,8 +1749,10 @@ impl GitBridge for FakeBridge {
         oids: Vec<String>,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<BTreeMap<String, Churn>>> {
+        let mut s = self.lock();
         let sizes = (0_u64..)
             .zip(&oids)
+            .filter(|(_, o)| !s.churn_fails.contains(o))
             .map(|(i, o)| {
                 (
                     o.clone(),
@@ -1708,10 +1764,10 @@ impl GitBridge for FakeBridge {
                 )
             })
             .collect();
-        let mut s = self.lock();
         s.token("churn", &opts);
         s.churn_calls.push((repo_id, oids));
-        ready(Ok(sizes))
+        let hold = s.hold_churn;
+        answer(hold, &mut s.churn_held, Ok(sizes))
     }
 
     fn diff(
@@ -1735,13 +1791,14 @@ impl GitBridge for FakeBridge {
 
     fn run(
         &self,
-        _repo_id: String,
+        repo_id: String,
         op: RepoOp,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<OpOutcome>> {
         let mut s = self.lock();
         s.token("run", &opts);
         s.ops.push(op);
+        s.op_repos.push(repo_id);
         let result = s.next_run.take().unwrap_or_else(|| {
             Ok(OpOutcome {
                 message: String::new(),
@@ -1752,6 +1809,86 @@ impl GitBridge for FakeBridge {
         });
         let s = &mut *s;
         answer(s.hold, &mut s.held, result)
+    }
+
+    fn worktrees(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<Worktree>>> {
+        let mut s = self.lock();
+        s.token("worktrees", &opts);
+        let list = s.worktrees.lists.get(&repo_id).cloned();
+        s.worktrees.list_calls.push(repo_id);
+        ready(list.unwrap_or_else(|| Ok(Vec::new())))
+    }
+
+    fn worktree_changes(
+        &self,
+        _repo_id: String,
+        paths: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Vec<Option<u32>>> {
+        let mut s = self.lock();
+        s.token("worktree_changes", &opts);
+        let w = &mut s.worktrees;
+        let counts = paths.iter().map(|p| w.changes.get(p).copied()).collect();
+        w.changes_calls.push(paths);
+        answer(w.hold_changes, &mut w.changes_held, counts)
+    }
+
+    fn worktree_loss(
+        &self,
+        _repo_id: String,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<WorktreeLoss>> {
+        let mut s = self.lock();
+        s.token("worktree_loss", &opts);
+        let w = &mut s.worktrees;
+        w.loss_calls.push(path);
+        let next = if w.losses.len() > 1 {
+            w.losses.pop_front()
+        } else {
+            w.losses.front().cloned()
+        };
+        let next = next.unwrap_or_else(|| Ok(WorktreeLoss::default()));
+        answer(w.hold_losses, &mut w.losses_held, next)
+    }
+
+    fn worktree_gone(&self, path: String, opts: CallOptions) -> BoxFuture<'static, bool> {
+        let mut s = self.lock();
+        s.token("worktree_gone", &opts);
+        let gone = s.worktrees.gone.contains(&path);
+        s.worktrees.gone_calls.push(path);
+        ready(gone)
+    }
+
+    fn worktree_moved(
+        &self,
+        was: Worktree,
+        _main: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Option<String>> {
+        let mut s = self.lock();
+        s.token("worktree_moved", &opts);
+        ready(s.worktrees.moved.get(&was.path).cloned())
+    }
+
+    fn free_folder(
+        &self,
+        path: String,
+        taken: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<String>> {
+        let mut s = self.lock();
+        s.token("free_folder", &opts);
+        let there = |p: &String| taken.contains(p) || s.worktrees.occupied.contains(p);
+        let free = std::iter::once(path.clone())
+            .chain((2..100).map(|n| format!("{path}-{n}")))
+            .find(|p| !there(p))
+            .unwrap_or(path);
+        ready(Ok(free))
     }
 
     fn respond_credential(

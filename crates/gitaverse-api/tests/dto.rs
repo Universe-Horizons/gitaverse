@@ -466,6 +466,7 @@ fn commit_details_history_entries_config_repository_and_summaries() {
             oid: oid('b'),
             parents: vec![],
             author: who(),
+            committed: Some(1_700_000_500),
             subject: "p".into(),
         }],
         refs: vec![],
@@ -482,11 +483,20 @@ fn commit_details_history_entries_config_repository_and_summaries() {
         co_authors: vec![Identity::new("X", "x@example.com")],
     });
     round_trip(&details);
+    let parent = serde_json::to_value(&details.parents[0]).unwrap();
+    assert_eq!(parent["committed"], json!(1_700_000_500));
+    assert_eq!(parent["author"]["time"], json!(1_700_000_000));
+    // A core that does not send the committer's time is still understood.
+    let mut older = parent;
+    older.as_object_mut().unwrap().remove("committed");
+    let read: gitaverse_api::CommitSummaryDto = serde_json::from_value(older).unwrap();
+    assert_eq!(read.committed, None);
     let entry = dto::file_history_entry(&FileHistoryEntry {
         commit: CommitSummary {
             oid: oid('a'),
             parents: vec![],
             author: who(),
+            committed: None,
             subject: "s".into(),
         },
         path: path("new.txt"),

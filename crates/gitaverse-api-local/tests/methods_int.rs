@@ -27,7 +27,7 @@ use gitaverse_api::{ApiCallOptions, ErrorDto, Payload, Spawner, decode_payload};
 use gitaverse_api_local::{
     CommandResultDto, CommandsListResult, CommitPreviewTrailersResult, CommitTemplateResult,
     HooksViewDto, InitCreateResult, InitTemplatesResult, StashListResult, SubmoduleListResult,
-    UndoEntriesResult, WorktreeListResult,
+    UndoEntriesResult, WorktreeChangesResult, WorktreeListResult, WorktreeLossDto,
 };
 use gitaverse_application::CommitTemplateSource;
 use gitaverse_git_fixtures::{BranchOptions, CommitOptions, RepoFixture, RepoFixtureBuilder};
@@ -772,6 +772,15 @@ fn adds_lists_locks_unlocks_and_removes_a_worktree() {
             },
         )
         .await;
+        std::fs::write(std::path::Path::new(&path).join("new.txt"), "x\n").unwrap();
+        let at = json!({ "path": path });
+        let changes: WorktreeChangesResult =
+            must(repo_call(&rig, "worktree.changes", at.clone()).await);
+        assert_eq!(changes.changed, 1);
+        let loss: WorktreeLossDto = must(repo_call(&rig, "worktree.loss", at).await);
+        assert_eq!(loss.untracked, ["new.txt"]);
+        assert_eq!(loss.branch.as_deref(), Some("refs/heads/wt-branch"));
+        assert!(!loss.missing && loss.staged.is_empty() && loss.nested.is_empty());
         must(
             cmd(
                 &rig,
@@ -782,7 +791,7 @@ fn adds_lists_locks_unlocks_and_removes_a_worktree() {
         );
         let after = must(repo_call::<WorktreeListResult>(&rig, "worktree.list", json!({})).await);
         assert_eq!(after.worktrees.len(), 1);
-        must(cmd(&rig, "worktree.prune", json!({})).await);
+        must(cmd(&rig, "worktree.prune", json!({ "paths": [path] })).await);
         rig.dispose().await;
     });
 }

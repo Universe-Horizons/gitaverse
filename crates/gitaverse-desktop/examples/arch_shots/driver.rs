@@ -21,8 +21,8 @@ use gitaverse_ui_model::{AppState, AppStore, GitBridge, StoreDeps, ThemeKind};
 use gitaverse_ui_theme::{Assets, StoreHandle};
 use gpui::{
     AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, point, px,
-    size,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, ScrollDelta,
+    ScrollWheelEvent, TouchPhase, point, px, size,
 };
 use image::RgbaImage;
 
@@ -191,6 +191,46 @@ pub(crate) trait Driver: Sized {
             pressed_button: None,
             modifiers: Modifiers::none(),
         }));
+    }
+
+    /// Lets a view's own fades end, which run on the real clock.
+    fn fade(&mut self) {
+        std::thread::sleep(Duration::from_millis(200));
+        self.frame();
+    }
+
+    /// Turns the wheel over `x`, `y` (window points) so that the content moves up by `by`.
+    fn wheel(&mut self, x: f32, y: f32, by: f32) {
+        self.dispatch(PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position: point(px(x), px(y)),
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-by))),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+        }));
+        self.rest();
+    }
+
+    /// Picks up what is at `from` and holds it over `to`, both in window points.
+    fn drag_and_hold(&mut self, from: gpui::Point<Pixels>, to: gpui::Point<Pixels>) {
+        self.dispatch(PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: from,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        }));
+        // The drag starts with the first move past a few points; the next ones carry it on.
+        // The picture that follows the pointer is drawn where the move before left it, so the
+        // last move comes twice.
+        for step in [1_u8, 2, 3, 4, 4] {
+            let part = f32::from(step) / 4.0;
+            self.dispatch(PlatformInput::MouseMove(MouseMoveEvent {
+                position: from + (to - from) * part,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::none(),
+            }));
+            self.frame();
+        }
     }
 }
 

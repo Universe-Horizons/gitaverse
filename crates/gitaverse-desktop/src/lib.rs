@@ -14,7 +14,7 @@
 //! | `electron/main.ts` `pickFolder` (`dialog.showOpenDialog`), `openTerminal` | [`DesktopHost`] (the bridge's [`WindowHost`](gitaverse_ui_repo::WindowHost)), [`serve_host_requests`] |
 //! | `src/App.tsx` | [`DesktopWindow`] |
 //! | `src/state/keyboard.ts` dispatch (`window.addEventListener('keydown')`) | [`DesktopWindow`]'s key handler calling `gitaverse_ui_model::handle_key`; the window actions in [`keys`] |
-//! | the browser's local time zone (TS `Date`) | [`local_utc_offset_minutes`] |
+//! | the browser's local time zone (TS `Date`) | [`LocalZone`] |
 //! | (new) the system's reduced-motion setting (CSS `prefers-reduced-motion`) | [`system_reduce_motion`], [`REDUCE_MOTION_ENV`]; the window sets GPUI's and the store's switch |
 //! | (new) the release notes (`whats-new.md`, `include_str!`) and the commit (`build.rs`) built in for "What's new" (F-148) | [`build_info`] |
 //! | `electron/preload.ts`, `electron/build.mjs`, `shared/bridge.ts` channels, `index.html`, `vite.config.ts` | dropped (no renderer process, no IPC, no bundler) |
@@ -53,5 +53,5 @@ pub use crate::launch::{
 };
 pub use crate::motion::system_reduce_motion;
 pub use crate::session_window::{DisplayInfo, restore_bounds};
-pub use crate::tz::local_utc_offset_minutes;
+pub use crate::tz::LocalZone;
 pub use crate::window::{DesktopWindow, KEY_CONTEXT};

@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use gitaverse_domain::Identity;
+use gitaverse_domain::{Identity, RepositoryOperationState};
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -713,12 +713,20 @@ pub struct WorktreeAddParams {
     /// Start point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commitish: Option<String>,
+    /// Whether the new branch follows the remote branch it starts at; by default git's
+    /// `branch.autoSetupMerge` decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<bool>,
     /// Detached HEAD.
     #[serde(default)]
     pub detach: bool,
     /// Force.
     #[serde(default)]
     pub force: bool,
+    /// Refuse a folder inside a worktree of this repository where nothing ignores it: it would
+    /// show up there as a new file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
 }
 
 /// Result of `worktree.add`.
@@ -736,6 +744,9 @@ pub struct WorktreeAddResult {
     /// The branch the command created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_branch: Option<String>,
+    /// What git said when it failed after the worktree was complete (a `post-checkout` hook).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// `worktree.remove`.
@@ -750,6 +761,15 @@ pub struct WorktreeRemoveParams {
     /// Also delete the branch that was checked out there.
     #[serde(default)]
     pub delete_branch: bool,
+    /// Delete the branch even when it has commits that no other branch, tag or remote holds.
+    /// Apart from `force`: giving up changed files is not giving up commits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub force_delete_branch: bool,
+    /// The [`fingerprint`](WorktreeLoss::fingerprint) of the loss that was agreed to. It is read
+    /// again right before the folder is deleted: with another one, or a lock, nothing is
+    /// removed. Without it `force` gives up whatever is there, a lock included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<String>,
 }
 
 /// A worktree lock (TS `{ reason?: string }`).
@@ -778,6 +798,121 @@ pub struct WorktreeRemoveResult {
     /// The deleted branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_branch: Option<DeletedBranch>,
+    /// The branch that was to be deleted and is still there: git refused, or it moved while
+    /// the folder was removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_branch: Option<String>,
+}
+
+/// The changes of a worktree ([`WorktreeService::changes`](crate::WorktreeService::changes)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeChanges {
+    /// Changed files: staged, unstaged, new and conflicted, each path once.
+    pub changed: u32,
+    /// A merge, rebase or other operation in progress.
+    pub operation: RepositoryOperationState,
+}
+
+/// What `git worktree list` does not say about a worktree
+/// ([`WorktreeService::facts`](crate::WorktreeService::facts)).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorktreeFacts {
+    /// The branch that a rebase or a bisect in it goes back to when it is done. Git lists such a
+    /// worktree as detached, but refuses to check that branch out or delete it elsewhere.
+    pub held_branch: Option<gitaverse_domain::RefName>,
+    /// For a worktree on no branch whose folder is gone: the commits that nothing else holds,
+    /// which go when git forgets it.
+    pub loose_commits: Option<u32>,
+    /// For a worktree whose folder is gone or not connected: the changes that a rebase or a merge
+    /// in it set aside, which go when git forgets it; `None` when that can't be read.
+    pub set_aside: Option<Vec<SetAside>>,
+    /// Another repository stands in its folder.
+    pub foreign: bool,
+}
+
+/// What is lost when a worktree is removed
+/// ([`WorktreeService::loss`](crate::WorktreeService::loss)). Paths are relative to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the folder"
+)]
+pub struct WorktreeLoss {
+    /// The folder.
+    pub path: String,
+    /// Its commit.
+    pub head: Option<String>,
+    /// Its branch, as a full ref name; `None` when detached.
+    pub branch: Option<String>,
+    /// Its lock.
+    pub locked: Option<WorktreeLockInfo>,
+    /// The folder is not there: removing it only makes git forget it.
+    pub missing: bool,
+    /// Staged files. One that was changed again is in `unstaged` too.
+    pub staged: Vec<String>,
+    /// Changed files.
+    pub unstaged: Vec<String>,
+    /// New files; a new repository is one path.
+    pub untracked: Vec<String>,
+    /// Files with conflicts.
+    pub conflicted: Vec<String>,
+    /// Changed files that git was told not to look at.
+    pub unwatched: Vec<String>,
+    /// The operation in progress.
+    pub operation: RepositoryOperationState,
+    /// Commits that no branch, tag or remote holds once the folder is gone (detached HEAD).
+    pub commits: u32,
+    /// Commits that nothing else holds once its branch is deleted as well.
+    pub branch_commits: u32,
+    /// Ignored files that look like local settings, keys or data, those inside ignored folders
+    /// included.
+    pub settings: Vec<String>,
+    /// The other ignored files and folders that no known tool makes; a folder ends with `/`.
+    pub ignored: Vec<String>,
+    /// Those of `ignored` that could not be looked through to their end.
+    pub unread: Vec<String>,
+    /// Ignored files and folders that are build output, which can be made again.
+    pub build: Vec<String>,
+    /// Folders inside it that are repositories of their own.
+    pub nested: Vec<String>,
+    /// Folders inside it that are other worktrees of the repository: it can't be removed before
+    /// they are.
+    pub worktrees: Vec<String>,
+    /// It has submodules, so git removes it only with force.
+    pub has_submodules: bool,
+    /// The repositories of its submodules are stored with it: their own commits go too.
+    pub submodule_data: bool,
+    /// Changes that `--autostash` took out of the folder and keeps with the worktree alone.
+    pub set_aside: Vec<SetAside>,
+    /// It has git settings that hold for it alone (`config.worktree`), which no undo brings back.
+    pub own_config: bool,
+    /// The files that are named above, as they were then, by path.
+    pub written: Vec<LostFile>,
+    /// A short mark of all of it, build output apart: what
+    /// [`agreed`](WorktreeRemoveParams::agreed) is compared with.
+    pub fingerprint: String,
+}
+
+/// Changes that a rebase or a merge with `--autostash` put into a commit that only the worktree's
+/// git directory names, until the operation ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetAside {
+    /// The commit.
+    pub commit: String,
+    /// The changed files in it.
+    pub files: Vec<String>,
+}
+
+/// A file that goes with a worktree: its size and the time tell whether somebody went on writing
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LostFile {
+    /// Where it is, relative to the worktree.
+    pub path: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// When it was last written, in milliseconds since the Unix epoch.
+    pub modified: i64,
 }
 
 /// `worktree.lock`.
@@ -810,11 +945,14 @@ pub struct WorktreeLockResult {
     pub previous_reason: Option<String>,
 }
 
-/// `worktree.prune` (not undoable: administrative data is gone). No parameters; unknown keys are
-/// rejected (zod `.strict()`).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// `worktree.prune` (not undoable: administrative data is gone). Unknown keys are rejected (zod
+/// `.strict()`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct WorktreePruneParams {}
+pub struct WorktreePruneParams {
+    /// The worktrees to forget, those that somebody agreed to: no other one goes with them.
+    pub paths: Vec<String>,
+}
 
 /// `submodule.add`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1019,7 +1157,12 @@ mod tests {
             serde_json::to_value(&u).unwrap(),
             json!({ "branch": "m", "upstream": null })
         );
-        assert!(serde_json::from_value::<WorktreePruneParams>(json!({ "extra": true })).is_err());
+        assert!(
+            serde_json::from_value::<WorktreePruneParams>(
+                json!({ "paths": ["/wt"], "extra": true })
+            )
+            .is_err()
+        );
         let push = StashPushResult {
             oid: None,
             message: None,
@@ -1057,6 +1200,7 @@ mod tests {
                 oid: "c".repeat(40),
                 upstream: None,
             }),
+            kept_branch: None,
         };
         let v = serde_json::to_value(&removed).unwrap();
         assert_eq!(

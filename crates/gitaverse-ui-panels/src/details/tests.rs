@@ -1,6 +1,6 @@
 use gitaverse_ui_model::demo::{DEMO_NOW, lane, utc_millis};
 use gitaverse_ui_model::test_support::oid;
-use gitaverse_ui_model::{FileArea, FileStatus, SelectedFile};
+use gitaverse_ui_model::{Churn, FileArea, FileStatus, SelectedFile};
 
 use super::*;
 use crate::test_util::{Fixture, demo, shop};
@@ -49,16 +49,28 @@ fn signatures_are_real_or_the_demo_pattern() {
 }
 
 #[test]
-fn the_star_is_between_12_and_48_pixels() {
+fn the_star_is_between_12_and_30_pixels() {
     for c in &demo().commits {
         let px = star_px(c, SizeBy::Lines);
-        assert!((12.0..=48.0).contains(&px), "{px}");
+        assert!((12.0..=30.0).contains(&px), "{px}");
     }
     let merge = Commit {
         parents: vec!["a".to_owned(), "b".to_owned()],
         ..Commit::default()
     };
     assert!((star_px(&merge, SizeBy::Uniform) - 12.0).abs() < f64::EPSILON);
+    let sized = |lines: u64| {
+        let c = Commit {
+            churn: Some(Churn {
+                add: lines,
+                del: 0,
+                files: 1,
+            }),
+            ..Commit::default()
+        };
+        star_px(&c, SizeBy::Lines)
+    };
+    assert!(sized(10) < sized(1_000) && sized(1_000) < sized(20_000));
 }
 
 #[test]

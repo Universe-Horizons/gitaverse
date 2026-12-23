@@ -11,12 +11,14 @@ use gitaverse_ui_theme::widgets::{
     Button, IconButton, eyebrow_heading, field, kbd, labelled, static_text,
 };
 use gitaverse_ui_theme::{Icon, IconName, fonts, theme};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement,
     Pixels, SharedString, StatefulInteractiveElement as _, Styled, Window, div, linear_color_stop,
     linear_gradient, px, relative,
 };
 
+use super::worktrees::lost_box;
 use super::{Modals, sync_input};
 use gpui_component::scroll::ScrollableElement as _;
 
@@ -31,13 +33,16 @@ pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
     (
         "Navigate",
         &[
-            ("H / L", "Back / forward in time"),
-            ("J / K", "Lane below / above"),
-            ("Home / End, Shift H / L", "Branch's first / newest commit"),
-            ("Ctrl Home / End", "Oldest / newest commit"),
+            ("J / K", "Next older / newer commit"),
+            ("Shift J / K", "The same on its branch"),
+            ("H / L", "Lane on the left / right"),
+            ("Home / End", "Branch's newest / oldest commit"),
+            ("Ctrl Home / End", "Newest / oldest commit"),
             ("Ctrl G", "Go to branch"),
-            ("Wheel / Shift wheel", "Branches / time"),
+            ("Wheel / Shift wheel", "Time / branches"),
             ("Ctrl F", "Search commits"),
+            ("Enter", "Next commit found"),
+            ("Shift Enter", "Previous commit found"),
             ("Ctrl P", "Command palette"),
             ("Ctrl 1–9", "Switch tab"),
         ],
@@ -56,9 +61,9 @@ pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
         "Branches",
         &[
             ("Ctrl B", "Create branch"),
-            ("Click lane", "Go to its newest commit"),
-            ("Dbl-click lane", "Checkout"),
-            ("Drag lane → lane", "Merge / rebase / PR"),
+            ("Click branch", "Go to its newest commit"),
+            ("Dbl-click branch", "Checkout"),
+            ("Drag branch → branch", "Merge / rebase / PR"),
             ("Right-click", "Commit & branch menu"),
         ],
     ),
@@ -75,6 +80,7 @@ pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
         &[
             ("Ctrl J", "Toggle left panel"),
             ("Ctrl K", "Toggle right panel"),
+            ("Ctrl L", "Toggle bottom pane"),
             ("Ctrl Shift A", "Architecture"),
             ("Ctrl /", "This sheet"),
         ],
@@ -98,8 +104,13 @@ pub(super) fn modal_body(width: Pixels) -> Div {
 
 /// The Cancel button (TS `CancelButton`): closes the dialog.
 pub(super) fn cancel_button(store: &Arc<AppStore>) -> Button {
+    cancel_button_named(store, "Cancel")
+}
+
+/// The same button with another word on it ("Close" where nothing is left to cancel).
+pub(super) fn cancel_button_named(store: &Arc<AppStore>, label: &'static str) -> Button {
     let store = Arc::clone(store);
-    Button::new("dialog-cancel", "Cancel")
+    Button::new("dialog-cancel", label)
         .medium()
         .ghost()
         .on_click(move |_, _, _| store.close_modal())
@@ -116,7 +127,12 @@ pub(super) fn close_x(store: &Arc<AppStore>, label: &str, muted: gpui::Rgba) -> 
 
 impl Modals {
     /// TS `ConfirmDialog`.
-    pub(super) fn confirm_dialog(s: &AppState, store: &Arc<AppStore>, cx: &App) -> AnyElement {
+    pub(super) fn confirm_dialog(
+        &self,
+        s: &AppState,
+        store: &Arc<AppStore>,
+        cx: &App,
+    ) -> AnyElement {
         let Some(cf) = &s.confirm else {
             return div().into_any_element();
         };
@@ -125,13 +141,29 @@ impl Modals {
         let button = Button::new("confirm-run", cf.label.clone())
             .medium()
             .on_click(move |_, _, _| run.run_confirm());
+        let other = cf.alternative.as_ref().map(|a| {
+            let run = Arc::clone(store);
+            Button::new("confirm-other", a.label.clone())
+                .medium()
+                .on_click(move |_, _, _| run.run_confirm_alternative())
+        });
         modal_body(dialog::CONFIRM)
             .child(modal_title(cf.title.clone()))
-            .child(modal_text("confirm-text", cf.body.clone(), &t).child(cf.body.clone()))
-            .child(undo_hint("Undoable with Ctrl+Z", &t))
+            .child(
+                modal_text("confirm-text", cf.body.clone(), &t)
+                    .debug_selector(|| "confirm-text".to_owned())
+                    .child(cf.body.clone()),
+            )
+            .when(!cf.lost.is_empty(), |d| {
+                d.child(lost_box("confirm-lost", cf.lost.clone(), &t))
+            })
+            .when(cf.undoable, |d| {
+                d.child(undo_hint("Undoable with Ctrl+Z", &t))
+            })
             .child(
                 modal_actions()
-                    .child(cancel_button(store))
+                    .child(cancel_button(store).track_focus(&self.cancel_focus))
+                    .children(other)
                     .child(if cf.danger {
                         button.danger()
                     } else {

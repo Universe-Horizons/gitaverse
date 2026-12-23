@@ -302,6 +302,7 @@ impl WorktreeCommands for Facades {
                 head: None,
                 branch: None,
                 created_branch: None,
+                problem: None,
             }))
         })
     }

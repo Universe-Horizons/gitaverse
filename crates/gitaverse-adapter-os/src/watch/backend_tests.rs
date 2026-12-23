@@ -310,3 +310,63 @@ fn a_directory_covered_through_an_alias_keeps_its_covering_watch() {
     assert!(registry.lingering.is_empty());
     assert!(registry.real.is_empty());
 }
+
+#[test]
+fn watching_another_directory_loses_no_event_of_the_watched_ones() {
+    // One FSEvents stream for all would start again "from now" with every added directory.
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let watched = root.join("repo").join(".git");
+    std::fs::create_dir_all(&watched).unwrap();
+    let hub = NotifyFsWatch::new();
+    let seen: Seen = Arc::default();
+    let sink = Arc::clone(&seen);
+    let _git = hub
+        .watch(&watched, false, Arc::new(move |e| lock(&sink).push(e)))
+        .unwrap();
+    let mut others = Vec::new();
+    for i in 0..20 {
+        let other = root.join(format!("other-{i}"));
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(watched.join(format!("f{i}")), "x").unwrap();
+        others.push(hub.watch(&other, true, Arc::new(|_| {})).unwrap());
+    }
+    // The folder above it too, as a repository's working files after its git dir.
+    others.push(
+        hub.watch(&root.join("repo"), true, Arc::new(|_| {}))
+            .unwrap(),
+    );
+    std::fs::write(watched.join("f20"), "x").unwrap();
+    let named = |i: usize| {
+        let name = PathBuf::from(format!("f{i}"));
+        lock(&seen)
+            .iter()
+            .any(|e| matches!(e, DirEvent::Entry { name: Some(n), .. } if *n == name))
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let missing = loop {
+        let missing: Vec<usize> = (0..=20).filter(|i| !named(*i)).collect();
+        if missing.is_empty() || std::time::Instant::now() > deadline {
+            break missing;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(missing, Vec::<usize>::new(), "events lost");
+}
+
+#[test]
+fn of_two_watchers_only_the_nearest_reports_a_path() {
+    let mut registry = Registry::default();
+    for dir in ["/r", "/r/.git", "/r/.git/refs"] {
+        registry.os_watches.insert(PathBuf::from(dir), (1, true));
+    }
+    registry.covered.insert(PathBuf::from("/r/.git/refs"));
+    let reports = |watcher: &str, path: &str| registry.reports(Path::new(watcher), Path::new(path));
+    assert!(reports("/r", "/r/src/a"));
+    assert!(!reports("/r", "/r/.git/HEAD"));
+    assert!(reports("/r/.git", "/r/.git/HEAD"));
+    // A covered directory has no watcher of its own.
+    assert!(reports("/r/.git", "/r/.git/refs/x"));
+    // The nearer directory itself may vanish: both say so.
+    assert!(reports("/r", "/r/.git"));
+}

@@ -1,8 +1,10 @@
 """Draws Imagination's tool icons (the Rust addition's pencil, ink pen, marker, airbrush, eraser,
 paint bucket and the hand, zoom and rotate navigation tools, which Material Symbols has no
 glyphs for) and four kinds of the architecture view (kind_frontend, kind_worker,
-kind_database, kind_storage: the mock's browser window, sun, cylinder and bucket) as one
-filled path each in the
+kind_database, kind_storage: the mock's browser window, sun, cylinder and bucket), a worktree
+(two folders, one behind the other), the padlock of a locked one (lock) and the three
+buttons that hide and show the panels around the graph (panel_left, panel_bottom, panel_right:
+a window with the panel marked off, solid in the -fill icon) as one filled path each in the
 font's em box (viewBox "0 -960 960 960"): outlined, with 64-unit rings close to the font's
 weight 400, and filled (<name>-fill.svg).
 
@@ -200,7 +202,44 @@ KIND_STORAGE = (
      orient(ellipse((_rim[0][0], _rim[0][1]-HALF-GAP), _rim[1]+HALF, _rim[2], 180, 360), 1)],
 )
 
+# lock: a padlock, its body with a keyhole under a shackle whose legs end in the body.
+_body = rect(200, 400, 760, 860)
+_hole = circle((480, 630), 62, 48)
+_legs = [rect(480+side*170-HALF, 300, 480+side*170+HALF, 420) for side in (-1, 1)]
+_shackle = [orient(stroked_arc((480, 300), 170, 170, 180, 360), 1)] + [orient(p, 1) for p in _legs]
+LOCK = (
+    ring(_body) + [orient(_hole, 1)] + _shackle,
+    [orient(_body, 1), orient(_hole, -1)] + _shackle,
+)
+
+# worktree: a folder with its tab, and the edge of a second one behind it at the lower left.
+_front = [(240, 160), (470, 160), (550, 240), (880, 240), (880, 720), (240, 720)]
+_inside = [(304, 224), (444, 224), (524, 304), (816, 304), (816, 656), (304, 656)]
+_behind = [(80, 300), (144, 300), (144, 816), (760, 816), (760, 880), (80, 880)]
+WORKTREE = (
+    [orient(_front, 1), orient(_inside, -1), orient(_behind, 1)],
+    [orient(_front, 1), orient(_behind, 1)],
+)
+
+# panels: a window, a frame (2.2, 3.2)-(13.8, 12.8), with a line where the panel ends; the
+# filled icon is the same window with the panel solid, the state of an open panel.
+_pane_win = grow(rect(2.2*K, 3.2*K, 13.8*K, 12.8*K), HALF)
+_px0, _py0, _px1, _py1 = 2.2*K-HALF, 3.2*K-HALF, 13.8*K+HALF, 12.8*K+HALF
+
+def panel(line, section):
+    frame = ring(_pane_win)
+    return (frame + [orient(line, 1)], frame + [orient(section, 1)])
+
+PANEL_LEFT = panel(rect(6.2*K-HALF, _py0, 6.2*K+HALF, _py1), rect(_px0, _py0, 6.2*K+HALF, _py1))
+PANEL_RIGHT = panel(rect(9.8*K-HALF, _py0, 9.8*K+HALF, _py1), rect(9.8*K-HALF, _py0, _px1, _py1))
+PANEL_BOTTOM = panel(rect(_px0, 9.2*K-HALF, _px1, 9.2*K+HALF), rect(_px0, 9.2*K-HALF, _px1, _py1))
+
 KINDS = {
+    "worktree": WORKTREE,
+    "lock": LOCK,
+    "panel_left": PANEL_LEFT,
+    "panel_bottom": PANEL_BOTTOM,
+    "panel_right": PANEL_RIGHT,
     "kind_frontend": KIND_FRONTEND,
     "kind_worker": KIND_WORKER,
     "kind_database": KIND_DATABASE,

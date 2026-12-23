@@ -21,8 +21,8 @@ use crate::analysis::{
 };
 use crate::architecture::{ArchView, ArchitectureState};
 use crate::bridge::{
-    CredentialPrompt, FileDiff, JournalEntry, LocalBranch, RecentRepository, RemoteBranches,
-    RepoOperation,
+    CredentialPrompt, FileDiff, HeadState, JournalEntry, LocalBranch, RecentRepository,
+    RemoteBranches, RepoOperation,
 };
 use gitaverse_change_map::LayerMap;
 
@@ -36,6 +36,7 @@ use crate::types::{
     Author, Authors, BranchRef, Churn, Commit, ConflictId, FileChange, FileStat, FileStatus, Lane,
     Stash, WipFile,
 };
+use crate::worktrees::{NewWorktree, RemoveWorktree, Worktree, WorktreeMenu, Worktrees};
 
 /// A closure kept in state: a toast action, a confirmation (TS `() => void`).
 ///
@@ -158,6 +159,10 @@ pub enum Modal {
     /// F-200; [`FlowsState`](crate::architecture::FlowsState)). The analysis keeps
     /// [`AnalysisConsent`](Self::AnalysisConsent).
     FlowsConsent,
+    /// "New worktree": [`AppState::new_worktree`] (Rust addition, F-066).
+    NewWorktree,
+    /// "Remove the worktree x?": [`AppState::remove_worktree`] (Rust addition, F-066).
+    RemoveWorktree,
 }
 
 /// What the command palette lists (Rust addition).
@@ -265,7 +270,7 @@ pub struct RepoMeta {
     /// HEAD's branch name, short SHA or unborn name.
     pub head_name: String,
     /// How HEAD stands.
-    pub head_state: crate::bridge::HeadState,
+    pub head_state: HeadState,
     /// Local branches.
     pub branches: Vec<LocalBranch>,
     /// Tags.
@@ -280,6 +285,22 @@ pub struct RepoMeta {
     pub journal: Vec<JournalEntry>,
     /// Whole history loaded.
     pub complete: bool,
+}
+
+impl RepoMeta {
+    /// A branch as the graph names it, taken apart: its name, and its remote when it is one of
+    /// a remote (`origin/feature/x` is `feature/x` of `origin`).
+    pub fn branch_and_remote<'a>(&'a self, full: &'a str) -> (&'a str, Option<&'a str>) {
+        let local = self.branches.iter().any(|b| b.name == full);
+        self.remotes
+            .iter()
+            .filter(|r| !local && r.branches.iter().any(|b| b.name == full))
+            .find_map(|r| {
+                let name = full.strip_prefix(r.remote.as_str())?.strip_prefix('/')?;
+                Some((name, Some(r.remote.as_str())))
+            })
+            .unwrap_or((full, None))
+    }
 }
 
 /// The diff shown for the selected file of a real repository (TS `DiffState`).
@@ -450,10 +471,26 @@ pub struct Confirm {
     pub title: String,
     /// Body text.
     pub body: String,
+    /// What is lost for good, on lines of their own after the body (Rust addition, F-066).
+    pub lost: Vec<String>,
     /// Button label.
     pub label: String,
     /// Destructive styling.
     pub danger: bool,
+    /// The dialog says "Undoable with Ctrl+Z" (Rust addition: TS said it in every one).
+    pub undoable: bool,
+    /// What the button does.
+    pub run: Callback,
+    /// Another way to go on, as a button before the first (Rust addition, F-066: "Keep on a
+    /// branch").
+    pub alternative: Option<Alternative>,
+}
+
+/// The second way to go on of a [`Confirm`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alternative {
+    /// Button label.
+    pub label: String,
     /// What the button does.
     pub run: Callback,
 }
@@ -469,6 +506,29 @@ pub struct ContextMenu {
     pub id: Option<String>,
     /// Lane index, for the branch menu.
     pub lane: Option<usize>,
+}
+
+/// The open menu of a branch in the left panel (Rust addition, F-066).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BranchMenu {
+    /// Window x, in pixels.
+    pub x: f64,
+    /// Window y, in pixels.
+    pub y: f64,
+    /// The branch, without the name of its remote.
+    pub name: String,
+    /// The remote it is on; `None` for a local one.
+    pub remote: Option<String>,
+}
+
+impl BranchMenu {
+    /// Its name as git shows it: `fix`, or `origin/fix`.
+    pub fn full_name(&self) -> String {
+        match &self.remote {
+            Some(remote) => format!("{remote}/{}", self.name),
+            None => self.name.clone(),
+        }
+    }
 }
 
 /// The menu shown after dropping a lane on another (TS `DropMenu`).
@@ -860,7 +920,7 @@ pub struct AppState {
     // Snapshot fields.
     /// Commits (copy-on-write, [`Shared`]: copying the state does not copy the history).
     pub commits: Shared<Commit>,
-    /// The work of merged branches folded into its merge commits, by merge column
+    /// The work of merged branches folded into its merge commits, by merge
     /// (Rust addition, [`crate::fold`]); empty while "Show merged work" is on.
     pub folds: Shared<Fold>,
     /// Lanes.
@@ -983,7 +1043,17 @@ pub struct AppState {
     pub left_open: bool,
     /// Right panel open.
     pub right_open: bool,
-    /// Collapsed left-panel sections by title.
+    /// Bottom pane open (Rust addition).
+    pub bottom_open: bool,
+    /// The left panel's chosen width; `None` for the automatic one (Rust addition).
+    pub left_width: Option<f32>,
+    /// The right panel's chosen width; `None` for the automatic one (Rust addition).
+    pub right_width: Option<f32>,
+    /// The bottom pane's chosen height; `None` for the automatic one (Rust addition).
+    pub bottom_height: Option<f32>,
+    /// Collapsed left-panel sections by title; the worktrees' under
+    /// [`WORKTREES_SECTION`](crate::worktrees::WORKTREES_SECTION) and
+    /// [`MAIN_FOLDER_SECTION`](crate::worktrees::MAIN_FOLDER_SECTION).
     pub collapsed: BTreeMap<String, bool>,
     /// Left-panel filter.
     pub filter: String,
@@ -1062,6 +1132,20 @@ pub struct AppState {
     /// Architecture, a second view of a repository or folder tab, by the tab's folder path
     /// (Rust addition, F-197; [`crate::architecture`]).
     pub architecture: ArchitectureState,
+    /// The worktrees of each open repository, by repository id (Rust addition, F-066); no entry
+    /// until read, or when they can't be read.
+    pub worktrees: BTreeMap<String, Arc<Worktrees>>,
+    /// The open menu of a worktree in the left panel.
+    pub worktree_menu: Option<WorktreeMenu>,
+    /// The open menu of a branch of a real repository in the left panel.
+    pub branch_menu: Option<BranchMenu>,
+    /// The "New worktree" dialog's form, while it is open.
+    pub new_worktree: Option<NewWorktree>,
+    /// The question about removing a worktree, while it is open.
+    pub remove_worktree: Option<RemoveWorktree>,
+    /// The folder of a worktree that was just made: the left panel scrolls to its row once it
+    /// shows it.
+    pub reveal_worktree: Option<String>,
     /// The system asks for reduced motion (Rust addition): the window sets it, and nothing in
     /// Architecture moves while it is set.
     pub reduce_motion: bool,
@@ -1171,12 +1255,11 @@ impl AppState {
             pull_mode: PullMode::Ff,
             left_open: true,
             right_open: true,
-            collapsed: [
-                ("Submodules".to_owned(), true),
-                ("Worktrees".to_owned(), true),
-            ]
-            .into_iter()
-            .collect(),
+            bottom_open: true,
+            left_width: None,
+            right_width: None,
+            bottom_height: None,
+            collapsed: [("Submodules".to_owned(), true)].into_iter().collect(),
             filter: String::new(),
             list_tree: true,
             wip_stats: WipStats::default(),
@@ -1225,6 +1308,12 @@ impl AppState {
             no_git: std::collections::BTreeSet::new(),
             whats_new: WhatsNewState::default(),
             architecture: ArchitectureState::default(),
+            worktrees: BTreeMap::new(),
+            worktree_menu: None,
+            branch_menu: None,
+            new_worktree: None,
+            remove_worktree: None,
+            reveal_worktree: None,
             reduce_motion: false,
         }
     }
@@ -1245,6 +1334,31 @@ impl AppState {
         self.tabs.get(self.active)
     }
 
+    /// The worktrees of the active tab's repository; `None` until read and when they can't be
+    /// read. The demo's are invented.
+    pub fn active_worktrees(&self) -> Option<&Worktrees> {
+        if self.in_demo() {
+            return Some(crate::demo::worktrees());
+        }
+        let repo_id = self.active_tab()?.repo_id.as_ref()?;
+        self.worktrees.get(repo_id).map(Arc::as_ref)
+    }
+
+    /// The other worktree of the active tab's repository that has the local branch `name`
+    /// checked out: the branch can be neither checked out nor deleted here.
+    pub fn worktree_of_branch(&self, name: &str) -> Option<&Worktree> {
+        self.active_worktrees()?.with_branch(name)
+    }
+
+    /// The changed files of `worktree`, a row of [`active_worktrees`](Self::active_worktrees);
+    /// `None` when not known. The tab's own are the ones its working copy shows.
+    pub fn worktree_changes(&self, worktree: &Worktree) -> Option<u32> {
+        if worktree.is_current && !worktree.is_bare {
+            return u32::try_from(self.wip.len()).ok();
+        }
+        worktree.changes
+    }
+
     /// The folder of the active tab when it is a folder tab ([`TabKind::Folder`]).
     pub fn active_folder(&self) -> Option<&str> {
         self.active_tab()
@@ -1261,6 +1375,8 @@ impl AppState {
             || self.palette
             || self.credential.is_some()
             || self.ctx.is_some()
+            || self.worktree_menu.is_some()
+            || self.branch_menu.is_some()
             || self.drop.is_some()
             || self.pull_menu
     }
@@ -1354,6 +1470,31 @@ impl AppState {
             focus_head: self.focus_head,
             head: self.head,
         })
+    }
+
+    /// The lane that carries the working changes: HEAD's, or the rebased one during the demo's
+    /// scripted rebase.
+    pub fn wip_lane(&self) -> usize {
+        if self.rebase.is_some() {
+            crate::demo::lane::CRLF
+        } else {
+            self.head
+        }
+    }
+
+    /// The commit HEAD points at, as far as the repository says: a full id on a branch, the
+    /// short one when HEAD is detached; `None` without commits and in the demo.
+    pub fn head_commit_id(&self) -> Option<&str> {
+        let repo = self.repo.as_ref()?;
+        match repo.head_state {
+            HeadState::Branch => repo
+                .branches
+                .iter()
+                .find(|b| b.current)
+                .map(|b| b.at.as_str()),
+            HeadState::Detached => Some(repo.head_name.as_str()),
+            HeadState::Unborn => None,
+        }
     }
 
     /// The name of lane `i`, empty when there is none (TS `s.lanes[i]?.name ?? ''`).

@@ -12,13 +12,12 @@
 mod support;
 
 use gitaverse_ui_diff::rows::{compare_label, region_label};
-use gitaverse_ui_graph::index::GraphIndex;
-use gitaverse_ui_graph::plan::{PlanInput, Viewport, plan_frame};
-use gitaverse_ui_model::demo::{DEMO_NOW, lane, short_sha};
+use gitaverse_ui_model::demo::{lane, short_sha};
 use gitaverse_ui_model::{BottomPane, Modal, Selection, ThemeKind};
 use gitaverse_ui_overlays::dialog_title;
-use gitaverse_ui_theme::{Theme, theme};
-use gpui::TestAppContext;
+use gitaverse_ui_theme::theme;
+use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
+use gpui::{Modifiers, TestAppContext};
 
 use support::{Win, demo};
 
@@ -38,6 +37,20 @@ fn title(w: &Win<'_>) -> String {
 }
 
 // ------------------------------------------------------------------ window
+
+/// A quick click opens the menu before the hint of its button was due: the hint stays away.
+#[gpui::test]
+fn no_hint_comes_up_over_the_menu_that_a_click_opened(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    let caret = w.must("pull-options").center();
+    w.window.simulate_mouse_move(caret, None, Modifiers::none());
+    w.window.executor().advance_clock(TOOLTIP_DELAY / 2);
+    w.click("pull-options");
+    assert!(w.has("pull-menu"));
+    w.window.executor().advance_clock(TOOLTIP_DELAY);
+    w.settle();
+    assert!(w.has("pull-menu") && !w.has("tooltip"));
+}
 
 #[gpui::test]
 fn shows_tabs_toolbar_graph_working_changes_and_the_selected_diff(cx: &mut TestAppContext) {
@@ -158,7 +171,7 @@ fn push_is_rejected_and_offers_force_push_with_lease(cx: &mut TestAppContext) {
 fn resolves_in_the_merge_tool_and_continues(cx: &mut TestAppContext) {
     let mut w = demo(cx);
     let pill = format!("conflict-{}", lane::CRLF);
-    w.scroll_lanes_to(&pill);
+    w.scroll_rows_to(&pill);
     w.click(&pill);
     w.advance(1000);
     // The banner says "Rebasing …"; the merge tool fills the bottom pane.
@@ -213,30 +226,26 @@ fn branch_dialog_creates_a_ref_pill_on_the_graph(cx: &mut TestAppContext) {
         .iter()
         .find(|r| r.name == "spike/stars")
         .expect("the new branch");
-    // The graph draws the star of that commit with a `spike/stars` pill above it.
-    assert!(w.has(&format!("star-{}", pill.at)));
-    let index = GraphIndex::new(&st.commits);
-    let frame = plan_frame(
-        PlanInput {
-            s: &st,
-            index: &index,
-            related: None,
-            theme: &Theme::DARK,
-            now_ms: DEMO_NOW,
-        },
-        Viewport {
-            x: 0.0,
-            y: 0.0,
-            width: 1.0e7,
-            height: 1.0e6,
-        },
-    );
-    let star = frame
-        .stars
-        .iter()
-        .find(|star| star.id == pill.at)
-        .expect("the star is planned");
-    assert!(star.pills.iter().any(|p| p.text == "spike/stars"));
+    // The commit's row has a pill with that name.
+    let commit = st.commits.iter().position(|c| c.id == pill.at).unwrap();
+    let place = w.store.history(&st).place(commit).expect("a row");
+    let row = w.must(&format!("row-{}", pill.at));
+    let pill = w.must(&format!("name-{}-spike/stars", place.row));
+    assert!(row.contains(&pill.center()));
+}
+
+/// Showing the merged work of a picked merge brings the merged branch's pill into view, where the
+/// accessibility check reads it too.
+#[gpui::test]
+fn merged_work_that_is_shown_has_its_pill_beside_the_merge(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    w.store.open_fold("c11");
+    w.settle();
+    assert!(w.has("fold-chip-c11") && !w.has("branch-feature/word-diff"));
+    w.store.toggle_merged_work();
+    w.settle();
+    assert!(w.has("row-c11") && w.has("branch-feature/word-diff"));
+    assert!(!w.has("fold-chip-c11"));
 }
 
 #[gpui::test]

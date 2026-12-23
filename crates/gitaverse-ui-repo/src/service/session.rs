@@ -14,8 +14,8 @@ use gitaverse_api::methods::{AppstateGet, AppstateSet};
 use gitaverse_api::{AppstateGetParams, AppstateGetResult, AppstateSetParams, TabsOp, WindowOp};
 use gitaverse_application::{
     self as app, AppStateDocument, AppStateKey, BoardView, DiffModeName, ImaginationTabView,
-    OpenTab, OpenTabKind, RepoTabView, SavedFile, SavedFileArea, SavedFileSource, SectionState,
-    SizeByName, TabView, ThemeName, WindowLayout, path_key,
+    OpenTab, OpenTabKind, PANEL_SIZE_MAX, PANEL_SIZE_MIN, RepoTabView, SavedFile, SavedFileArea,
+    SavedFileSource, SectionState, SizeByName, TabView, ThemeName, WindowLayout, path_key,
 };
 use gitaverse_kernel::CallOptions;
 use gitaverse_ui_model::{
@@ -293,6 +293,23 @@ pub fn session_tabs_of(tabs: &[OpenTab], active: Option<u64>) -> (Vec<SessionTab
     (session, active)
 }
 
+/// A panel's chosen size as it is saved: whole pixels within the app state's bounds.
+fn saved_size(size: f32) -> u32 {
+    to_u32(clamp_round(
+        f64::from(size),
+        (f64::from(PANEL_SIZE_MIN), f64::from(PANEL_SIZE_MAX)),
+    ))
+}
+
+/// A saved panel size as the view model holds it.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "at most PANEL_SIZE_MAX, exact in an f32"
+)]
+fn drawn_size(size: u32) -> f32 {
+    size as f32
+}
+
 /// The app state's layout of a session layout.
 pub fn window_layout_of(l: &SessionLayout) -> WindowLayout {
     WindowLayout {
@@ -303,6 +320,10 @@ pub fn window_layout_of(l: &SessionLayout) -> WindowLayout {
         },
         left_open: l.left_open,
         right_open: l.right_open,
+        bottom_open: l.bottom_open,
+        left_width: l.left_width.map(saved_size),
+        right_width: l.right_width.map(saved_size),
+        bottom_height: l.bottom_height.map(saved_size),
         diff_mode: match l.diff_mode {
             DiffMode::Unified => DiffModeName::Unified,
             DiffMode::Split => DiffModeName::Split,
@@ -338,6 +359,10 @@ pub fn session_layout_of(l: &WindowLayout) -> SessionLayout {
         },
         left_open: l.left_open,
         right_open: l.right_open,
+        bottom_open: l.bottom_open,
+        left_width: l.left_width.map(drawn_size),
+        right_width: l.right_width.map(drawn_size),
+        bottom_height: l.bottom_height.map(drawn_size),
         diff_mode: match l.diff_mode {
             DiffModeName::Unified => DiffMode::Unified,
             DiffModeName::Split => DiffMode::Split,

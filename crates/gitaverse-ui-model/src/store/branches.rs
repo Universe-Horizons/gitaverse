@@ -7,7 +7,7 @@ use super::slice::snapshot_of;
 use super::{AppStore, RunOptions, Slot, Tick, percent};
 use crate::bridge::{CheckoutPolicy, RepoOp, ResetMode};
 use crate::demo::{files_for, lane, sha, short_sha};
-use crate::graph::{head_of, lane_commits, next_col};
+use crate::graph::{head_of, lane_commits, next_seq};
 use crate::merge::{all_resolved, no_choices};
 use crate::rebase::{plan_rebase, replay_lane};
 use crate::state::{
@@ -89,9 +89,14 @@ impl AppStore {
         let real = self.real().is_some();
         if real && self.checkout_target(li).is_none() {
             self.toast(
-                "That row groups merged history. Pick a commit and use \"Create branch here\".",
+                "That line is not one branch. Pick a commit and use \"Create branch here\".",
                 ToastOptions::with_icon("info"),
             );
+            return;
+        }
+        if let Some(target) = self.checkout_target(li)
+            && self.held_by_worktree(&target)
+        {
             return;
         }
         if !s.wip.is_empty() {
@@ -120,9 +125,10 @@ impl AppStore {
     }
 
     /// Checks out a branch by name in a real repository (TS `checkoutBranch`; TS defaulted the
-    /// policy to `refuse`).
+    /// policy to `refuse`). A branch that another worktree has is not asked of git, which would
+    /// refuse: a toast offers to open that worktree.
     pub fn checkout_branch(&self, name: &str, policy: CheckoutPolicy) {
-        if self.real().is_none() {
+        if self.real().is_none() || self.held_by_worktree(name) {
             return;
         }
         self.run_detached(
@@ -160,8 +166,12 @@ impl AppStore {
         );
     }
 
-    /// Asks to delete a local branch of a real repository (TS `deleteBranch`).
+    /// Asks to delete a local branch of a real repository (TS `deleteBranch`), unless another
+    /// worktree has it checked out.
     pub fn delete_branch(&self, name: &str) {
+        if self.held_by_worktree(name) {
+            return;
+        }
         let branch = name.to_owned();
         let run = self.callback(move |store| {
             store.run_detached(
@@ -179,9 +189,12 @@ impl AppStore {
             body: format!(
                 "The local branch {name} is deleted; its remote branch stays. Undo (Ctrl+Z) restores it."
             ),
+            lost: Vec::new(),
             label: "Delete branch".to_owned(),
             danger: true,
+            undoable: true,
             run,
+            alternative: None,
         });
     }
 
@@ -205,6 +218,10 @@ impl AppStore {
         self.set(|s| s.modal = None);
         if self.real().is_some() {
             let target = self.checkout_target(li).unwrap_or(name);
+            // Before the changes are stashed for nothing.
+            if self.held_by_worktree(&target) {
+                return;
+            }
             if mode == CheckoutMode::Bring {
                 self.checkout_branch(&target, CheckoutPolicy::Autostash);
                 return;
@@ -313,6 +330,10 @@ impl AppStore {
         let dst_name = s.lane_name(dst).to_owned();
         if self.real().is_some() {
             if dst != s.head {
+                // It can't be checked out here: the advice below would lead nowhere.
+                if self.held_by_worktree(&dst_name) {
+                    return;
+                }
                 self.toast(
                     format!(
                         "Check out {dst_name} first: a merge goes into the checked-out branch."
@@ -340,14 +361,14 @@ impl AppStore {
         let ts = self.now_ms();
         let msg = format!("Merge {src_name} into {dst_name}");
         self.mutate(&format!("merge {src_name} into {dst_name}"), |s| {
-            let col = next_col(&s.commits);
+            let seq = next_seq(&s.commits);
             s.commits.push(Commit {
                 id,
                 lane: dst,
                 parents,
                 msg,
                 author: "AR".to_owned(),
-                col,
+                seq,
                 ts,
                 ..Commit::default()
             });
@@ -370,6 +391,9 @@ impl AppStore {
         let dst_name = s.lane_name(dst).to_owned();
         if self.real().is_some() {
             if src != s.head {
+                if self.held_by_worktree(&src_name) {
+                    return;
+                }
                 self.toast(
                     format!("Check out {src_name} first: rebase moves the checked-out branch."),
                     ToastOptions::with_icon("info"),
@@ -394,9 +418,10 @@ impl AppStore {
         let Some(onto) = head_of(&s.commits, dst).map(|c| c.id.clone()) else {
             return;
         };
+        let now = self.now_ms();
         self.mutate(&format!("rebase {src_name} onto {dst_name}"), |s| {
             let items: Vec<Commit> = lane_commits(&s.commits, src).into_iter().cloned().collect();
-            s.commits = replay_lane(&s.commits, src, &onto, &items).into();
+            s.commits = replay_lane(&s.commits, src, &onto, &items, now).into();
             if let Some(l) = s.lanes.get_mut(src) {
                 l.behind = 0;
             }
@@ -429,9 +454,10 @@ impl AppStore {
             "Rebasing fix/crlf-diff onto main".to_owned(),
             900,
             move |store| {
+                let now = store.now_ms();
                 store.mutate("rebase fix/crlf-diff onto main", |s| {
                     let snap = snapshot_of(s);
-                    s.commits = replay_lane(&s.commits, lane::CRLF, &onto, &lc[..2]).into();
+                    s.commits = replay_lane(&s.commits, lane::CRLF, &onto, &lc[..2], now).into();
                     s.rebase = Some(Box::new(RebaseState {
                         snap,
                         pending,
@@ -439,6 +465,7 @@ impl AppStore {
                     }));
                     s.mc = no_choices();
                     s.bottom = BottomPane::Merge;
+                    s.bottom_open = true;
                     s.sel = Selection::Wip;
                     s.rp = RightPanelMode::Auto;
                     true
@@ -447,8 +474,7 @@ impl AppStore {
                     "Rebase paused on \"Handle mixed line endings\" — 1 conflicted file",
                     ToastOptions::with_icon("warning"),
                 );
-                let col = next_col(&store.state().commits);
-                store.scroll_to(col, lane::CRLF);
+                store.scroll_to(&Selection::Wip);
             },
         );
     }
@@ -484,14 +510,16 @@ impl AppStore {
             self.info("Resolve src/diff/eol.ts before continuing");
             return;
         }
+        let now = self.now_ms();
         self.mutate("rebase fix/crlf-diff onto main", |s| {
             let Some(prev) = head_of(&s.commits, lane::CRLF).map(|c| c.id.clone()) else {
                 return false;
             };
-            let col = next_col(&s.commits);
+            let seq = next_seq(&s.commits);
             s.commits.push(Commit {
                 parents: vec![prev],
-                col,
+                seq,
+                committed: Some(now),
                 ..rb.pending.clone()
             });
             s.rebase = None;
@@ -609,6 +637,7 @@ impl AppStore {
         let onto_name = s.lane_name(s.ir_onto).to_owned();
         self.set(|s| s.modal = None);
         let count = plan.len();
+        let now = self.now_ms();
         self.mutate(&format!("interactive rebase {lane_name}"), |s| {
             let items: Vec<Commit> = plan
                 .iter()
@@ -619,7 +648,7 @@ impl AppStore {
                     })
                 })
                 .collect();
-            s.commits = replay_lane(&s.commits, s.ir_lane, &onto, &items).into();
+            s.commits = replay_lane(&s.commits, s.ir_lane, &onto, &items, now).into();
             true
         });
         self.toast(
@@ -652,15 +681,17 @@ impl AppStore {
         let new_id = self.new_id();
         let files = files_for(&c);
         let picked = c.clone();
+        let now = self.now_ms();
         self.mutate(&format!("cherry-pick {}", short_sha(id)), |s| {
-            let col = next_col(&s.commits);
+            let seq = next_seq(&s.commits);
             s.commits.push(Commit {
                 id: new_id,
                 lane: s.head,
                 parents: vec![h],
-                col,
+                seq,
                 tags: Vec::new(),
                 files: Some(files),
+                committed: Some(now),
                 ..picked
             });
             true
@@ -696,14 +727,14 @@ impl AppStore {
                 let Some(h) = head_of(&s.commits, s.head).map(|h| h.id.clone()) else {
                     return false;
                 };
-                let col = next_col(&s.commits);
+                let seq = next_seq(&s.commits);
                 s.commits.push(Commit {
                     id: new_id,
                     lane: s.head,
                     parents: vec![h],
                     msg: format!("Revert \"{}\"", c.msg),
                     author: "AR".to_owned(),
-                    col,
+                    seq,
                     ts,
                     files: Some(files),
                     ..Commit::default()
@@ -722,9 +753,12 @@ impl AppStore {
                 s.lane_name(s.head),
                 sha(id, 40)
             ),
+            lost: Vec::new(),
             label: "Revert".to_owned(),
             danger: false,
+            undoable: true,
             run,
+            alternative: None,
         });
     }
 
@@ -766,9 +800,12 @@ impl AppStore {
             body: format!(
                 "\"{msg}\" will be removed from {lane_name} and later commits replayed. Undo (Ctrl+Z) restores it."
             ),
+            lost: Vec::new(),
             label: "Drop commit".to_owned(),
             danger: true,
+            undoable: true,
             run,
+            alternative: None,
         });
     }
 
@@ -790,7 +827,7 @@ impl AppStore {
         };
         s.commits
             .iter()
-            .filter(|c| c.lane == s.head && c.lane == target.lane && c.col > target.col)
+            .filter(|c| c.lane == s.head && c.lane == target.lane && c.seq > target.seq)
             .cloned()
             .collect()
     }
@@ -933,9 +970,12 @@ impl AppStore {
         self.confirm(Confirm {
             title: "Merge PR #42 with a failing check?".to_owned(),
             body: "\"test · unit\" is failing (3 tests in auth/keychain.spec.ts). Lena Fischer requested changes. You can still squash-merge into develop.".to_owned(),
+            lost: Vec::new(),
             label: "Squash and merge".to_owned(),
             danger: true,
+            undoable: true,
             run,
+            alternative: None,
         });
     }
 

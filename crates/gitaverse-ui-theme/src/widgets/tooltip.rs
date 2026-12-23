@@ -1,12 +1,14 @@
 //! Tooltips: the hover hint of a control (TS `title`), shown by GPUI after
-//! [`TOOLTIP_DELAY`], and [`DelayedShow`], the delayed show-and-hide of a custom tooltip such
-//! as the graph's commit card (TS `Universe` `showTip`/`hideTip`, `TIP_DELAY_MS`).
+//! [`TOOLTIP_DELAY`]; [`press_watch`], which keeps the hint of what was just pressed away; and
+//! [`DelayedShow`], the delayed show-and-hide of a custom tooltip such as the graph's commit
+//! card (TS `Universe` `showTip`/`hideTip`, `TIP_DELAY_MS`).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyView, App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement,
-    Render, Role, SharedString, StatefulInteractiveElement as _, Styled, Task, Window, div,
+    AnyView, App, AppContext as _, Context, DispatchPhase, Empty, Global, InteractiveElement as _,
+    IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
+    Render, Role, SharedString, StatefulInteractiveElement as _, Styled, Task, Window, canvas, div,
 };
 
 use crate::metrics::{font, radius, space};
@@ -21,11 +23,82 @@ pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 /// flicker (TS `TIP_DELAY_MS`).
 pub const GRAPH_TIP_DELAY: Duration = Duration::from_millis(220);
 
+/// How far the pointer moves from where it pressed before it has left that place.
+const PRESS_REACH: f64 = 8.0;
+
+/// The last press or release of a mouse button in the window ([`press_watch`]).
+#[derive(Debug, Clone, Copy, Default)]
+struct LastPress {
+    /// When it was.
+    at: Option<Instant>,
+    /// Where it was, until the pointer leaves that place.
+    place: Option<Point<Pixels>>,
+}
+
+impl Global for LastPress {}
+
+/// Watches the presses in a window for its tooltips; a child of the window's root view.
+///
+/// GPUI takes the tooltip that shows away when a mouse button goes down, but not one that still
+/// waits for its delay: after a quick click it came up over the menu or the dialog that the
+/// click had opened. With the watch, the hint of what was pressed, or of what a drag was
+/// dropped on, stays away until the pointer has left it. Hints in the menu or dialog show as
+/// usual.
+pub fn press_watch() -> impl IntoElement {
+    fn pressed(place: Point<Pixels>, phase: DispatchPhase, cx: &mut App) {
+        if phase.capture() {
+            let at = Some(cx.background_executor().now());
+            cx.set_global(LastPress {
+                at,
+                place: Some(place),
+            });
+        }
+    }
+    canvas(
+        |_, _, _| {},
+        |_, (), window, _| {
+            window.on_mouse_event(|ev: &MouseDownEvent, phase, _, cx| {
+                pressed(ev.position, phase, cx);
+            });
+            window.on_mouse_event(|ev: &MouseUpEvent, phase, _, cx| {
+                pressed(ev.position, phase, cx);
+            });
+            window.on_mouse_event(|ev: &MouseMoveEvent, phase, _, cx| {
+                let left = phase.capture()
+                    && cx
+                        .try_global::<LastPress>()
+                        .and_then(|press| press.place)
+                        .is_some_and(|place| (ev.position - place).magnitude() > PRESS_REACH);
+                if left {
+                    cx.global_mut::<LastPress>().place = None;
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
+/// Whether the tooltip that comes up now belongs to what was just pressed: the pointer still
+/// rests there, or the press came while the tooltip waited for its delay.
+fn after_press(cx: &App) -> bool {
+    let now = cx.background_executor().now();
+    cx.try_global::<LastPress>().is_some_and(|press| {
+        press.place.is_some()
+            || press
+                .at
+                .is_some_and(|at| now.duration_since(at) < TOOLTIP_DELAY)
+    })
+}
+
 /// A text tooltip: a small raised card with the text and an optional key hint.
 #[derive(Debug, Clone)]
 pub struct Tooltip {
     text: SharedString,
     keys: Option<SharedString>,
+    /// Nothing is drawn: what it belongs to was just pressed ([`press_watch`]). GPUI asks for
+    /// the next one when the pointer comes back.
+    quiet: bool,
 }
 
 impl Tooltip {
@@ -35,6 +108,7 @@ impl Tooltip {
         Self {
             text: title_label(&text.into()).into(),
             keys: None,
+            quiet: false,
         }
     }
 
@@ -53,6 +127,9 @@ impl Tooltip {
 
 impl Render for Tooltip {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if self.quiet {
+            return Empty.into_any_element();
+        }
         let t = *theme(cx);
         let row = div()
             .id("tooltip")
@@ -72,11 +149,13 @@ impl Render for Tooltip {
             .shadow(t.shadow())
             .text_color(t.text)
             .text_size(font::CODE)
-            .child(self.text.clone());
+            // A block of its own: the text of a flex row does not wrap at the card's width.
+            .child(div().min_w_0().whitespace_normal().child(self.text.clone()));
         match &self.keys {
             Some(keys) => row.child(kbd(keys.clone(), &t)),
             None => row,
         }
+        .into_any_element()
     }
 }
 
@@ -85,7 +164,13 @@ pub fn tooltip(
     text: impl Into<SharedString>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
-    move |_, cx| cx.new(|_| Tooltip::new(text.clone())).into()
+    move |_, cx| {
+        let tip = Tooltip {
+            quiet: after_press(cx),
+            ..Tooltip::new(text.clone())
+        };
+        cx.new(|_| tip).into()
+    }
 }
 
 /// A value shown after a delay and hidden at once (TS `Universe` `showTip`/`hideTip` with

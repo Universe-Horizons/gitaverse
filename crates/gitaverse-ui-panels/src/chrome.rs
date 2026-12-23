@@ -22,6 +22,18 @@ pub fn tab_title(tab: &Tab) -> String {
     }
 }
 
+/// The tooltip of a tab that shows a linked worktree of `repository` (Rust addition): its
+/// folder, and which repository it belongs to.
+pub fn worktree_tab_title(tab: &Tab, repository: &str) -> String {
+    let folder = tab.path.as_deref().unwrap_or(&tab.name);
+    format!("{folder}\n{}", worktree_of(repository))
+}
+
+/// What a tab says of a linked worktree.
+pub fn worktree_of(repository: &str) -> String {
+    format!("worktree of {repository}")
+}
+
 /// The shortcut hint of the tab at `index` (`Ctrl 1` to `Ctrl 9`, nothing after the ninth).
 pub fn tab_key(index: usize) -> String {
     if index < 9 {
@@ -427,10 +439,51 @@ pub enum BannerModel {
     },
     /// A real repository's operation.
     Operation(OperationBanner),
+    /// The folder of the tab's worktree was removed by another program (F-066).
+    Removed(RemovedBanner),
 }
 
-/// The banner of `s`: a real repository's operation, the demo's rebase, or nothing.
+/// The banner of a tab whose worktree was removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedBanner {
+    /// "The worktree shop-login was removed".
+    pub title: String,
+    /// What can still be done in the tab.
+    pub detail: &'static str,
+    /// The button and the folder it opens: where the worktree is now when it was moved, else the
+    /// main folder, when it can be opened.
+    pub open: Option<(String, String)>,
+}
+
+fn removed_banner(s: &AppState) -> Option<RemovedBanner> {
+    let list = s.active_worktrees()?;
+    let typed = !s.summary.trim().is_empty() || !s.desc.trim().is_empty();
+    let removed = list.removed.as_ref()?;
+    let moved = removed
+        .moved_to
+        .clone()
+        .map(|to| ("Open it".to_owned(), to));
+    Some(RemovedBanner {
+        title: removed.removed_words(),
+        detail: if typed {
+            "What you see is how it was before. Your commit message is still here: copy it before you \
+             close this tab."
+        } else {
+            "What you see is how it was before. This tab closes when you go to another one."
+        },
+        open: moved.or_else(|| {
+            let main = list.main_to_open()?;
+            Some((format!("Open {}", main.name()), main.path.clone()))
+        }),
+    })
+}
+
+/// The banner of `s`: a removed worktree, a real repository's operation, the demo's rebase, or
+/// nothing.
 pub fn banner_model(s: &AppState) -> BannerModel {
+    if let Some(removed) = removed_banner(s) {
+        return BannerModel::Removed(removed);
+    }
     let tab = s.active_tab();
     if tab.is_some_and(|t| t.repo_id.is_some()) {
         let Some(repo) = &s.repo else {

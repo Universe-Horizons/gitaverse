@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::rules::{
-    self, MAX_NAMES, Native, PathRule, Relative, abs_path, path_array, path_list, ref_text,
-    ref_texts, short_text, short_text_min1, stash_index, text_min1,
+    self, MAX_NAMES, Native, PathRule, Relative, abs_path, abs_paths, path_array, path_list,
+    ref_text, ref_texts, short_text, short_text_min1, stash_index, text_min1,
 };
 
 /// A parameter object that names its repository (the convenience methods).
@@ -680,12 +680,18 @@ command_shapes! {
         /// Start from this revision.
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
         commitish: Option<String>,
+        /// Whether the new branch follows the remote branch it starts at.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
+        track: Option<bool>,
         /// Detach HEAD.
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
         detach: Option<bool>,
         /// Override safeguards.
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
         force: Option<bool>,
+        /// Refuse a folder inside a worktree of the repository where nothing ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
+        outside: Option<bool>,
     }
     validate(i, s, P) {
         i.field("path", |i| abs_path(i, &s.path));
@@ -703,9 +709,17 @@ command_shapes! {
         /// Delete its branch too.
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
         delete_branch: Option<bool>,
+        /// Delete the branch even when only it holds some commits.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
+        force_delete_branch: Option<bool>,
+        /// The `fingerprint` of the `worktree.loss` that was agreed to: when something else
+        /// would be lost by now, or it was locked, nothing is removed.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "gitaverse_api::wire::present")]
+        agreed: Option<String>,
     }
     validate(i, s, P) {
         i.field("path", |i| abs_path(i, &s.path));
+        check::optional(i, "agreed", s.agreed.as_ref(), |i, a| short_text(i, a));
     }
 
     "worktree.lock" => WorktreeLockCommand / WorktreeLockParams {
@@ -728,8 +742,13 @@ command_shapes! {
         i.field("path", |i| abs_path(i, &s.path));
     }
 
-    "worktree.prune" => WorktreePruneCommand / WorktreePruneParams {}
-    validate(i, s, P) {}
+    "worktree.prune" => WorktreePruneCommand / WorktreePruneParams {
+        /// The missing worktrees to forget (absolute host paths, 1 to 10 000).
+        paths: Vec<String>,
+    }
+    validate(i, s, P) {
+        i.field("paths", |i| abs_paths(i, &s.paths));
+    }
 
     "submodule.add" => SubmoduleAddCommand / SubmoduleAddParams {
         /// The submodule's URL (1 to 4096 characters).

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use crate::graph::{lane_commits, max_col};
+use crate::graph::{lane_commits, max_seq};
 use crate::state::{RebaseAction, TodoItem};
 use crate::types::Commit;
 
@@ -103,14 +103,16 @@ pub fn move_item<T: Clone>(list: &[T], from: usize, to: usize) -> Vec<T> {
 }
 
 /// Replaces the commits of `lane` with `items`, chained onto `onto_id` and appended at the end
-/// of the timeline: rebased commits are new commits (TS `replayLane`).
+/// of the timeline: rebased commits are new commits, committed at `now_ms`, by the same authors
+/// at the same author times (TS `replayLane`).
 pub fn replay_lane(
     commits: &[Commit],
     lane: usize,
     onto_id: &str,
     items: &[Commit],
+    now_ms: i64,
 ) -> Vec<Commit> {
-    let mut col = max_col(commits);
+    let mut seq = max_seq(commits);
     let mut prev = onto_id.to_owned();
     let ids: HashSet<&str> = lane_commits(commits, lane)
         .into_iter()
@@ -122,11 +124,12 @@ pub fn replay_lane(
         .cloned()
         .collect();
     for c in items {
-        col += 1;
+        seq += 1;
         let n = Commit {
             parents: vec![prev.clone()],
-            col: u32::try_from(col).unwrap_or(u32::MAX),
+            seq: u32::try_from(seq).unwrap_or(u32::MAX),
             lane,
+            committed: Some(now_ms),
             ..c.clone()
         };
         prev.clone_from(&n.id);

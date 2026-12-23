@@ -100,9 +100,9 @@ pub use model::{
     default_graph_columns, default_per_repo_ui_state, path_key,
 };
 pub use model::{
-    BoardView, DiffModeName, ImaginationTabView, OpenTabKind, RepoTabView, SavedFile,
-    SavedFileArea, SavedFileSource, SectionState, SizeByName, TABS_SCHEMA_VERSION, TabView,
-    ThemeName, WindowDoc, WindowGeometry, WindowLayout, WindowMode,
+    BoardView, DiffModeName, ImaginationTabView, OpenTabKind, PANEL_SIZE_MAX, PANEL_SIZE_MIN,
+    RepoTabView, SavedFile, SavedFileArea, SavedFileSource, SectionState, SizeByName,
+    TABS_SCHEMA_VERSION, TabView, ThemeName, WindowDoc, WindowGeometry, WindowLayout, WindowMode,
 };
 pub use model::{SEEN_ENTRIES_CAP, SeenEntry, WhatsNewDoc, WhatsNewSeen};
 pub use service::{

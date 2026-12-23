@@ -54,7 +54,132 @@ pub(crate) const CHECKS: &[Check] = &[
         "the pane head's sentence is drawn only where it fits whole",
         live_sentence,
     ),
+    (
+        "every control of the bars around the graph is whole inside its bar",
+        controls_fit,
+    ),
 ];
+
+/// A place of the window and the controls that have to be whole inside it.
+type Bar = (&'static str, &'static [&'static str]);
+
+/// The bars whose controls make room for each other when a panel gets narrow.
+const BARS: [Bar; 7] = [
+    (
+        "tool-bar",
+        &[
+            "tool-left-panel",
+            "tool-undo",
+            "tool-fetch",
+            "tool-push",
+            "tool-architecture",
+            "palette-trigger",
+            "tool-bottom-pane",
+            "tool-right-panel",
+        ],
+    ),
+    (
+        "split-start",
+        &["left-filter", "icon-button-hide-left-panel"],
+    ),
+    ("split-end", &["icon-button-hide-right-panel"]),
+    (
+        "stack-main",
+        &[
+            "search-box",
+            "chip-focus-head",
+            "seg-size-lines",
+            "seg-size-files",
+            "seg-size-uniform",
+            "zoom-out",
+            "zoom-reset",
+            "zoom-in",
+            "button-load-older-head",
+        ],
+    ),
+    (
+        "stack-below",
+        &[
+            "tab-bottom-tab-diff",
+            "tab-bottom-tab-impact",
+            "tab-bottom-tab-tour",
+            "button-analyse",
+            "chip-diff-ws",
+            "chip-diff-history",
+            "chip-diff-meld",
+            "icon-button-hide-bottom-pane",
+        ],
+    ),
+    (
+        "stack-below",
+        &["button-stage-hunk-0", "button-discard-hunk-0"],
+    ),
+    (
+        "stack-below",
+        &[
+            "chip-merge-show-base",
+            "chip-merge-take-ours",
+            "chip-merge-take-theirs",
+            "button-merge-mark-resolved",
+            "icon-button-merge-close",
+            "icon-button-hide-bottom-pane",
+        ],
+    ),
+];
+
+/// In every `panels-` state the controls of each bar are inside it and apart from each other.
+/// A bar without its first control is not drawn there (a hidden panel, the other mode).
+fn controls_fit(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    let taken: Vec<_> = captures
+        .iter()
+        .map(|c| c.state)
+        .filter(|s| s.name.starts_with("panels-"))
+        .collect();
+    let (mut bars, mut wrong) = (0, Vec::new());
+    for scene in Scene::PANELS {
+        let states: Vec<_> = taken
+            .iter()
+            .filter(|s| s.scene == scene)
+            .map(|s| s.name)
+            .collect();
+        let found = measure::measure_all(cfg, &states, |_| {
+            BARS.iter()
+                .flat_map(|(bar, controls)| std::iter::once(bar).chain(*controls))
+                .map(|s| (*s).to_owned())
+                .collect()
+        });
+        for (state, found) in &found {
+            for (bar, controls) in BARS {
+                let drawn = controls.first().and_then(|c| bounds_in(found, c));
+                let Some((_, inside)) = drawn.zip(bounds_in(found, bar)) else {
+                    continue;
+                };
+                bars += 1;
+                let mut placed: Vec<(&str, Bounds<Pixels>)> = Vec::new();
+                for control in controls {
+                    let Some(b) = bounds_in(found, control) else {
+                        wrong.push(format!("{state}: {control} is not drawn"));
+                        continue;
+                    };
+                    if b.left() < inside.left() - px(0.6) || b.right() > inside.right() + px(0.6) {
+                        wrong.push(format!("{state}: {control} leaves {bar}"));
+                    }
+                    placed.push((control, b));
+                }
+                wrong.extend(
+                    overlaps(&placed)
+                        .into_iter()
+                        .map(|o| format!("{state}: {o}")),
+                );
+            }
+        }
+    }
+    if wrong.is_empty() {
+        Ok(format!("{bars} bars in {} states", taken.len()))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
 
 /// Whether the run took `name`.
 fn took(captures: &[Capture], name: &str) -> bool {

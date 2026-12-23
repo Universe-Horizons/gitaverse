@@ -458,6 +458,10 @@ impl WorktreePort for Permissive {
         ready(vec![
             self.wt("/repo", true, false),
             self.wt("/wt/one", false, true),
+            Worktree {
+                prunable: Some(WorktreeFlag::default()),
+                ..self.wt("/wt/gone", false, false)
+            },
         ])
     }
     fn add<'a>(
@@ -487,6 +491,14 @@ impl WorktreePort for Permissive {
         ready(())
     }
     fn unlock<'a>(
+        &'a self,
+        _: &'a RepositoryInfo,
+        _: &'a RepoPath,
+        _: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        ready(())
+    }
+    fn forget<'a>(
         &'a self,
         _: &'a RepositoryInfo,
         _: &'a RepoPath,
@@ -734,14 +746,17 @@ async fn phase(
 
 /// Steps that roll back with best-effort clean-ups that run without the caller's cancellation
 /// (amendMessage puts the index back; autostash puts the changes back; a failed bulk branch,
-/// stash or tag delete or a tag rename restores what it already changed).
-const ROLLS_BACK: [&str; 6] = [
+/// stash or tag delete or a tag rename restores what it already changed; a failed worktree takes
+/// the branch made for it away again).
+const ROLLS_BACK: [&str; 8] = [
     "commit.amendMessage",
     "branch.checkout",
     "branch.delete",
     "stash.drop",
     "tag.delete",
     "tag.rename",
+    "worktree.add",
+    "worktree.remove",
 ];
 
 /// Runs `which` with a failure at every call position; returns how many positions were tried.
@@ -873,11 +888,11 @@ fn cases(head: &str) -> Vec<(&'static str, Value)> {
         ),
         (
             "worktree.remove",
-            json!({ "path": "/wt/one", "force": true, "deleteBranch": true }),
+            json!({ "path": "/wt/one", "force": true, "deleteBranch": true, "forceDeleteBranch": true }),
         ),
         ("worktree.lock", json!({ "path": "/wt/one", "reason": "r" })),
         ("worktree.unlock", json!({ "path": "/wt/one" })),
-        ("worktree.prune", json!({})),
+        ("worktree.prune", json!({ "paths": ["/wt/gone"] })),
         (
             "submodule.add",
             json!({ "url": "u", "path": "vendor/lib", "name": "lib", "branch": "main" }),

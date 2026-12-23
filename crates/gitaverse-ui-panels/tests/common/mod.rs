@@ -16,13 +16,13 @@ use std::time::Duration;
 
 use gitaverse_testing::FakeClock;
 use gitaverse_ui_model::demo::DEMO_NOW;
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::test_support::{FakeBridge, ManualExecutor};
 use gitaverse_ui_model::{AppState, AppStore, GitBridge, RepoSnapshot, StoreDeps, ThemeKind};
 use gitaverse_ui_panels::{
     FolderHomeView, LeftPanel, RebaseBanner, RightPanel, StatusBar, TitleBar, Toolbar,
 };
-use gitaverse_ui_theme::metrics::layout;
-use gitaverse_ui_theme::widgets::SplitPane;
+use gitaverse_ui_theme::widgets::{Pane, SplitPane};
 use gitaverse_ui_theme::{StoreHandle, theme};
 use gpui::{
     AppContext as _, Bounds, Context, Entity, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke,
@@ -75,7 +75,8 @@ impl Panels {
 impl Render for Panels {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let t = *theme(cx);
-        let folder = self.store.read(cx).state().active_folder().is_some();
+        let store = Arc::clone(self.store.read(cx).store());
+        let folder = store.state().active_folder().is_some();
         div()
             .size_full()
             .flex()
@@ -90,8 +91,8 @@ impl Render for Panels {
             } else {
                 div().flex_1().min_h_0().child(
                     SplitPane::new("workspace", div().size_full())
-                        .start(self.left.clone(), layout::LEFT_PANEL)
-                        .end(self.right.clone(), layout::RIGHT_PANEL),
+                        .start(Pane::new(&store, Panel::Left, self.left.clone()))
+                        .end(Pane::new(&store, Panel::Right, self.right.clone())),
                 )
             })
             .child(self.status.clone())

@@ -10,7 +10,7 @@ use futures_lite::future::zip;
 use gitaverse_domain::{RepositoryInfo, UntrackedMode, WorkingTreeStatus};
 use gitaverse_git_parsers::{StatusV2Options, StatusV2Parser};
 use gitaverse_kernel::{BoxFuture, CallOptions, ErrorCode, Result};
-use gitaverse_ports::{StatusOptions, StatusPort};
+use gitaverse_ports::{FileKind, StatusOptions, StatusPort};
 
 use crate::internal::{ReadContext, aborted_result, decode_text, lines, read_command, run_git};
 use crate::op_state::read_operation_state;
@@ -183,7 +183,7 @@ impl StatusCli {
         Ok(parsed.into_working_tree_status(operation))
     }
 
-    async fn ignored_directories_impl(
+    async fn ignored_entries_impl(
         &self,
         repo: &RepositoryInfo,
         opts: &CallOptions,
@@ -213,9 +213,18 @@ impl StatusCli {
             .stdout
             .split(|b| *b == 0)
             .filter_map(|entry| entry.strip_prefix(b"!! "))
-            .filter(|path| path.last() == Some(&b'/'))
             .map(decode_text)
             .collect())
+    }
+
+    async fn ignored_directories_impl(
+        &self,
+        repo: &RepositoryInfo,
+        opts: &CallOptions,
+    ) -> Result<Vec<String>> {
+        let mut entries = self.ignored_entries_impl(repo, opts).await?;
+        entries.retain(|path| path.ends_with('/'));
+        Ok(entries)
     }
 }
 
@@ -266,6 +275,123 @@ impl StatusCli {
     }
 }
 
+/// One file of `git ls-files -v --stage -z` that git was told not to look at: its mode, id and
+/// path. The tag before it is `S` for `--skip-worktree` and a lower-case letter for
+/// `--assume-unchanged`.
+fn unwatched(record: &[u8]) -> Option<(String, String, String)> {
+    let (tag, rest) = record.split_first()?;
+    if !(tag.eq_ignore_ascii_case(&b'S') || tag.is_ascii_lowercase()) {
+        return None;
+    }
+    let rest = decode_text(rest);
+    let (facts, path) = rest.split_once('\t')?;
+    let mut facts = facts.split_ascii_whitespace();
+    let (mode, oid) = (facts.next()?, facts.next()?);
+    Some((mode.to_owned(), oid.to_owned(), path.to_owned()))
+}
+
+/// `path` as a line of `git hash-object --stdin-paths`: quoted when the path itself would read
+/// as more than one line or as a quoted one.
+fn stdin_line(path: &str) -> String {
+    if !path.contains('\n') && !path.starts_with('"') {
+        return format!("{path}\n");
+    }
+    let quoted = path
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n");
+    format!("\"{quoted}\"\n")
+}
+
+impl StatusCli {
+    /// `git ls-files -v --stage -z` names the files with either flag, `git hash-object
+    /// --stdin-paths` reads them as `git add` would.
+    async fn unwatched_changes_impl(
+        &self,
+        repo: &RepositoryInfo,
+        opts: &CallOptions,
+    ) -> Result<Vec<String>> {
+        aborted_result(opts)?;
+        let Some(root) = repo.worktree.as_ref().filter(|_| !repo.is_bare) else {
+            return Err(read_engine_error!(
+                ErrorCode::Unsupported,
+                "status.bare",
+                "A bare repository has no working tree status."
+            ));
+        };
+        let b = read_command(&self.ctx, Some(repo))
+            .sub("ls-files")
+            .flag("-v")
+            .flag("--stage")
+            .flag("-z");
+        let run = run_git(&self.ctx, &b, opts).await?;
+        let (mut changed, mut same_kind) = (Vec::new(), Vec::new());
+        for (mode, oid, path) in run.stdout.split(|b| *b == 0).filter_map(unwatched) {
+            // Links and submodules are not files that can be compared.
+            if !mode.starts_with("100") {
+                continue;
+            }
+            let at = Path::new(root.as_str()).join(&path);
+            match self.ctx.fs.stat(&at, opts).await?.map(|s| s.kind) {
+                None => {}
+                Some(FileKind::File) => same_kind.push((oid, path)),
+                Some(_) => changed.push(path),
+            }
+        }
+        if same_kind.is_empty() {
+            return Ok(changed);
+        }
+        let input: String = same_kind.iter().map(|(_, path)| stdin_line(path)).collect();
+        let b = read_command(&self.ctx, Some(repo))
+            .sub("hash-object")
+            .flag("--stdin-paths")
+            .stdin(input);
+        let run = run_git(&self.ctx, &b, opts).await?;
+        let now = decode_text(&run.stdout);
+        let mut now = now.lines();
+        // A file git gave no id for counts as changed.
+        changed.extend(
+            same_kind
+                .into_iter()
+                .filter(|(oid, _)| now.next() != Some(oid))
+                .map(|(_, path)| path),
+        );
+        Ok(changed)
+    }
+}
+
+impl StatusCli {
+    /// `git ls-files --stage -z`, the entries with the mode of a submodule. A conflicted one has
+    /// an entry for each side.
+    async fn submodule_paths_impl(
+        &self,
+        repo: &RepositoryInfo,
+        opts: &CallOptions,
+    ) -> Result<Vec<String>> {
+        aborted_result(opts)?;
+        if repo.is_bare || repo.worktree.is_none() {
+            return Err(read_engine_error!(
+                ErrorCode::Unsupported,
+                "status.bare",
+                "A bare repository has no working tree status."
+            ));
+        }
+        let b = read_command(&self.ctx, Some(repo))
+            .sub("ls-files")
+            .flag("--stage")
+            .flag("-z");
+        let run = run_git(&self.ctx, &b, opts).await?;
+        let mut paths: Vec<String> = run
+            .stdout
+            .split(|b| *b == 0)
+            .filter_map(|record| record.strip_prefix(b"160000 "))
+            .filter_map(|rest| Some(decode_text(rest).split_once('\t')?.1.to_owned()))
+            .collect();
+        paths.dedup();
+        Ok(paths)
+    }
+}
+
 impl StatusPort for StatusCli {
     fn status<'a>(
         &'a self,
@@ -274,6 +400,14 @@ impl StatusPort for StatusCli {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<WorkingTreeStatus>> {
         Box::pin(self.status_impl(repo, status, opts))
+    }
+
+    fn ignored_entries<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(self.ignored_entries_impl(repo, opts))
     }
 
     fn ignored_directories<'a>(
@@ -291,5 +425,21 @@ impl StatusPort for StatusCli {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Vec<String>>> {
         Box::pin(self.ignored_paths_impl(repo, paths, opts))
+    }
+
+    fn unwatched_changes<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(self.unwatched_changes_impl(repo, opts))
+    }
+
+    fn submodule_paths<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(self.submodule_paths_impl(repo, opts))
     }
 }

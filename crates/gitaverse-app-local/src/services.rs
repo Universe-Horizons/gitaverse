@@ -21,6 +21,7 @@ use gitaverse_ports::{EnvPort, FileSystemPort, HookInfo};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::handlers::worktree::same_path;
 use crate::paths::{to_repo_relative, to_repo_relative_list, to_repo_relative_vec};
 use crate::support::local_fail;
 use crate::trailers::{preview_trailers, strip_template_comments};
@@ -31,15 +32,17 @@ use crate::types::{
     HooksEnabledParams, HooksEnabledResult, HooksPathParams, HooksPathResult, HunkSelectionParams,
     IgnoreAddParams, IgnoreAddResult, IgnoreFile, LocalPathList, LocalResetMode, ResetParams,
     ResetResult, RestoreFromCommitParams, RevertHunkFromCommitParams, RevertParams, RevertResult,
-    SelectedHunkParams, SetUpstreamParams, SetUpstreamResult, StageHunksParams, StagePathsParams,
-    StashApplyParams, StashApplyPathsParams, StashApplyResult, StashDropParams, StashDropResult,
-    StashPushParams, StashPushResult, StashRenameParams, StashRenameResult, StopTrackingParams,
-    SubmoduleAddParams, SubmoduleInitParams, SubmoduleInitResult, SubmoduleRemoveParams,
-    SubmoduleResult, SubmoduleUpdateParams, TagCreateParams, TagDeleteParams, TagDeleteResult,
-    TagMoveParams, TagMoveResult, TagRenameParams, TagResult, WorktreeAddParams, WorktreeAddResult,
-    WorktreeLockParams, WorktreeLockResult, WorktreePathParams, WorktreePruneParams,
+    SelectedHunkParams, SetAside, SetUpstreamParams, SetUpstreamResult, StageHunksParams,
+    StagePathsParams, StashApplyParams, StashApplyPathsParams, StashApplyResult, StashDropParams,
+    StashDropResult, StashPushParams, StashPushResult, StashRenameParams, StashRenameResult,
+    StopTrackingParams, SubmoduleAddParams, SubmoduleInitParams, SubmoduleInitResult,
+    SubmoduleRemoveParams, SubmoduleResult, SubmoduleUpdateParams, TagCreateParams,
+    TagDeleteParams, TagDeleteResult, TagMoveParams, TagMoveResult, TagRenameParams, TagResult,
+    WorktreeAddParams, WorktreeAddResult, WorktreeChanges, WorktreeFacts, WorktreeLockParams,
+    WorktreeLockResult, WorktreeLoss, WorktreePathParams, WorktreePruneParams,
     WorktreeRemoveParams, WorktreeRemoveResult,
 };
+use crate::worktree_loss::{WorktreeReader, held_branch, is_foreign};
 
 /// What every local service needs (TS `LocalServiceDeps`).
 #[derive(Clone)]
@@ -1136,16 +1139,36 @@ pub struct WorktreeAddRequest {
     pub new_branch: Option<String>,
     /// Start point.
     pub commitish: Option<String>,
+    /// Whether the new branch follows the remote branch it starts at (`None`: git decides).
+    pub track: Option<bool>,
     /// Detached HEAD.
     pub detach: bool,
     /// Force.
     pub force: bool,
+    /// Refuse a folder inside a worktree of this repository where nothing ignores it.
+    pub outside: bool,
+}
+
+/// Options of [`WorktreeService::remove`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorktreeRemoveRequest {
+    /// The worktree.
+    pub path: String,
+    /// Remove even with local changes or a lock.
+    pub force: bool,
+    /// Also delete its branch.
+    pub delete_branch: bool,
+    /// Delete the branch even when only it holds some commits.
+    pub force_delete_branch: bool,
+    /// The fingerprint of the loss that was agreed to: with another one nothing is removed.
+    pub agreed: Option<String>,
 }
 
 /// Linked worktrees (F-066).
 #[derive(Clone)]
 pub struct WorktreeService {
     facade: CommandFacade,
+    fs: Arc<dyn FileSystemPort>,
 }
 
 impl fmt::Debug for WorktreeService {
@@ -1154,11 +1177,22 @@ impl fmt::Debug for WorktreeService {
     }
 }
 
+fn reader(session: &RepositorySession) -> WorktreeReader<'_> {
+    WorktreeReader {
+        repo: &session.info,
+        discovery: session.engine.discovery.as_ref(),
+        status: session.engine.status.as_ref(),
+        log: session.engine.log.as_ref(),
+        diff: session.engine.diff.as_ref(),
+    }
+}
+
 impl WorktreeService {
-    /// The service over `deps.executor`.
-    pub fn new(deps: LocalServiceDeps) -> Self {
+    /// The service over `deps.executor`; `fs` looks for what git does not report.
+    pub fn new(deps: LocalServiceDeps, fs: Arc<dyn FileSystemPort>) -> Self {
         Self {
             facade: CommandFacade::new(deps),
+            fs,
         }
     }
 
@@ -1182,6 +1216,83 @@ impl WorktreeService {
         port.list(&session.info, o).await
     }
 
+    /// The changes of the worktree at `path`, one [`list`](Self::list) named. It needs no
+    /// session of its own.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when the folder is missing, `PreconditionFailed` when it is no longer
+    /// connected to the repository; engine errors.
+    pub async fn changes(
+        &self,
+        session: &RepositorySession,
+        path: &str,
+        o: &CallOptions,
+    ) -> Result<WorktreeChanges> {
+        reader(session).changes(path, o).await
+    }
+
+    /// What `git worktree list` does not say about `wt`, one [`list`](Self::list) named. A part
+    /// that can't be read is left out.
+    pub async fn facts(
+        &self,
+        session: &RepositorySession,
+        wt: &Worktree,
+        o: &CallOptions,
+    ) -> WorktreeFacts {
+        let mut facts = WorktreeFacts {
+            held_branch: held_branch(self.fs.as_ref(), wt, o).await,
+            foreign: is_foreign(self.fs.as_ref(), &session.info, wt, o).await,
+            ..WorktreeFacts::default()
+        };
+        if wt.prunable.is_none() {
+            return facts;
+        }
+        let reader = reader(session);
+        if let (None, Some(head)) = (&wt.branch, &wt.head) {
+            facts.loose_commits = reader.lost_commits(head, None, o).await.ok();
+        }
+        facts.set_aside = self.set_aside_by_missing(reader, wt, o).await.ok();
+        facts
+    }
+
+    async fn set_aside_by_missing(
+        &self,
+        reader: WorktreeReader<'_>,
+        wt: &Worktree,
+        o: &CallOptions,
+    ) -> Result<Vec<SetAside>> {
+        let fs = self.fs.as_ref();
+        match reader.git_dir_of_missing(fs, wt, o).await? {
+            Some(git_dir) => reader.set_aside(fs, reader.repo, &git_dir, o).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// What is lost when the worktree at `path` is removed. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when git does not know the worktree, `PreconditionFailed` when its folder is
+    /// no longer connected to the repository; engine and file errors. A caller that gets an
+    /// error does not know what would be lost, so it must not use force.
+    pub async fn loss(
+        &self,
+        session: &RepositorySession,
+        path: &str,
+        o: &CallOptions,
+    ) -> Result<WorktreeLoss> {
+        let listed = self.list(session, o).await?;
+        let Some(wt) = listed.iter().find(|w| same_path(w.path.as_str(), path)) else {
+            return local_fail(
+                ErrorCode::NotFound,
+                "local.worktree.missing",
+                "No such worktree.",
+            );
+        };
+        reader(session).loss(self.fs.as_ref(), &listed, wt, o).await
+    }
+
     /// Adds a worktree at a native absolute path.
     ///
     /// # Errors
@@ -1198,8 +1309,10 @@ impl WorktreeService {
             branch: opts.branch.clone(),
             new_branch: opts.new_branch.clone(),
             commitish: opts.commitish.clone(),
+            track: opts.track,
             detach: opts.detach,
             force: opts.force,
+            outside: opts.outside,
         };
         self.facade.run(session, "worktree.add", &p, o).await
     }
@@ -1212,15 +1325,15 @@ impl WorktreeService {
     pub async fn remove(
         &self,
         session: &Arc<RepositorySession>,
-        path: &str,
-        force: bool,
-        delete_branch: bool,
+        opts: &WorktreeRemoveRequest,
         o: &RunOptions,
     ) -> Result<CommandResult<WorktreeRemoveResult>> {
         let p = WorktreeRemoveParams {
-            path: path.to_owned(),
-            force,
-            delete_branch,
+            path: opts.path.clone(),
+            force: opts.force,
+            delete_branch: opts.delete_branch,
+            force_delete_branch: opts.force_delete_branch,
+            agreed: opts.agreed.clone(),
         };
         self.facade.run(session, "worktree.remove", &p, o).await
     }
@@ -1261,7 +1374,7 @@ impl WorktreeService {
         self.facade.run(session, "worktree.unlock", &p, o).await
     }
 
-    /// Prunes administrative data of missing worktrees (not undoable).
+    /// Makes git forget the missing worktrees `paths`, and no other one (not undoable).
     ///
     /// # Errors
     ///
@@ -1269,11 +1382,13 @@ impl WorktreeService {
     pub async fn prune(
         &self,
         session: &Arc<RepositorySession>,
+        paths: &[String],
         o: &RunOptions,
     ) -> Result<CommandResult<()>> {
-        self.facade
-            .run(session, "worktree.prune", &WorktreePruneParams {}, o)
-            .await
+        let p = WorktreePruneParams {
+            paths: paths.to_vec(),
+        };
+        self.facade.run(session, "worktree.prune", &p, o).await
     }
 }
 

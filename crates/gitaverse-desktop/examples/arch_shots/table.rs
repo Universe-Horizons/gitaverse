@@ -22,11 +22,17 @@ pub(crate) enum Group {
     Decisions,
     /// Wave 5's screens: flows with Claude and curation.
     Flows,
+    /// The commit graph.
+    History,
+    /// The panels around the commit graph: their sizes, and hiding them.
+    Panels,
+    /// The worktrees of a repository (F-066).
+    Worktrees,
 }
 
 impl Group {
     /// Every group, in the order of `index.html`.
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::Wave3,
         Self::Since,
         Self::Moments,
@@ -36,6 +42,9 @@ impl Group {
         Self::Model,
         Self::Decisions,
         Self::Flows,
+        Self::History,
+        Self::Panels,
+        Self::Worktrees,
     ];
 
     /// The section's heading.
@@ -50,6 +59,9 @@ impl Group {
             Self::Model => "Gitaverse's own model",
             Self::Decisions => "The owner's decisions of 2026-12-17 (D3 to D8)",
             Self::Flows => "Wave 5: flows and curation",
+            Self::History => "The commit graph",
+            Self::Panels => "The panels around the commit graph",
+            Self::Worktrees => "The worktrees of a repository",
         }
     }
 
@@ -111,6 +123,24 @@ impl Group {
                  note, a part hidden (while it leaves, then at rest) and the outline's Hidden \
                  section."
             }
+            Self::History => {
+                "The commit graph, one row per commit and one line per branch, over an invented \
+                 repository with thirty lanes (garden.rs): long names, HEAD with working changes, \
+                 branches ahead, behind and only local, two pull requests, a conflict, remote \
+                 branches, merges with folded work side by side, tags and stashes. Then a hidden \
+                 branch, a detached HEAD, fifty branches at once and a single commit."
+            }
+            Self::Panels => {
+                "The left panel, the right panel and the bottom pane over the same \
+                 repository: open, hidden, made wide, low and as small as they go, in windows of \
+                 1512, 1240, 1100 and 960 points, and Architecture with the same widths."
+            }
+            Self::Worktrees => {
+                "An invented repository on a fake bridge, with one folder and with five: the \
+                 section of the left panel, its menu, the dialog \"New worktree\", the questions \
+                 before one is removed and before the missing ones are cleaned up, a branch that \
+                 another worktree has, and the tab of a linked worktree."
+            }
         }
     }
 }
@@ -158,17 +188,82 @@ pub(crate) enum Scene {
     FlowsDemo,
     /// Curation on the demo.
     Curation,
+    /// A repository with only its main folder.
+    WorktreesOne,
+    /// A repository with five worktrees.
+    Worktrees,
+    /// The same with thirty-two branches, after one more was made.
+    WorktreesMany,
+    /// The five in a window so narrow that the left panel has its smallest width.
+    WorktreesNarrow,
+    /// The worktrees of the demo repository.
+    WorktreesDemo,
+    /// The tab of a worktree that another program removed.
+    WorktreesRemoved,
+    /// The graph over the invented repository, from its top.
+    History,
+    /// A picked commit, the middle and the end of the list.
+    HistoryPlaces,
+    /// The pointer on a star and on a line, and a pill dragged over another.
+    HistoryPointer,
+    /// Narrow panes.
+    HistoryPanes,
+    /// Other histories: a hidden branch, a detached HEAD, fifty branches, a single commit.
+    HistoryOthers,
+    /// The panels around the graph.
+    Panels,
+    /// The panels in a window 1280 points wide.
+    Panels1280,
+    /// The panels in a window 1240 points wide.
+    Panels1240,
+    /// The panels in a window 1100 points wide.
+    Panels1100,
+    /// The panels in a window 960 points wide.
+    Panels960,
 }
 
 impl Scene {
-    /// A window of a fixed size, whatever `--size` says: 1728 x 1117.
+    /// The windows of [`Group::Panels`].
+    pub(crate) const PANELS: [Self; 5] = [
+        Self::Panels,
+        Self::Panels1280,
+        Self::Panels1240,
+        Self::Panels1100,
+        Self::Panels960,
+    ];
+
+    /// A window of a fixed size, whatever `--size` says.
     pub(crate) fn fixed_size(self) -> Option<(f32, f32)> {
-        matches!(self, Self::Large | Self::ModelLarge | Self::DecisionsLarge).then_some(LARGE)
+        match self {
+            Self::Large | Self::ModelLarge | Self::DecisionsLarge => Some(LARGE),
+            Self::WorktreesNarrow => Some(NARROW),
+            Self::History
+            | Self::HistoryPlaces
+            | Self::HistoryPointer
+            | Self::HistoryOthers
+            | Self::Panels
+            | Self::WorktreesOne
+            | Self::Worktrees
+            | Self::WorktreesMany
+            | Self::WorktreesDemo
+            | Self::WorktreesRemoved => Some(LAPTOP),
+            Self::HistoryPanes => Some((1280.0, 900.0)),
+            Self::Panels1280 => Some((1280.0, 800.0)),
+            Self::Panels1240 => Some((1240.0, 800.0)),
+            Self::Panels1100 => Some((1100.0, 760.0)),
+            Self::Panels960 => Some((960.0, 700.0)),
+            _ => None,
+        }
     }
 }
 
 /// A 16-inch `MacBook` Pro's screen, which the window fills.
 pub(crate) const LARGE: (f32, f32) = (1728.0, 1117.0);
+
+/// A 14-inch `MacBook` Pro's screen, less the menu bar.
+pub(crate) const LAPTOP: (f32, f32) = (1512.0, 945.0);
+/// A window in which the left panel has its smallest width.
+pub(crate) const NARROW: (f32, f32) = (940.0, 700.0);
 
 /// Whose zoom a picture has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1099,6 +1194,635 @@ pub(crate) const STATES: &[State] = &[
         "The outline opened by Ctrl+J's action (it starts closed since D3), its Hidden section \
          open with Amazon S3 and Show again (the outline filtered to S3 to bring the section, \
          its last, on screen)",
+    ),
+    // The commit graph.
+    zoomed(
+        s(
+            "history-top-dark",
+            G::History,
+            S::History,
+            "The top of the list, the working changes picked",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-zoom-050-dark",
+            G::History,
+            S::History,
+            "The lowest rows",
+        ),
+        50,
+    ),
+    zoomed(
+        s(
+            "history-zoom-200-dark",
+            G::History,
+            S::History,
+            "Twice as large",
+        ),
+        200,
+    ),
+    zoomed(
+        s(
+            "history-top-light",
+            G::History,
+            S::History,
+            "The light theme",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-top-hc",
+            G::History,
+            S::History,
+            "The high-contrast theme",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-bottom-hidden-dark",
+            G::History,
+            S::History,
+            "The bottom pane hidden",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-alone-dark",
+            G::History,
+            S::History,
+            "All panels hidden",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-focus-head-dark",
+            G::History,
+            S::History,
+            "Focus HEAD",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-search-dark",
+            G::History,
+            S::History,
+            "A search with a few matches",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-crowded-head-dark",
+            G::History,
+            S::History,
+            "HEAD's newest commit with a tag, origin, another branch and two stashes",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-more-names-dark",
+            G::History,
+            S::History,
+            "The pointer on the count of the names that have no room",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-picked-dark",
+            G::History,
+            S::HistoryPlaces,
+            "A picked commit further down, with its details",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-picked-light",
+            G::History,
+            S::HistoryPlaces,
+            "A picked commit in the light theme",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-middle-dark",
+            G::History,
+            S::HistoryPlaces,
+            "The middle: days, and marks over the lanes that come from above",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-end-dark",
+            G::History,
+            S::HistoryPlaces,
+            "The end, with the row that loads older commits",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-before-pointing-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pointer somewhere else",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-lineage-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pointer on HEAD's newest star: its lineage and its card",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-line-name-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pointer on a line between two stars",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-drag-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pill of a branch dragged over another",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-pane-700-dark",
+            G::History,
+            S::HistoryPanes,
+            "A pane 700 points wide",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-pane-520-dark",
+            G::History,
+            S::HistoryPanes,
+            "A pane 520 points wide",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-pane-360-dark",
+            G::History,
+            S::HistoryPanes,
+            "A pane 360 points wide, the narrowest",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-hidden-branch-dark",
+            G::History,
+            S::HistoryOthers,
+            "develop hidden: the branches that started on it fade out",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-detached-dark",
+            G::History,
+            S::HistoryOthers,
+            "A detached HEAD",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-fifty-branches-dark",
+            G::History,
+            S::HistoryOthers,
+            "Fifty branches open at once",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-fifty-down-dark",
+            G::History,
+            S::HistoryOthers,
+            "Fifty branches further down: arrows lead to the stars out of view",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-fifty-picked-dark",
+            G::History,
+            S::HistoryOthers,
+            "Its rightmost branch picked: the lines have moved to it",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-one-commit-dark",
+            G::History,
+            S::HistoryOthers,
+            "A repository with a single commit",
+        ),
+        100,
+    ),
+    // The panels around the graph.
+    s(
+        "panels-open-dark",
+        G::Panels,
+        S::Panels,
+        "The three panels at their automatic sizes",
+    ),
+    s(
+        "panels-divider-dark",
+        G::Panels,
+        S::Panels,
+        "The pointer on the left panel's divider",
+    ),
+    s("panels-open-light", G::Panels, S::Panels, "The light theme"),
+    s(
+        "panels-open-hc",
+        G::Panels,
+        S::Panels,
+        "The high-contrast theme",
+    ),
+    s(
+        "panels-left-hidden-dark",
+        G::Panels,
+        S::Panels,
+        "The left panel hidden",
+    ),
+    s(
+        "panels-right-hidden-dark",
+        G::Panels,
+        S::Panels,
+        "The right panel hidden",
+    ),
+    s(
+        "panels-bottom-hidden-dark",
+        G::Panels,
+        S::Panels,
+        "The bottom pane hidden: the graph has the whole column",
+    ),
+    s(
+        "panels-graph-only-dark",
+        G::Panels,
+        S::Panels,
+        "All three hidden",
+    ),
+    s(
+        "panels-wide-right-dark",
+        G::Panels,
+        S::Panels,
+        "The right panel as wide as it goes",
+    ),
+    s(
+        "panels-short-bottom-dark",
+        G::Panels,
+        S::Panels,
+        "The bottom pane as low as it goes",
+    ),
+    s(
+        "panels-smallest-dark",
+        G::Panels,
+        S::Panels,
+        "Every panel as small as it goes",
+    ),
+    s(
+        "panels-smallest-commit-dark",
+        G::Panels,
+        S::Panels,
+        "The same with a commit's details",
+    ),
+    s("panels-merge-dark", G::Panels, S::Panels, "The merge tool"),
+    s(
+        "panels-architecture-dark",
+        G::Panels,
+        S::Panels,
+        "Architecture with its outline open and the same widths",
+    ),
+    s(
+        "panels-architecture-smallest-dark",
+        G::Panels,
+        S::Panels,
+        "Its outline and details as small as they go",
+    ),
+    s(
+        "panels-1280-dark",
+        G::Panels,
+        S::Panels1280,
+        "A window 1280 points wide: the toolbar keeps its words",
+    ),
+    s(
+        "panels-1240-dark",
+        G::Panels,
+        S::Panels1240,
+        "A window 1240 points wide",
+    ),
+    s(
+        "panels-1100-dark",
+        G::Panels,
+        S::Panels1100,
+        "A window 1100 points wide",
+    ),
+    s(
+        "panels-960-dark",
+        G::Panels,
+        S::Panels960,
+        "A window 960 points wide",
+    ),
+    s(
+        "panels-960-narrow-dark",
+        G::Panels,
+        S::Panels960,
+        "The graph as narrow as it goes, 360 points",
+    ),
+    s(
+        "panels-960-narrow-merge-dark",
+        G::Panels,
+        S::Panels960,
+        "The merge tool as narrow as it goes",
+    ),
+    s(
+        "panels-960-architecture-dark",
+        G::Panels,
+        S::Panels960,
+        "Architecture's canvas as narrow as it goes",
+    ),
+    // The worktrees of a repository.
+    s(
+        "worktrees-one-folder-dark",
+        G::Worktrees,
+        S::WorktreesOne,
+        "Only the main folder: the section is one line above the branches",
+    ),
+    s(
+        "worktrees-one-folder-open-dark",
+        G::Worktrees,
+        S::WorktreesOne,
+        "The same, opened: what worktrees are for, and the link that makes one",
+    ),
+    s(
+        "worktrees-section-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "Five worktrees: this one, one with changes, a locked one on a commit, a missing one and a clean one",
+    ),
+    s(
+        "worktrees-section-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-section-hc",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, high contrast",
+    ),
+    s(
+        "worktrees-tooltip-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The pointer on the locked one: its folder and its state in words",
+    ),
+    s(
+        "worktrees-graph-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The graph: the pills of branches that other worktrees have carry the icon; the pointer on one",
+    ),
+    s(
+        "worktrees-graph-menu-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of such a branch at its pill",
+    ),
+    s(
+        "worktrees-menu-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of the one with changes",
+    ),
+    s(
+        "worktrees-menu-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-menu-main-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of the folder this tab shows: what is off",
+    ),
+    s(
+        "worktrees-menu-missing-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of the missing one, with Clean up",
+    ),
+    s(
+        "worktrees-branch-menu-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of a branch that another worktree has: Open its worktree, and what is off",
+    ),
+    s(
+        "worktrees-branch-row-menu-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of a branch in the left panel",
+    ),
+    s(
+        "worktrees-new-branch-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree with a new branch, the folder filled in",
+    ),
+    s(
+        "worktrees-new-branch-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-new-branch-hc",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, high contrast",
+    ),
+    s(
+        "worktrees-existing-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree with an existing branch: the ones in use say where",
+    ),
+    s(
+        "worktrees-existing-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-error-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree with an error at the name and at the folder",
+    ),
+    s(
+        "worktrees-working-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree while it is being made",
+    ),
+    s(
+        "worktrees-refused-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree when git refuses: its own words above the buttons",
+    ),
+    s(
+        "worktrees-inside-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "New worktree in a folder inside the repository: the reason at the folder",
+    ),
+    s(
+        "worktrees-remove-clean-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The question before a clean one is removed",
+    ),
+    s(
+        "worktrees-remove-changes-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The question when changes, commits and local settings are lost",
+    ),
+    s(
+        "worktrees-remove-changes-light",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, light",
+    ),
+    s(
+        "worktrees-remove-changes-hc",
+        G::Worktrees,
+        S::Worktrees,
+        "The same, high contrast",
+    ),
+    s(
+        "worktrees-remove-again-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "Asked again: the folder changed while the question was open",
+    ),
+    s(
+        "worktrees-remove-unreadable-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "A folder that can't be read is not removed",
+    ),
+    s(
+        "worktrees-clean-up-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The question before the missing one is cleaned up",
+    ),
+    s(
+        "worktrees-clean-up-commits-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The same when it holds commits that no branch has: they can be kept on one",
+    ),
+    s(
+        "worktrees-palette-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The command palette's worktrees",
+    ),
+    s(
+        "worktrees-tab-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The tab of a linked worktree, with its small icon",
+    ),
+    s(
+        "worktrees-tab-tooltip-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The pointer on it: which repository it is a worktree of",
+    ),
+    toast(s(
+        "worktrees-held-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "Checking out a branch that another worktree has: the message and its button",
+    )),
+    s(
+        "worktrees-existing-many-dark",
+        G::Worktrees,
+        S::WorktreesMany,
+        "New worktree with thirty-two branches to choose from: the list's scrollbar",
+    ),
+    toast(s(
+        "worktrees-many-branches-dark",
+        G::Worktrees,
+        S::WorktreesMany,
+        "A worktree just made in a repository with thirty-two branches: its row is in view",
+    )),
+    s(
+        "worktrees-narrow-dark",
+        G::Worktrees,
+        S::WorktreesNarrow,
+        "The section in the smallest left panel: names are cut, marks stay",
+    ),
+    s(
+        "worktrees-demo-dark",
+        G::Worktrees,
+        S::WorktreesDemo,
+        "The demo repository's worktrees",
+    ),
+    s(
+        "worktrees-removed-dark",
+        G::Worktrees,
+        S::WorktreesRemoved,
+        "Another program removed the worktree of the tab in front: said once, with a way out",
+    ),
+    s(
+        "worktrees-removed-light",
+        G::Worktrees,
+        S::WorktreesRemoved,
+        "The same, light",
+    ),
+    s(
+        "worktrees-removed-message-dark",
+        G::Worktrees,
+        S::WorktreesRemoved,
+        "The same with a commit message typed: it stays until it is copied",
     ),
 ];
 

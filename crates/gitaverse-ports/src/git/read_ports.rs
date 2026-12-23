@@ -183,6 +183,31 @@ pub trait CommitLogPort: Send + Sync {
         kind: ContainingRefKind,
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Vec<RefName>>>;
+
+    /// How many commits `oid` reaches that no branch, remote-tracking branch or tag reaches:
+    /// the commits that are lost with a detached HEAD. `without` names a local branch that is
+    /// about to be deleted, so it does not count as holding them. Rust addition (F-066).
+    ///
+    /// # Errors
+    ///
+    /// `UnknownRevision` when `oid` is not a commit, and `Unsupported` from adapters that
+    /// cannot count them (the default): a caller that is about to delete then fails closed.
+    fn count_unreferenced<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        oid: &'a Oid,
+        without: Option<&'a RefName>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<u32>> {
+        let _ = (repo, oid, without, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.log.countUnreferenced",
+                "This engine cannot count unreferenced commits.",
+            ),
+        ))))
+    }
 }
 
 /// Expensive ref fields loaded on demand by [`RefsPort::enrich`].
@@ -260,6 +285,29 @@ pub trait StatusPort: Send + Sync {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<WorkingTreeStatus>>;
 
+    /// The ignored files and directories of the worktree, relative to it, a directory with a
+    /// trailing `/` and not walked into (`git status --ignored=matching
+    /// --untracked-files=normal`). Rust addition (F-066): removing a worktree deletes them.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a bare repository, and from adapters that cannot list them (the
+    /// default).
+    fn ignored_entries<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let _ = (repo, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.status.ignoredEntries",
+                "This engine cannot list ignored files.",
+            ),
+        ))))
+    }
+
     /// The directories an ignore pattern matches in the worktree, relative to it with a
     /// trailing `/`, each the topmost such directory (`git status --ignored=matching
     /// --untracked-files=normal`): every file that appears below one later is ignored too, so
@@ -305,6 +353,51 @@ pub trait StatusPort: Send + Sync {
             Message::new(
                 "error.status.ignoredPaths",
                 "This engine cannot check ignore rules.",
+            ),
+        ))))
+    }
+
+    /// The tracked files that git was told not to look at (`git update-index --skip-worktree`,
+    /// `--assume-unchanged`) and that differ from the index all the same: no status names them.
+    /// One that is not on disk (a sparse checkout) is not listed. Rust addition (F-066):
+    /// removing a worktree deletes them.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a bare repository and from adapters that cannot tell (the default).
+    fn unwatched_changes<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let _ = (repo, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.status.unwatchedChanges",
+                "This engine cannot compare files that git does not look at.",
+            ),
+        ))))
+    }
+
+    /// The folders that the index records as repositories of their own (mode `160000`), whether
+    /// `.gitmodules` names them or not, relative to the worktree. Rust addition (F-066): git
+    /// removes a worktree with one of them only by force.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a bare repository and from adapters that cannot tell (the default).
+    fn submodule_paths<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let _ = (repo, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.status.submodulePaths",
+                "This engine cannot list the submodules of the index.",
             ),
         ))))
     }

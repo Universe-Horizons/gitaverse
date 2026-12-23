@@ -707,6 +707,14 @@ impl WorktreePort for PortStub {
     ) -> BoxFuture<'a, Result<()>> {
         self.fail()
     }
+    fn forget<'a>(
+        &'a self,
+        _: &'a RepositoryInfo,
+        _: &'a RepoPath,
+        _: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.fail()
+    }
     fn prune<'a>(&'a self, _: &'a RepositoryInfo, _: &'a CallOptions) -> BoxFuture<'a, Result<()>> {
         self.fail()
     }

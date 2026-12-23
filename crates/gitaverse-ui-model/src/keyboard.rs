@@ -8,10 +8,12 @@
 //! [`KeyOutcome::blur`].
 //!
 //! Rust additions for moving around the graph from anywhere in the window (not while typing,
-//! nor with a dialog or the palette open): J/K and the arrows only visit the lanes the graph
-//! shows; End or Shift+L and Home or Shift+H go to the selected branch's newest and oldest
-//! loaded commit; Ctrl+End and Ctrl+Home to the graph's; Ctrl+G opens Go to branch (also while
-//! typing, like Ctrl+P), and Ctrl+P while it is open switches the palette to commands.
+//! nor with a dialog or the palette open), following the vertical history: Down and Up or J and
+//! K go to the row below and above, whatever its branch, and with Shift to the older and newer
+//! commit of the same branch; Left and Right or H and L go to the lane beside it, at its commit
+//! nearest in time; Home and End go to the selected branch's newest and oldest loaded commit,
+//! Ctrl+Home and Ctrl+End to the graph's; Ctrl+G opens Go to branch (also while typing, like
+//! Ctrl+P), and Ctrl+P while it is open switches the palette to commands.
 //!
 //! Rust addition: on an Imagination tab only the window-wide shortcuts act (the palette, the
 //! sheet, tabs, opening and cloning); the repository's keys would act on a repository the tab
@@ -21,10 +23,15 @@
 //! Rust addition (F-197): Ctrl+Shift+A shows and hides Architecture on a repository or folder
 //! tab. While it is shown no repository key acts, as on a folder tab, and Ctrl+J and Ctrl+K hide
 //! and show its outline and details, also on a folder tab.
+//!
+//! Rust addition: Ctrl+L hides and shows the bottom pane, also while typing; L alone goes to
+//! the lane on the right. The three panel keys do nothing on a tab without the panel
+//! ([`AppState::panel_open`](crate::state::AppState::panel_open)).
 
 pub mod imagination;
 
 use crate::fuzzy::{FUZZY_LIMIT, fuzzy_filter};
+use crate::panels::Panel;
 use crate::rebase::{action_for_key, move_item};
 use crate::state::{Modal, PaletteMode, Selection, TabKind};
 use crate::store::{AppStore, PaletteItem};
@@ -49,14 +56,14 @@ pub struct KeyInput {
     pub alt_key: bool,
     /// Focus is in a text field, text area or select (TS `isTyping(target)`).
     pub typing: bool,
-    /// Focus is on a control that acts on Enter itself (a lane row of the branch bar, marked
-    /// with the [`ACTIVATES_ON_ENTER`] key context): Enter is left to it, so it neither
+    /// Focus is on a control that acts on Enter itself (the graph's row "Load older commits",
+    /// marked with the [`ACTIVATES_ON_ENTER`] key context): Enter is left to it, so it neither
     /// commits nor opens folded work (Rust addition).
     pub on_control: bool,
 }
 
-/// The GPUI key context of a focusable control that acts on Enter itself (a lane row): the
-/// window sets [`KeyInput::on_control`] while focus is inside one.
+/// The GPUI key context of a focusable control that acts on Enter itself: the window sets
+/// [`KeyInput::on_control`] while focus is inside one.
 pub const ACTIVATES_ON_ENTER: &str = "ActivatesOnEnter";
 
 impl KeyInput {
@@ -196,25 +203,20 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         store.focus_search();
         return KeyOutcome::HANDLED;
     }
-    // Ctrl+J: the outline while Architecture is shown (the owner's decision D3 of 2026-12-17),
-    // the repository's left panel otherwise.
-    if mods && kl == "j" && (!sketch || arch) {
-        if arch {
-            store.toggle_arch_outline();
+    // The panels around the graph, or Architecture's outline and details in their places.
+    // Ctrl+Shift+L is not one of them.
+    let panel = match kl {
+        "j" => Some(Panel::Left),
+        "k" => Some(Panel::Right),
+        "l" if !e.shift_key => Some(Panel::Bottom),
+        _ => None,
+    };
+    if let Some(panel) = panel.filter(|_| mods) {
+        return if store.toggle_panel(panel) {
+            KeyOutcome::HANDLED
         } else {
-            store.update(|s| {
-                s.left_open = !s.left_open;
-                true
-            });
-        }
-        return KeyOutcome::HANDLED;
-    }
-    if mods && kl == "k" && (!sketch || arch) {
-        store.update(|s| {
-            s.right_open = !s.right_open;
-            true
-        });
-        return KeyOutcome::HANDLED;
+            KeyOutcome::IGNORED
+        };
     }
     if mods && kl == "b" && !sketch && !arch {
         store.new_branch_here();
@@ -257,7 +259,8 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
                 blur: true,
             };
         }
-        if s.bottom == crate::state::BottomPane::Merge && !arch {
+        // A hidden merge tool stays as it is: there is nothing on screen to close.
+        if s.bottom == crate::state::BottomPane::Merge && s.bottom_open && !arch {
             store.update(|s| {
                 s.bottom = crate::state::BottomPane::Diff;
                 true
@@ -350,25 +353,27 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         return KeyOutcome::IGNORED;
     }
 
-    // The graph's ends first: Ctrl+Home/End, then the branch's (Home/End, Shift+H/L).
+    // The graph's ends first (Ctrl+Home/End), then the branch's.
     if mods && (k == "Home" || k == "End") {
-        store.step_graph_end(k == "End");
+        store.step_graph_end(k == "Home");
         return KeyOutcome::HANDLED;
     }
-    if !mods && (k == "End" || (kl == "l" && e.shift_key)) {
-        store.step_branch_end(true);
+    if k == "Home" || k == "End" {
+        store.step_branch_end(k == "Home");
         return KeyOutcome::HANDLED;
     }
-    if !mods && (k == "Home" || (kl == "h" && e.shift_key)) {
-        store.step_branch_end(false);
+    let down = kl == "j" || k == "ArrowDown";
+    if down || kl == "k" || k == "ArrowUp" {
+        if e.shift_key {
+            store.step_branch(down);
+        } else {
+            store.step_row(down);
+        }
         return KeyOutcome::HANDLED;
     }
-    if kl == "l" || k == "ArrowRight" || kl == "h" || k == "ArrowLeft" {
-        store.step_time(kl == "l" || k == "ArrowRight");
-        return KeyOutcome::HANDLED;
-    }
-    if kl == "j" || k == "ArrowDown" || kl == "k" || k == "ArrowUp" {
-        store.step_lane(kl == "j" || k == "ArrowDown");
+    let right = kl == "l" || k == "ArrowRight";
+    if (right || kl == "h" || k == "ArrowLeft") && !e.shift_key {
+        store.step_lane(right);
         return KeyOutcome::HANDLED;
     }
     if (kl == "s" || kl == "u")
@@ -387,7 +392,7 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         );
         return KeyOutcome::HANDLED;
     }
-    // A focused lane row acts on Enter itself (it goes to the lane's newest commit).
+    // The focused control acts on Enter itself (it loads older commits).
     if k == "Enter" && e.on_control {
         return KeyOutcome::IGNORED;
     }

@@ -79,7 +79,7 @@ impl Modals {
                     .text_color(t.muted)
                     .child(
                         target
-                            .map(|c| format!("{} · {}", short_sha(&c.id), c.msg))
+                            .map(|c| format!("{} · {}", short_sha(&c.id), c.summary()))
                             .unwrap_or_default(),
                     ),
             )
@@ -113,7 +113,7 @@ impl Modals {
                         .children(lost.iter().map(|c| {
                             labelled(
                                 SharedString::from(format!("lost-{}", c.id)),
-                                format!("{} {}", short_sha(&c.id), c.msg),
+                                format!("{} {}", short_sha(&c.id), c.summary()),
                             )
                             .flex()
                             .gap(space::PX4)
@@ -124,7 +124,7 @@ impl Modals {
                                     .text_color(t.faint)
                                     .child(short_sha(&c.id)),
                             )
-                            .child(c.msg.clone())
+                            .child(c.summary().to_owned())
                         })),
                 )
             })

@@ -323,6 +323,7 @@ fn every_worktree_submodule_hooks_and_maintenance_method_answers_unsupported() {
                 commitish: None,
                 detach: false,
                 force: false,
+                track: None,
             },
             &o,
         ),

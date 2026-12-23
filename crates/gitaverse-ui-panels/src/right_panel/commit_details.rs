@@ -75,7 +75,7 @@ pub(crate) fn items(s: &AppState, id: &str) -> Vec<CommitItem> {
     };
     let mut out = vec![CommitItem::Header {
         id: c.id.clone(),
-        msg: c.msg.clone(),
+        msg: c.summary().to_owned(),
         body: c.body.clone(),
         co: c.co.clone(),
         parents: c.parents.clone(),
@@ -257,15 +257,23 @@ fn header(
     let (lane_label, lane_text) = lane_tag_text(s, c);
     let lane_tag = labelled("commit-lane", lane_label)
         .flex()
-        .flex_none()
+        .flex_shrink(1.0)
+        .min_w_0()
+        .ml_auto()
         .items_center()
         .gap(space::PX5)
         .font_family(fonts::MONO)
         .font_weight(font::MEDIUM)
         .text_size(font::LABEL)
         .text_color(t.muted)
-        .child(div().size(sizes::LANE_DOT).rounded_full().bg(lane_color))
-        .child(lane_text);
+        .child(
+            div()
+                .flex_none()
+                .size(sizes::LANE_DOT)
+                .rounded_full()
+                .bg(lane_color),
+        )
+        .child(div().min_w_0().truncate().child(lane_text));
 
     let co_authors = (!c.co.is_empty()).then(|| {
         div()
@@ -375,7 +383,7 @@ fn header(
         .flex()
         .flex_col()
         .gap(space::PX12)
-        .pt(space::PX16)
+        .pt(sizes::HEAD_TOP)
         .px(space::PX16)
         .pb(space::PX14)
         .border_b_1()
@@ -383,21 +391,24 @@ fn header(
         .child(
             div()
                 .flex()
+                // The lane goes below where a narrow panel has no room for it.
+                .flex_wrap()
                 .items_center()
                 .gap(space::PX8)
+                .pr(sizes::HIDE_BUTTON_ROOM - space::PX16)
                 .child(eyebrow("Commit", t))
                 .child(sha_button)
                 .children(verified)
-                .child(div().flex_1())
                 .child(lane_tag),
         )
         .child({
-            let msg = c.msg.clone();
-            static_text("commit-summary", c.msg.clone())
+            let msg = c.summary().to_owned();
+            static_text("commit-summary", msg.clone())
                 .debug_selector(move || format!("commit-title:{msg}"))
                 .text_size(font::TITLE)
                 .font_weight(font::SEMIBOLD)
                 .line_height(relative(line_height::TITLE))
+                .when(!c.has_message(), |d| d.text_color(t.muted))
         })
         .when(!c.body.is_empty(), |d| {
             let body = c.body.clone();
@@ -639,7 +650,7 @@ fn folded_row(
                 .id(SharedString::from(format!("folded-{id}")))
                 .debug_selector(move || debug)
                 .role(Role::Button)
-                .aria_label(format!("{}, {}, {sha}", c.msg, author.name))
+                .aria_label(format!("{}, {}, {sha}", c.summary(), author.name))
                 .aria_selected(selected)
                 .flex()
                 .items_center()
@@ -667,7 +678,7 @@ fn folded_row(
                         .min_w_0()
                         .truncate()
                         .text_size(font::UI)
-                        .child(c.msg.clone()),
+                        .child(c.summary().to_owned()),
                 )
                 .child(
                     Avatar::new(

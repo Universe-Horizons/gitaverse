@@ -14,9 +14,9 @@
 
 <br>
 
-![Gitaverse with its own repository open: the commit graph at the top, a commit's diff below it, and the commit's changed files grouped by crate on the right](.github/assets/screenshot-universe.png)
+![Gitaverse with its own repository open: worktrees and branches on the left, one row per commit with its summary and the lines of the branches beside it, the picked commit's diff below, and its changed files grouped by crate on the right](.github/assets/screenshot-universe.png)
 
-Gitaverse draws your history as a universe: time runs from left to right, branches are lanes, and every commit is a star sized by how much it changed. Around the graph you stage, commit, branch, merge, rebase, stash, pull and push. Every git operation runs through the git you already have installed.
+Gitaverse draws your history as a universe: time runs from top to bottom, every commit has a row with its summary, and beside it the branches are lines on which each commit is a star sized by how much it changed. Around the graph you stage, commit, branch, merge, rebase, stash, pull and push. Every git operation runs through the git you already have installed.
 
 It is written in Rust: a headless core that drives the git command line, and a desktop app built on [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), the UI framework of the Zed editor. It also has Imagination, a sketchbook that keeps your drawings next to your code.
 
@@ -31,20 +31,22 @@ Gitaverse aims to offer a complete visual Git workflow, free for everyone, with 
 
 Keys are written as on Linux. On a Mac, use ⌘ where this page says Ctrl.
 
-- **The Universe graph.** Branches are coloured lanes and commits are stars sized by the lines or files they changed. Merged branches fold into their merge commit, and long histories load in seconds. Search, zoom, Focus HEAD, **Ctrl+G** to jump to any branch, and **J**, **K**, **H**, **L** to move around.
+- **The Universe graph.** Every commit has a row, the newest on top, with its time, author, summary and changes. Beside the rows, branches are coloured lines and commits are stars sized by the lines or files they changed. Merged branches fold into their merge commit, and long histories load in seconds. Search, zoom, Focus HEAD, **Ctrl+G** to jump to any branch, and **J**, **K**, **H**, **L** to move around.
 - **Everyday git on real repositories.** Stage and unstage files, hunks or single lines. Commit, amend, and commit and push. Check out, create and delete branches. Merge, rebase, cherry-pick, revert and reset. Stash, pop and drop. Fetch, pull and push, including force push with lease.
+- **Worktrees.** Work on two branches at once, each in a folder of its own. The left panel lists them with the number of changed files in each; create, open, lock and remove them there. Before a folder is removed, the question names everything that would be lost.
 - **Undo.** **Ctrl+Z** undoes most operations, including fetch, pull, merge, rebase and cherry-pick, and keeps your uncommitted work as it was. Pushes cannot be undone.
 - **Changed files as a tree.** A commit's files, and your own changes, grouped by crate or package and folder, with line counts, a filter and a bar that shows where the lines changed: by layer, code and tests, or crate.
 - **Diffs.** Unified or split, with word-level highlights. Stage, unstage or discard a hunk, or stage single lines.
 - **Live updates.** Edits, commits and branch changes made outside Gitaverse show up on their own.
 - **Folders without git.** Any folder opens in a tab, and **Initialize git** turns it into a repository, with a `.gitignore`, a README, a licence and a first commit if you want them. When the folder holds git repositories, its home lists them with their branch, changes and last commit, and opens one or several at once.
 - **Your identity.** A profile editor for the name, email, SSH key and signing key your commits use.
-- **Back where you left off.** Your tabs, selected commits, unsent commit messages and window come back after a restart or an update.
+- **Room for what you need.** Hide the left panel, the right panel or the bottom pane with a button or a key (**Ctrl+J**, **Ctrl+K**, **Ctrl+L**), and drag their edges to resize them. A double-click on an edge brings back the automatic size.
+- **Back where you left off.** Your tabs, selected commits, unsent commit messages, window and panel sizes come back after a restart or an update.
 - **Analyse with Claude (optional).** Explains a commit or your changes: what they affect, what they add and remove, and a guided review tour. It uses your Claude Code login or an Anthropic API key. Nothing leaves your machine until you press **Analyse**, and the first time it shows exactly what will be sent.
 - **Architecture.** A second view of a repository or folder, from **Architecture** in the toolbar or **Ctrl+Shift+A**. It reads your manifests, Dockerfiles, compose files, workflows and schemas and draws what they prove: an overview of the services, diagrams of the system, containers, components, data and CI/CD, and for every part the file and lines that show it. Parts are coloured by kind, light up their neighbours under the pointer and have dots running along their links (off with a switch, and off when your system asks for reduced motion). Reading it sends nothing anywhere (only **Find flows with Claude**, after you confirm, does: see Privacy) and nothing is written until you press **Save**, which writes `.gitaverse/architecture.json`, or **Export**, which writes six Mermaid diagrams in colour into your README or `docs/architecture.md`. Values of environment variables are never read ([desktop-ui.md](docs/documentation/desktop-ui.md#architecture)).
 - **Keyboard and accessibility.** A command palette (**Ctrl+P**), a sheet of every shortcut (**Ctrl+/**), dark, light and high-contrast themes, and support for screen readers ([accessibility.md](docs/documentation/accessibility.md)).
 
-A few features work only in the built-in demo repository so far: clone, interactive rebase, rewording or dropping a commit, creating tags, pull requests and hosting accounts, restoring a file from a commit, file history, the worktree and submodule panels, and the three-pane merge tool (resolve conflicts in your editor, then stage them). The headless core already has them all; the app tells you when one is not connected yet. The full list is in [desktop-ui.md](docs/documentation/desktop-ui.md#not-connected-yet).
+A few features work only in the built-in demo repository so far: clone, interactive rebase, rewording or dropping a commit, creating tags, pull requests and hosting accounts, restoring a file from a commit, file history, the submodule panel, and the three-pane merge tool (resolve conflicts in your editor, then stage them). The headless core already has them all; the app tells you when one is not connected yet. The full list is in [desktop-ui.md](docs/documentation/desktop-ui.md#not-connected-yet).
 
 ### Imagination
 

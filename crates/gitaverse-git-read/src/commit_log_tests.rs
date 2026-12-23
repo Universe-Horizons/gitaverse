@@ -598,6 +598,42 @@ fn containing_refs_for_each_ref_contains_per_kind_skipping_symrefs_and_internal_
 }
 
 #[test]
+fn unreferenced_commits_are_counted_without_the_branch_that_goes() {
+    let a = oid('a');
+    let u = unit();
+    u.spawner.on(["rev-list"]).stdout("3\n").times(2);
+    let count = |without: Option<&RefName>| {
+        unwrap(smol::block_on(u.engine.log.count_unreferenced(
+            &repo(),
+            &a,
+            without,
+            &o(),
+        )))
+    };
+    assert_eq!(count(None), 3);
+    assert_eq!(count(Some(&RefName::parse("refs/heads/x").unwrap())), 3);
+    let line = |exclude: &[&str]| {
+        let mut args = vec!["rev-list", "--count", "--not"];
+        args.extend(exclude);
+        args.extend(["--glob=refs/heads/*", "--remotes", "--tags", "--not"]);
+        args.extend(["--end-of-options", a.as_str()]);
+        strings(&args)
+    };
+    assert_eq!(u.args(0), line(&[]));
+    assert_eq!(u.args(1), line(&["--exclude=refs/heads/x"]));
+    u.spawner.on(["rev-list"]).stdout("odd\n");
+    assert_eq!(
+        err_code(smol::block_on(u.engine.log.count_unreferenced(
+            &repo(),
+            &a,
+            None,
+            &o()
+        ))),
+        ErrorCode::Internal
+    );
+}
+
+#[test]
 fn aborted_signals_are_cancelled_before_spawning() {
     let u = unit();
     let token = CancellationToken::new();

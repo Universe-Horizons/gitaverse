@@ -93,7 +93,7 @@ pub struct ImaginationTabState {
     pub pan: (f32, f32),
 }
 
-/// The window's layout: the theme, the side panels, the diff and the graph's settings.
+/// The window's layout: the theme, the panels, the diff and the graph's settings.
 #[derive(Debug, Clone, PartialEq)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -106,6 +106,14 @@ pub struct SessionLayout {
     pub left_open: bool,
     /// The right panel is open.
     pub right_open: bool,
+    /// The bottom pane is open.
+    pub bottom_open: bool,
+    /// The left panel's chosen width; `None` for the automatic one.
+    pub left_width: Option<f32>,
+    /// The right panel's chosen width; `None` for the automatic one.
+    pub right_width: Option<f32>,
+    /// The bottom pane's chosen height; `None` for the automatic one.
+    pub bottom_height: Option<f32>,
     /// Unified or split diff.
     pub diff_mode: DiffMode,
     /// The diff ignores whitespace.
@@ -127,6 +135,10 @@ impl SessionLayout {
             theme: s.theme,
             left_open: s.left_open,
             right_open: s.right_open,
+            bottom_open: s.bottom_open,
+            left_width: s.left_width,
+            right_width: s.right_width,
+            bottom_height: s.bottom_height,
             diff_mode: s.diff_mode,
             ws: s.ws,
             list_tree: s.list_tree,
@@ -142,6 +154,10 @@ impl SessionLayout {
         s.theme = self.theme;
         s.left_open = self.left_open;
         s.right_open = self.right_open;
+        s.bottom_open = self.bottom_open;
+        s.left_width = self.left_width;
+        s.right_width = self.right_width;
+        s.bottom_height = self.bottom_height;
         s.diff_mode = self.diff_mode;
         s.ws = self.ws;
         s.list_tree = self.list_tree;

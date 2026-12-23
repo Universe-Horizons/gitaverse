@@ -92,6 +92,13 @@ pub fn abs_path(issues: &mut Issues, s: &str) {
     );
 }
 
+/// 1 to 10 000 absolute host paths.
+pub fn abs_paths(issues: &mut Issues, paths: &[String]) {
+    check::min_items(issues, paths.len(), 1);
+    check::max_items(issues, paths.len(), MAX_NAMES);
+    check::each(issues, paths, |i, p| abs_path(i, p));
+}
+
 /// `refText`: a branch, tag, remote-tracking or revision name (the handler validates it fully).
 pub fn ref_text(issues: &mut Issues, s: &str) {
     check::len_between(issues, s, 1, MAX_REF_TEXT);

@@ -7,19 +7,20 @@ use std::sync::Arc;
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
 
 use super::slice::{Slice, demo_slice, demo_tab, empty_slice, start_tab};
+use super::worktrees::Counts;
 use super::{
     AppStore, CHURN_BUDGET, CHURN_CHUNK, ChurnLoad, Inner, LOAD_STEP, Load, PendingChange,
     RepoRefresh, TOTAL_COMMITS, ready,
 };
 use crate::bridge::{
-    BridgeResult, ChangedAreas, CredentialAnswer, DiffTarget, RepoGenerations, RepoSnapshot,
-    StatusSnapshot,
+    BridgeResult, ChangedAreas, CredentialAnswer, DiffTarget, RepoGenerations, RepoOperation,
+    RepoSnapshot, StatusSnapshot,
 };
-use crate::graph::{fmt_thousands, next_col};
+use crate::graph::fmt_thousands;
 use crate::shared::{Extras, Shared};
 use crate::state::{
     AppState, DiffState, FileArea, FileSource, IMAGINATION_TITLE_SUFFIX, Operation, RESTORE_REPO,
-    SelectedFile, Selection, Tab, TabKind, ToastOptions, folder_name, imagination_tab_id,
+    RepoMeta, SelectedFile, Selection, Tab, TabKind, ToastOptions, folder_name, imagination_tab_id,
 };
 use crate::types::{Commit, StageState};
 
@@ -27,6 +28,8 @@ use crate::types::{Commit, StageState};
 /// `hoverLane`).
 fn clear_pointer_state(s: &mut AppState) {
     s.ctx = None;
+    s.worktree_menu = None;
+    s.branch_menu = None;
     s.drop = None;
     s.hover_node = None;
     s.hover_lane = None;
@@ -38,6 +41,28 @@ fn clear_pointer_state(s: &mut AppState) {
 fn forget_closed(inner: &mut Inner, id: &str) {
     inner.restored_unshown.remove(id);
     inner.tab_views.remove(id);
+}
+
+/// The tab of an opened repository.
+pub(super) fn repo_tab(snap: &RepoSnapshot) -> Tab {
+    Tab {
+        id: format!("repo:{}", snap.repo_id),
+        name: snap.name.clone(),
+        kind: TabKind::Repo,
+        path: Some(snap.path.clone()),
+        repo_id: Some(snap.repo_id.clone()),
+    }
+}
+
+/// Where a repository just opened gets its tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum TabPlace {
+    /// After the other tabs.
+    End,
+    /// In the place of the tab with this id (a folder tab just initialised).
+    Replace(String),
+    /// Beside the tab with this id (a worktree of its repository).
+    After(String),
 }
 
 impl AppStore {
@@ -74,15 +99,24 @@ impl AppStore {
         self.first_show(&next.id);
         if let Some(repo_id) = next.repo_id {
             self.refresh_pending(&repo_id);
+            self.load_worktrees_once(&repo_id);
+            self.look_for_removed(&repo_id);
         } else if next.kind == TabKind::Folder {
             // A folder that became a repository meanwhile (`git init` in a terminal) turns
             // into its repository's tab.
             self.spawn(self.refresh_folder_home());
         }
+        self.close_removed_tabs();
     }
 
     /// Adds a tab (or replaces the active start tab) and shows it with `slice` (TS `showTab`).
     pub(super) fn show_tab(&self, tab: Tab, slice: Slice) {
+        self.show_tab_beside(None, tab, slice);
+    }
+
+    /// [`show_tab`](Self::show_tab), with the new tab right after the tab `beside` when there
+    /// is one.
+    fn show_tab_beside(&self, beside: Option<&str>, tab: Tab, slice: Slice) {
         self.update_with_inner(|s, inner| {
             let replace = s.active_tab().is_some_and(|t| t.kind == TabKind::Start);
             if !replace && let Some(cur) = s.tabs.get(s.active).map(|t| t.id.clone()) {
@@ -93,13 +127,17 @@ impl AppStore {
                     *t = tab;
                 }
             } else {
-                s.tabs.push(tab);
-                s.active = s.tabs.len() - 1;
+                let at = beside
+                    .and_then(|id| s.tabs.iter().position(|t| t.id == id))
+                    .map_or(s.tabs.len(), |i| i + 1);
+                s.tabs.insert(at, tab);
+                s.active = at;
             }
             slice.put(s);
             clear_pointer_state(s);
             true
         });
+        self.close_removed_tabs();
     }
 
     /// Puts `tab` with `slice` in the place of the tab with id `old` and shows it (a folder tab
@@ -130,6 +168,7 @@ impl AppStore {
         if let Some((tab, slice)) = pending {
             self.show_tab(tab, slice);
         }
+        self.close_removed_tabs();
     }
 
     /// Shows the demo repository: switches to its tab, or opens it (TS `openDemo`).
@@ -222,7 +261,15 @@ impl AppStore {
     /// runs at a time, so another one asked for meanwhile (a second click, drop or pick) is
     /// refused with a toast.
     pub fn open_repository(&self, path: impl Into<String>) -> BoxFuture<'static, bool> {
-        let path = path.into();
+        self.open_repository_at(path.into(), TabPlace::End)
+    }
+
+    /// [`open_repository`](Self::open_repository) with its tab at `place`.
+    pub(super) fn open_repository_at(
+        &self,
+        path: String,
+        place: TabPlace,
+    ) -> BoxFuture<'static, bool> {
         let Some(bridge) = self.deps.bridge.clone() else {
             self.toast(
                 "Opening folders needs the desktop app.",
@@ -278,7 +325,7 @@ impl AppStore {
                     false
                 }
                 Ok(snap) => {
-                    store.show_snapshot(&snap, asked, None);
+                    store.show_snapshot(&snap, asked, &place);
                     true
                 }
             }
@@ -287,9 +334,8 @@ impl AppStore {
 
     /// Shows a freshly opened repository (the end of TS `openRepository`), read from a request
     /// made at sequence `asked`; changes reported meanwhile that it does not show are loaded
-    /// next. With `replace`, the tab of that id (a folder tab just initialised) becomes the
-    /// repository's tab at the same place and is shown.
-    pub(super) fn show_snapshot(&self, snap: &RepoSnapshot, asked: u64, replace: Option<&str>) {
+    /// next. Its tab goes to `place` and is shown.
+    pub(super) fn show_snapshot(&self, snap: &RepoSnapshot, asked: u64, place: &TabPlace) {
         let again = self
             .state()
             .tabs
@@ -304,16 +350,11 @@ impl AppStore {
         let mut slice = empty_slice();
         slice.apply_snapshot(snap);
         "not yet".clone_into(&mut slice.last_fetch);
-        let tab = Tab {
-            id: format!("repo:{}", snap.repo_id),
-            name: snap.name.clone(),
-            kind: TabKind::Repo,
-            path: Some(snap.path.clone()),
-            repo_id: Some(snap.repo_id.clone()),
-        };
-        match replace {
-            Some(id) => self.replace_tab(id, tab, slice),
-            None => self.show_tab(tab, slice),
+        let tab = repo_tab(snap);
+        match place {
+            TabPlace::Replace(id) => self.replace_tab(id, tab, slice),
+            TabPlace::After(id) => self.show_tab_beside(Some(id), tab, slice),
+            TabPlace::End => self.show_tab(tab, slice),
         }
         let remote = snap
             .remotes
@@ -350,9 +391,10 @@ impl AppStore {
         }
         self.spawn(self.load_layers(repo_id.to_owned()));
         self.spawn(self.load_churn(repo_id.to_owned()));
+        // A tab in the background needs the list too: it says whether the tab is a worktree's.
+        self.load_worktrees(repo_id, if active { Counts::All } else { Counts::None });
         if active {
-            let s = self.state();
-            self.scroll_to(next_col(&s.commits), s.head);
+            self.scroll_to(&Selection::Wip);
         }
     }
 
@@ -566,8 +608,13 @@ impl AppStore {
         let Some(bridge) = self.deps.bridge.clone() else {
             return ready(());
         };
+        if self.is_removed(&real.repo_id) {
+            self.look_for_removed(&real.repo_id);
+            return ready(());
+        }
         let asked = self.begin_load(&real.repo_id);
         let pending = bridge.refresh(real.repo_id.clone(), limit, self.call_options());
+        self.load_worktrees(&real.repo_id, Counts::New);
         self.end_refresh(real.repo_id, asked, full(pending), ChangedAreas::ALL, false)
     }
 
@@ -626,6 +673,20 @@ impl AppStore {
                 }
                 Err(e) => {
                     let cancelled = e.code == "Cancelled";
+                    let removed = if cancelled {
+                        ready(false)
+                    } else {
+                        store.notice_removed(&repo_id)
+                    };
+                    drop(store);
+                    let removed = removed.await;
+                    let Some(store) = me.upgrade() else {
+                        return;
+                    };
+                    if removed {
+                        store.end_load(&repo_id, asked, asked, None, changed);
+                        return;
+                    }
                     let retry = background && !cancelled && store.note_failure(&repo_id, changed);
                     store.end_load(&repo_id, asked, asked, None, changed);
                     if retry || cancelled {
@@ -721,7 +782,7 @@ impl AppStore {
             .active_tab()
             .and_then(|t| t.repo_id)
             .is_some_and(|r| r == repo_id);
-        if !active {
+        if !active || self.is_removed(repo_id) {
             return;
         }
         {
@@ -797,6 +858,22 @@ impl AppStore {
             .unwrap_or_default()
     }
 
+    /// What the repository of the tab of `repo_id`, active or saved, is stopped on: the
+    /// operation in progress and the files with conflicts.
+    pub(super) fn stopped_on(&self, repo_id: &str) -> Option<(RepoOperation, Vec<String>)> {
+        let s = self.state();
+        let of = |repo: &RepoMeta| (repo.operation.clone(), repo.conflicted.clone());
+        let (i, tab) = s
+            .tabs
+            .iter()
+            .enumerate()
+            .find(|(_, t)| t.repo_id.as_deref() == Some(repo_id))?;
+        if i == s.active {
+            return s.repo.as_ref().map(of);
+        }
+        self.inner().slices.get(&tab.id)?.repo.as_ref().map(of)
+    }
+
     /// Loads commit sizes (lines changed) in the background, newest first, in chunks of
     /// [`CHURN_CHUNK`] and at most [`CHURN_BUDGET`] commits per repository (TS `loadChurn`).
     ///
@@ -816,6 +893,7 @@ impl AppStore {
             }
             let inner = &mut *guard;
             let previous = inner.churn_loads.remove(&repo_id);
+            let near = inner.sizes_asked.get(&repo_id);
             let asked = inner.churn_asked.entry(repo_id.clone()).or_default();
             if let Some(p) = &previous {
                 for id in &p.in_flight {
@@ -830,6 +908,7 @@ impl AppStore {
                     c.churn.is_none()
                         && extras.get(&c.id).is_none_or(|e| e.churn.is_none())
                         && !asked.contains(&c.id)
+                        && near.is_none_or(|near| !near.contains(&c.id))
                 })
                 .take(budget)
                 .map(|c| c.id.clone())
@@ -855,7 +934,7 @@ impl AppStore {
         }
         let me = self.me.clone();
         Box::pin(async move {
-            for (k, chunk) in chunks.into_iter().enumerate() {
+            for (k, mut chunk) in chunks.into_iter().enumerate() {
                 if token.is_cancelled() {
                     return;
                 }
@@ -872,6 +951,13 @@ impl AppStore {
                     else {
                         return;
                     };
+                    // The view may have asked for some of them meanwhile.
+                    if let Some(near) = inner.sizes_asked.get(&repo_id) {
+                        chunk.retain(|id| !near.contains(id));
+                    }
+                    if chunk.is_empty() {
+                        continue;
+                    }
                     load.in_flight.clone_from(&chunk);
                     let asked = inner.churn_asked.entry(repo_id.clone()).or_default();
                     asked.extend(chunk.iter().cloned());
@@ -921,26 +1007,33 @@ impl AppStore {
     }
 
     /// Closes the session of `repo_id`, cancels its churn load and forgets which commits it
-    /// asked sizes for (the backend cancels the session's other calls).
-    fn close_session(&self, bridge: &Arc<dyn crate::bridge::GitBridge>, repo_id: String) {
-        let load = {
+    /// asked sizes for (the backend cancels the session's other calls). Resolves when the
+    /// backend closed it.
+    fn close_session(
+        &self,
+        bridge: &Arc<dyn crate::bridge::GitBridge>,
+        repo_id: String,
+    ) -> BoxFuture<'static, ()> {
+        let tokens = {
             let mut inner = self.inner();
             inner.churn_asked.remove(&repo_id);
             inner.refreshes.remove(&repo_id);
-            inner.churn_loads.remove(&repo_id)
+            let near = inner.forget_sizes(&repo_id);
+            [inner.churn_loads.remove(&repo_id).map(|l| l.token), near]
         };
-        if let Some(load) = load {
-            load.token.cancel();
+        for token in tokens.into_iter().flatten() {
+            token.cancel();
         }
         self.forget_degraded(&repo_id);
-        self.spawn(bridge.close(repo_id, self.call_options()));
+        self.forget_worktrees(&repo_id);
+        bridge.close(repo_id, self.call_options())
     }
 
     /// Records what was loaded for the commits of a real repository's tab, active or not (TS
     /// `mergeIntoCommits`). It goes into the tab's [`Extras`], not its commit list: the list,
     /// shared with every published state and the graph's index, is neither copied nor
     /// re-indexed.
-    fn merge_into_extras(&self, repo_id: &str, f: impl FnOnce(&mut Extras)) {
+    pub(super) fn merge_into_extras(&self, repo_id: &str, f: impl FnOnce(&mut Extras)) {
         self.update_with_inner(|s, inner| {
             let Some(i) = s
                 .tabs
@@ -1200,9 +1293,14 @@ impl AppStore {
     /// Closes tab `i` (TS `closeTab`); a real repository's session is closed. The last tab
     /// becomes a start tab with a bridge and stays without one (the demo).
     pub fn close_tab(&self, i: usize) {
+        self.spawn(self.take_tab(i));
+    }
+
+    /// [`close_tab`](Self::close_tab), resolving when the backend closed the session.
+    pub(super) fn take_tab(&self, i: usize) -> BoxFuture<'static, ()> {
         let s = self.state();
         let Some(tab) = s.tabs.get(i).cloned() else {
-            return;
+            return ready(());
         };
         // A folder tab's repositories go with it (their scan and loads are cancelled).
         let folder = tab.path.clone().filter(|_| tab.kind == TabKind::Folder);
@@ -1218,11 +1316,9 @@ impl AppStore {
         };
         if s.tabs.len() == 1 {
             let Some(bridge) = self.deps.bridge.clone() else {
-                return;
+                return ready(());
             };
-            if let Some(repo_id) = tab.repo_id {
-                self.close_session(&bridge, repo_id);
-            }
+            let closed = tab.repo_id.map(|id| self.close_session(&bridge, id));
             let id = format!("start:{}", self.next_seq());
             self.update_with_inner(|s, inner| {
                 forget_closed(inner, &tab.id);
@@ -1238,11 +1334,12 @@ impl AppStore {
                 self.forget_architecture(key);
             }
             self.prune_authors();
-            return;
+            return closed.unwrap_or_else(|| ready(()));
         }
-        if let (Some(repo_id), Some(bridge)) = (tab.repo_id.clone(), self.deps.bridge.clone()) {
-            self.close_session(&bridge, repo_id);
-        }
+        let closed = match (tab.repo_id.clone(), &self.deps.bridge) {
+            (Some(repo_id), Some(bridge)) => self.close_session(bridge, repo_id),
+            _ => ready(()),
+        };
         let mut shown = None;
         self.update_with_inner(|s, inner| {
             inner.slices.remove(&tab.id);
@@ -1278,6 +1375,7 @@ impl AppStore {
             self.first_show(&shown);
         }
         self.prune_authors();
+        closed
     }
 
     /// Drops the authors no commit of an open tab names any more (a closed repository's).

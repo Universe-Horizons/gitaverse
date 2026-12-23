@@ -12,16 +12,19 @@
 mod analysis;
 
 use std::fmt::Write as _;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use gitaverse_change_map::LayerMap;
 
+use crate::bridge::{HeadState, LocalBranch, OperationKind, RepoOperation};
 use crate::fold::{Fold, merged_branch_name};
+use crate::state::RepoMeta;
 use crate::types::{
     Author, Authors, Check, Churn, Commit, ConflictId, DiffLine, FileChange, FileStat, FileStatus,
     Hunk, Lane, LineKind, MergeBlock, PrComment, PullRequest, Reviewer, Segment, StageState, Stash,
     WipFile,
 };
+use crate::worktrees::{Worktree, Worktrees};
 
 pub use self::analysis::{DEMO_CANDIDATE_PATH, analysis_for, plan_for};
 
@@ -208,8 +211,10 @@ pub fn calendar_months_between(from: i64, to: i64) -> i64 {
     }
 }
 
-/// `just now`, `yesterday`, `5 days ago`, `3 months ago`, `3 years ago` (TS `relativeDate`, plus
-/// years; TS defaulted `now` to [`DEMO_NOW`]). Days round to the nearest whole day and months
+/// `just now`, `12 min ago`, `5 hours ago`, `yesterday`, `5 days ago`, `3 months ago`, `3 years
+/// ago` (TS `relativeDate`, plus minutes, hours and years; TS defaulted `now` to [`DEMO_NOW`]).
+/// The first day counts whole minutes and hours: TS said `just now` for its first half and
+/// `yesterday` for the rest of it. Then days round to the nearest whole day and months
 /// to the nearest 30 days, as in TS, but never past 11: from twelve whole calendar months
 /// ([`calendar_months_between`]) on it says years, those months divided by twelve and rounded
 /// as the months are (17 months is `1 year ago`, 18 is `2 years ago`, 35 is `3 years ago`).
@@ -219,10 +224,15 @@ pub fn calendar_months_between(from: i64, to: i64) -> i64 {
     reason = "TS number arithmetic on millisecond spans; days fit in an i64 exactly"
 )]
 pub fn relative_date(ts: i64, now: i64) -> String {
-    let d = js_round((now - ts) as f64 / MS_PER_DAY as f64) as i64;
-    if d < 1 {
-        return "just now".to_owned();
+    let span = now - ts;
+    match (span / MS_PER_HOUR, span / MS_PER_MINUTE) {
+        (_, ..=0) => return "just now".to_owned(),
+        (0, minutes) => return format!("{minutes} min ago"),
+        (1, _) => return "1 hour ago".to_owned(),
+        (hours @ ..=23, _) => return format!("{hours} hours ago"),
+        _ => {}
     }
+    let d = js_round(span as f64 / MS_PER_DAY as f64) as i64;
     if d < 2 {
         return "yesterday".to_owned();
     }
@@ -322,6 +332,70 @@ pub fn lanes() -> Vec<Lane> {
     ]
 }
 
+/// The folder of the demo repository; nothing is there.
+const DEMO_FOLDER: &str = "/home/ana/code/gitaverse-demo";
+
+/// The demo's worktrees (Rust addition, F-066): the folder of the demo tab, one with changes
+/// and a locked one on a commit.
+pub fn worktrees() -> &'static Worktrees {
+    static LIST: LazyLock<Worktrees> = LazyLock::new(|| {
+        Worktrees::new(vec![
+            Worktree {
+                path: DEMO_FOLDER.to_owned(),
+                is_main: true,
+                is_current: true,
+                ..Worktree::default()
+            },
+            Worktree {
+                path: format!("{DEMO_FOLDER}-oauth"),
+                branch: Some("feature/oauth-login".to_owned()),
+                changes: Some(2),
+                ..Worktree::default()
+            },
+            Worktree {
+                path: format!("{DEMO_FOLDER}-0.2"),
+                head: Some("c12".to_owned()),
+                locked: true,
+                lock_reason: Some("kept to compare with 0.2".to_owned()),
+                changes: Some(0),
+                ..Worktree::default()
+            },
+        ])
+    });
+    &LIST
+}
+
+/// The names of the demo repository, as a real one has them, for the "New worktree" dialog.
+pub(crate) fn repo_meta(lanes: &[Lane], head: usize) -> RepoMeta {
+    let branches = lanes.iter().enumerate().map(|(i, l)| LocalBranch {
+        name: l.name.clone(),
+        at: String::new(),
+        current: i == head,
+        upstream: l.up.clone(),
+        ahead: l.ahead,
+        behind: l.behind,
+        lane: Some(i),
+    });
+    RepoMeta {
+        path: DEMO_FOLDER.to_owned(),
+        name: "gitaverse-demo".to_owned(),
+        head_name: lanes.get(head).map_or_else(String::new, |l| l.name.clone()),
+        head_state: HeadState::Branch,
+        branches: branches.collect(),
+        tags: Vec::new(),
+        remotes: Vec::new(),
+        operation: RepoOperation {
+            kind: OperationKind::None,
+            current: None,
+            total: None,
+            onto: None,
+        },
+        conflicted: Vec::new(),
+        journal: Vec::new(),
+        complete: true,
+    }
+}
+
 /// Lane indexes the scripted scenarios refer to (TS `LANE`).
 pub mod lane {
     /// `release/0.3`.
@@ -413,6 +487,48 @@ const RAW: [RawCommit; 27] = [
     ),
 ];
 
+/// A moment of 2026, in UTC: month, day, hour and minute.
+type Moment = (i64, i64, i64, i64);
+
+/// When each commit of [`RAW`] was committed: a few busy days, most of them just before
+/// [`DEMO_NOW`], with quiet weeks between them.
+const COMMITTED: [Moment; 27] = [
+    (4, 6, 10, 0),
+    (4, 6, 15, 20),
+    (4, 14, 11, 5),
+    (5, 4, 9, 40),
+    (5, 5, 14, 10),
+    (6, 9, 16, 45),
+    (6, 10, 9, 30),
+    (7, 1, 10, 15),
+    (7, 1, 15, 50),
+    (7, 7, 16, 5),
+    (7, 8, 11, 40),
+    (7, 8, 15, 10),
+    (9, 1, 10, 0),
+    (9, 1, 11, 30),
+    (10, 13, 14, 25),
+    (10, 13, 17, 0),
+    (10, 14, 9, 50),
+    (10, 14, 15, 35),
+    (10, 19, 10, 10),
+    (10, 19, 13, 45),
+    (10, 19, 16, 55),
+    (10, 20, 9, 20),
+    (10, 20, 14, 40),
+    (10, 21, 10, 30),
+    (10, 21, 11, 15),
+    (10, 22, 8, 50),
+    (10, 22, 9, 45),
+];
+
+/// Commits that were rebased, so that they were written before they were committed.
+const AUTHORED: [(&str, Moment); 2] = [("c21", (10, 15, 11, 30)), ("c23", (10, 16, 16, 5))];
+
+const fn moment((month, day, hour, minute): Moment) -> i64 {
+    utc_millis(2026, month, day, hour, minute)
+}
+
 fn body_of(id: &str) -> &'static str {
     match id {
         "c12" => "Release 0.2.0 — split diff, word-level highlighting and the empty-repo hotfix.",
@@ -449,20 +565,23 @@ fn owned(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// The 27 demo commits in column order (TS `makeCommits`): one every 6.6 days from
-/// 6 Apr 2026, 10:00, plus a deterministic hour offset.
+/// The 27 demo commits, oldest first (TS `makeCommits`), at the times of [`COMMITTED`].
 pub fn make_commits() -> Vec<Commit> {
-    let t0 = utc_millis(2026, 4, 6, 10, 0);
-    (0_i64..)
-        .zip(RAW.iter())
-        .map(|(i, (id, lane, parents, msg, au))| Commit {
+    let authored = |id: &str, committed: Moment| {
+        let earlier = AUTHORED.iter().find(|(rebased, _)| *rebased == id);
+        moment(earlier.map_or(committed, |(_, at)| *at))
+    };
+    (0_u32..)
+        .zip(RAW.iter().zip(COMMITTED))
+        .map(|(seq, ((id, lane, parents, msg, au), at))| Commit {
             id: (*id).to_owned(),
             lane: *lane,
             parents: owned(parents),
             msg: (*msg).to_owned(),
             author: (*au).to_owned(),
-            col: u32::try_from(i).unwrap_or(u32::MAX),
-            ts: t0 + i * 570_240_000 + i64::from(hash(id) % 9) * MS_PER_HOUR,
+            seq,
+            ts: authored(id, at),
+            committed: Some(moment(at)),
             tags: owned(tags_of(id)),
             body: body_of(id).to_owned(),
             co: owned(co_authors_of(id)),
@@ -474,29 +593,34 @@ pub fn make_commits() -> Vec<Commit> {
 }
 
 /// The commits of `feature/word-diff`, merged by c11 and deleted: id, parents, message,
-/// author, and the half-step after the start of the demo's time line (between c8 and c11).
-const WORD_DIFF: [(&str, &[&str], &str, &str, i64); 3] = [
+/// author, and when it was made (between c8 and c11).
+const WORD_DIFF: [(&str, &[&str], &str, &str, Moment); 3] = [
     (
         "w3",
         &["w2"],
         "Word diff: tests for CRLF and tabs",
         "KM",
-        21,
+        (7, 7, 10, 20),
     ),
     (
         "w2",
         &["w1"],
         "Word diff: highlight changed ranges",
         "OH",
-        19,
+        (7, 6, 14, 30),
     ),
-    ("w1", &["c8"], "Word diff: tokenise lines", "OH", 17),
+    (
+        "w1",
+        &["c8"],
+        "Word diff: tokenise lines",
+        "OH",
+        (7, 3, 11, 0),
+    ),
 ];
 
 /// The demo's merged branch folded into its merge commit c11 (Rust addition,
 /// [`crate::fold`]): its commits are not drawn while "Show merged work" is off.
 pub fn folds() -> Vec<Fold> {
-    let t0 = utc_millis(2026, 4, 6, 10, 0);
     let merge = &RAW[11];
     vec![Fold {
         merge: merge.0.to_owned(),
@@ -504,14 +628,15 @@ pub fn folds() -> Vec<Fold> {
         named: true,
         commits: WORD_DIFF
             .iter()
-            .map(|(id, parents, msg, au, half)| Commit {
+            .map(|(id, parents, msg, au, at)| Commit {
                 id: (*id).to_owned(),
                 lane: merge.1,
                 parents: owned(parents),
                 msg: (*msg).to_owned(),
                 author: (*au).to_owned(),
-                col: 11,
-                ts: t0 + half * 285_120_000 + i64::from(hash(id) % 9) * MS_PER_HOUR,
+                seq: 11,
+                ts: moment(*at),
+                committed: Some(moment(*at)),
                 ..Commit::default()
             })
             .collect(),

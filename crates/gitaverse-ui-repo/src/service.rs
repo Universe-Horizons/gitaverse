@@ -22,13 +22,15 @@ use gitaverse_api_local::methods::{
     BranchCheckout, BranchCreate, BranchDelete, CommitCreate, HistoryReset, HistoryRevert,
     StagingDiscard, StagingStage, StagingStageHunks, StagingUnstage, StagingUnstageHunks,
     StashApply, StashDrop, StashPop, StashPush, TagCreate, UndoEntries, UndoRedo, UndoUndo,
+    WorktreeLock, WorktreePrune, WorktreeUnlock,
 };
 use gitaverse_api_local::{
     BranchCheckoutParams, BranchCreateParams, BranchDeleteParams, CommitCreateParams,
     DiscardTargetParam, HistoryResetParams, HistoryRevertParams, SelectedHunkParam, SelectionParam,
     StagingDiscardParams, StagingStageHunksParams, StagingStageParams, StagingUnstageHunksParams,
     StagingUnstageParams, StashApplyParams, StashDropParams, StashPopParams, StashPushParams,
-    TagCreateParams,
+    TagCreateParams, WorktreeLockParams, WorktreePruneParams, WorktreeRemoveParams,
+    WorktreeUnlockParams,
 };
 use gitaverse_api_productivity::methods::{FilesRead, FilesVersion, SettingsGet, SettingsSet};
 use gitaverse_api_productivity::{
@@ -81,6 +83,7 @@ mod profile;
 mod session;
 mod ssh_keys;
 mod whats_new;
+mod worktrees;
 
 pub use self::analysis::{
     ANALYSIS_ALWAYS_CONFIRM, ANALYSIS_CONFIRM_ABOVE_USD, ANALYSIS_EFFORT, ANALYSIS_ENABLED,
@@ -93,6 +96,8 @@ pub use self::session::{
     session_layout_of, session_tabs_of, window_geometry_of, window_layout_of, writes_for,
 };
 pub use self::whats_new::{seen_notes_of, whats_new_seen_of};
+pub use self::worktrees::free_folder;
+pub(crate) use self::worktrees::moved_to;
 
 /// The setting of "Show merged work" (`gitaverse-app-settings`).
 pub const SHOW_MERGED_WORK: &str = "ui.showMergedWork";
@@ -147,7 +152,8 @@ fn file_status(s: gitaverse_domain::DiffStatus) -> FileStatus {
         DiffStatus::Added => FileStatus::Added,
         DiffStatus::Deleted => FileStatus::Deleted,
         DiffStatus::Renamed => FileStatus::Renamed,
-        DiffStatus::Copied => FileStatus::Copied,
+        // A file with conflicts has the letter `C` here too, as in the status (`layout::badge`).
+        DiffStatus::Copied | DiffStatus::Unmerged => FileStatus::Copied,
         _ => FileStatus::Modified,
     }
 }
@@ -203,6 +209,43 @@ pub fn file_stat(f: &FileDiffSummaryDto) -> FileStat {
         uncounted: !f.binary && f.additions.is_none() && f.deletions.is_none(),
         untracked: false,
     }
+}
+
+/// The files of a working-copy diff as the list of `area` shows them. Git names a file with
+/// conflicts on both sides, and twice among the unstaged ones: as unmerged, without lines, and
+/// with its lines against "ours". It is one unstaged file with the letter `C`; none of it is
+/// staged.
+fn wip_file_stats(files: &[FileDiffSummaryDto], area: FileArea) -> Vec<FileStat> {
+    let unmerged = |f: &FileDiffSummaryDto| f.status == gitaverse_domain::DiffStatus::Unmerged;
+    // The place of each file with conflicts in `out`, once it has one.
+    let mut conflicted: HashMap<&str, Option<usize>> = files
+        .iter()
+        .filter(|f| unmerged(f))
+        .map(|f| (f.path.as_str(), None))
+        .collect();
+    let mut out: Vec<FileStat> = Vec::with_capacity(files.len());
+    for f in files {
+        let Some(place) = conflicted.get_mut(f.path.as_str()) else {
+            out.push(file_stat(f));
+            continue;
+        };
+        if area == FileArea::Staged {
+            continue;
+        }
+        let stat = FileStat {
+            status: FileStatus::Copied,
+            ..file_stat(f)
+        };
+        match place.and_then(|ix| out.get_mut(ix)) {
+            Some(first) if !unmerged(f) => *first = stat,
+            Some(_) => {}
+            None => {
+                *place = Some(out.len());
+                out.push(stat);
+            }
+        }
+    }
+    out
 }
 
 /// The lines of a text file, as [`added_file_hunk`] counts them (a final newline ends the last
@@ -925,7 +968,7 @@ impl RepoService {
             )
             .await
             .map_err(|e| bridge_error(&e))?;
-        let mut out: Vec<FileStat> = d.files.iter().map(file_stat).collect();
+        let mut out = wip_file_stats(&d.files, area);
         if area == FileArea::Unstaged {
             let status = self
                 .client
@@ -1614,6 +1657,48 @@ impl RepoService {
             RepoOp::Skip => local!(OperationSkip, SequencerParams::new(repo())),
             RepoOp::Undo => local!(UndoUndo, RepoIdParams { repo_id: repo() }),
             RepoOp::Redo => local!(UndoRedo, RepoIdParams { repo_id: repo() }),
+            RepoOp::WorktreeAdd { path, source } => {
+                self.add_worktree(repo_id, path, source, opts).await
+            }
+            RepoOp::WorktreeRemove {
+                path,
+                force,
+                delete_branch,
+                force_delete_branch,
+                agreed,
+            } => {
+                let params = WorktreeRemoveParams {
+                    repo_id: repo(),
+                    path: path.clone(),
+                    force: Some(*force),
+                    delete_branch: Some(*delete_branch),
+                    force_delete_branch: Some(*force_delete_branch),
+                    agreed: Some(agreed.clone()),
+                };
+                self.remove_worktree(params, opts).await
+            }
+            RepoOp::WorktreeLock { path, reason } => local!(
+                WorktreeLock,
+                WorktreeLockParams {
+                    repo_id: repo(),
+                    path: path.clone(),
+                    reason: reason.clone(),
+                }
+            ),
+            RepoOp::WorktreeUnlock { path } => local!(
+                WorktreeUnlock,
+                WorktreeUnlockParams {
+                    repo_id: repo(),
+                    path: path.clone(),
+                }
+            ),
+            RepoOp::WorktreePrune { paths } => local!(
+                WorktreePrune,
+                WorktreePruneParams {
+                    repo_id: repo(),
+                    paths: paths.clone(),
+                }
+            ),
         }
     }
 

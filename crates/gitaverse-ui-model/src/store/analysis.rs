@@ -223,6 +223,7 @@ impl AppStore {
     pub fn analyse(&self) {
         let s = self.state();
         if s.analysis.busy() {
+            self.show_boards();
             return;
         }
         let flows_waiting = s
@@ -245,6 +246,7 @@ impl AppStore {
         let key = target.key();
         let Some((real, bridge)) = self.real_bridge() else {
             self.set(|s| {
+                s.bottom_open = true;
                 s.analysis.target_key = Some(key.clone());
                 s.analysis.cancelled_after_send = false;
             });
@@ -282,6 +284,7 @@ impl AppStore {
         };
         let keep_previous = s.analysis.shown().cloned();
         self.set(|s| {
+            s.bottom_open = true;
             if s.analysis.target_key.as_deref() != Some(key.as_str()) {
                 s.analysis.excluded = Arc::default();
             }
@@ -611,9 +614,15 @@ impl AppStore {
         self.analyse();
     }
 
-    /// Shows board `b` in the bottom pane. Opening a board for the working copy looks for a
-    /// cached result (debounced).
+    /// Brings a hidden bottom pane back for someone who asked for a board.
+    fn show_boards(&self) {
+        self.update(|s| !std::mem::replace(&mut s.bottom_open, true));
+    }
+
+    /// Shows board `b` in the bottom pane, which comes back if it was hidden. Opening a board
+    /// for the working copy looks for a cached result (debounced).
     pub fn set_board(&self, b: Board) {
+        self.show_boards();
         let changed = self.update(|s| {
             if s.analysis.board == b {
                 return false;
@@ -654,7 +663,7 @@ impl AppStore {
         if let Some(ClaimTarget::Hunk { file, .. }) = claim_target(&a, &step.hunk)
             && s.sel_file.as_ref() != Some(&file)
         {
-            self.select_file(&file.change(), file.src, file.area);
+            self.show_file(&file.change(), file.src, file.area);
         }
     }
 
@@ -715,7 +724,11 @@ impl AppStore {
         let Some(a) = s.analysis.shown().cloned() else {
             return;
         };
-        match claim_target(&a, id) {
+        let target = claim_target(&a, id);
+        if target.is_some() {
+            self.show_boards();
+        }
+        match target {
             Some(ClaimTarget::Hunk { file, range, side }) => {
                 let change = file.change();
                 let (src, area) = (file.src, file.area);
@@ -733,7 +746,7 @@ impl AppStore {
                 });
                 let same = s.sel_file.as_ref().is_some_and(|f| *f == file);
                 if !same {
-                    self.select_file(&change, src, area);
+                    self.show_file(&change, src, area);
                 }
             }
             Some(ClaimTarget::Unchanged { .. }) => {

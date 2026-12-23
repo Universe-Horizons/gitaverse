@@ -17,11 +17,20 @@ const TIP_GAP: f32 = 12.0;
 /// The card keeps this far from the window edges.
 const TIP_MARGIN: f32 = 8.0;
 
+/// What a tooltip of the graph is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TipOf {
+    /// The commit whose star is pointed at.
+    Commit(String),
+    /// The branch whose line is pointed at: its name and how it stands.
+    Line(String),
+}
+
 /// Where the hovered star is on screen, in window pixels (TS `TipAnchor`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TipAnchor {
-    /// The hovered commit.
-    pub id: String,
+    /// What it is about.
+    pub of: TipOf,
     /// Left edge of the star.
     pub left: f32,
     /// Right edge of the star.
@@ -150,7 +159,7 @@ pub fn tip_content(s: &AppState, id: &str, now_ms: i64) -> Option<TipContent> {
         }
     };
     Some(TipContent {
-        msg: c.msg.clone(),
+        msg: c.summary().to_owned(),
         initials: s.initials(&c.author),
         author_color: au.color,
         byline: format!("{} · {}", au.name, relative_date(c.ts, now)),
@@ -165,7 +174,7 @@ mod tests {
 
     fn star() -> TipAnchor {
         TipAnchor {
-            id: "x".to_owned(),
+            of: TipOf::Commit("x".to_owned()),
             left: 500.0,
             right: 532.0,
             top: 200.0,

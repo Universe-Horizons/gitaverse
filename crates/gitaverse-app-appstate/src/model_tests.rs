@@ -324,6 +324,7 @@ mod rust_only {
 /// `tabs` version 2 and the `window` document (Rust additions, F-020).
 mod session_documents {
     use super::*;
+    use crate::model::{DiffModeName, SizeByName, ThemeName};
     use crate::{
         BoardView, ImaginationTabView, OpenTabKind, RepoTabView, SavedFile, SavedFileArea,
         SavedFileSource, TabView, TabsDoc, WindowDoc, WindowGeometry, WindowLayout, WindowMode,
@@ -529,6 +530,13 @@ mod session_documents {
             ..WindowLayout::default()
         };
         assert!(zoom.validate().is_err());
+        for bad in [Some(0), Some(100_001)] {
+            let layout = WindowLayout {
+                bottom_height: bad,
+                ..WindowLayout::default()
+            };
+            assert!(layout.validate().is_err(), "{bad:?}");
+        }
     }
 
     #[test]
@@ -537,9 +545,40 @@ mod session_documents {
         assert_eq!(layout, WindowLayout::default());
         assert!(layout.left_open && layout.right_open && layout.list_tree);
         assert_eq!(layout.graph_zoom_milli, 1000);
+        assert!(layout.bottom_open);
+        assert_eq!(
+            (layout.left_width, layout.right_width, layout.bottom_height),
+            (None, None, None)
+        );
         let doc =
             AppStateDocument::parse(AppStateKey::Window, &json!({ "schemaVersion": 1 })).unwrap();
         assert_eq!(doc, AppStateDocs::empty().get(AppStateKey::Window));
+    }
+
+    /// A layout written before the panels had sizes and the bottom pane could be hidden.
+    #[test]
+    fn an_older_layout_keeps_its_values_and_gets_the_automatic_sizes() {
+        let old = json!({ "schemaVersion": 1, "layout": {
+            "theme": "light", "leftOpen": false, "rightOpen": true, "diffMode": "split",
+            "whitespace": true, "listTree": false, "graphZoomMilli": 1250, "sizeBy": "files",
+            "sections": [] } });
+        let doc = AppStateDocument::parse(AppStateKey::Window, &old).unwrap();
+        let AppStateDocument::Window(doc) = doc else {
+            panic!("the window document");
+        };
+        assert_eq!(
+            doc.layout,
+            WindowLayout {
+                theme: ThemeName::Light,
+                left_open: false,
+                diff_mode: DiffModeName::Split,
+                whitespace: true,
+                list_tree: false,
+                graph_zoom_milli: 1250,
+                size_by: SizeByName::Files,
+                ..WindowLayout::default()
+            }
+        );
     }
 
     #[test]
@@ -569,7 +608,8 @@ mod session_documents {
         );
         let window = json!({ "schemaVersion": 1,
             "geometry": { "x": -1200, "y": 40, "width": 1440, "height": 900, "mode": "fullscreen", "display": "uuid-1" },
-            "layout": { "theme": "hc", "leftOpen": false, "rightOpen": true, "diffMode": "split", "whitespace": true,
+            "layout": { "theme": "hc", "leftOpen": false, "rightOpen": true, "bottomOpen": false,
+                "leftWidth": 300, "rightWidth": 412, "bottomHeight": 240, "diffMode": "split", "whitespace": true,
                 "listTree": false, "graphZoomMilli": 1250, "sizeBy": "uniform",
                 "sections": [{ "name": "Submodules", "collapsed": true }] } });
         let parsed = AppStateDocument::parse(AppStateKey::Window, &window).unwrap();

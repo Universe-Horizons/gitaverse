@@ -91,7 +91,7 @@ fn valid(kind: &str) -> Value {
         "worktree.remove" => json!({ "path": "/tmp/wt", "force": true, "deleteBranch": true }),
         "worktree.lock" => json!({ "path": "/tmp/wt", "reason": "on a usb stick" }),
         "worktree.unlock" => json!({ "path": "/tmp/wt" }),
-        "worktree.prune" => json!({}),
+        "worktree.prune" => json!({ "paths": ["/tmp/wt"] }),
         "submodule.add" => {
             json!({ "url": "https://example.com/lib.git", "path": "vendor/lib", "branch": "main" })
         }
@@ -157,7 +157,7 @@ fn invalid(kind: &str) -> (Value, &'static str) {
         "worktree.remove" => (json!({ "path": "a\u{0}b" }), "path"),
         "worktree.lock" => (json!({ "path": "/p", "reason": "x\u{0}y" }), "reason"),
         "worktree.unlock" => (json!({}), "path"),
-        "worktree.prune" => (json!({ "extra": 1 }), "(root)"),
+        "worktree.prune" => (json!({ "paths": [] }), "paths"),
         "submodule.add" => (json!({ "url": "", "path": "a" }), "url"),
         "submodule.init" => (json!({ "paths": [""] }), "paths[0]"),
         "submodule.update" => (json!({ "init": "yes" }), "init"),
@@ -461,10 +461,13 @@ fn reports_nested_errors_under_spec_params_through_the_method_schema() {
 fn rejects_an_unknown_kind_and_extra_spec_keys() {
     assert!(!spec_ok(json!({ "type": "rm-rf", "params": {} })));
     assert!(!spec_ok(
-        json!({ "type": "worktree.prune", "params": {}, "extra": 1 })
+        json!({ "type": "worktree.prune", "params": { "paths": ["/wt"] }, "extra": 1 })
     ));
     assert!(!spec_ok(json!({ "type": "worktree.prune" })));
-    assert!(spec_ok(json!({ "type": "worktree.prune", "params": {} })));
+    assert!(!spec_ok(json!({ "type": "worktree.prune", "params": {} })));
+    assert!(spec_ok(
+        json!({ "type": "worktree.prune", "params": { "paths": ["/wt"] } })
+    ));
 }
 
 #[test]
@@ -483,7 +486,7 @@ fn accepts_every_valid_sample_through_the_spec() {
 fn every_method_has_parameter_and_result_schemas_repository_methods_need_a_repo_id() {
     // Every method has its marker with typed parameters and result (the compiler checks the
     // TS `safeParse` functions); the run-time checks are the ones on the wire.
-    assert_eq!(LOCAL_METHOD_NAMES.len(), 66);
+    assert_eq!(LOCAL_METHOD_NAMES.len(), 68);
     for name in ["undo.entries", "stash.list", "hooks.list", "signing.status"] {
         assert!(
             decode_params::<gitaverse_api::RepoIdParams>(Payload::Json(json!({}))).is_err(),

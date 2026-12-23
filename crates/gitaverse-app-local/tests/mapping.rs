@@ -1751,6 +1751,10 @@ fn wt(path: &str, locked: Option<&str>) -> Worktree {
 fn add_maps_the_options_and_records_the_created_branch() {
     block(async {
         let c = context(None).await;
+        c.write
+            .worktree
+            .expect_call("list")
+            .returns(ok(vec![wt("/repo", None)]));
         c.write.worktree.expect_call("add").returns(ok(Worktree {
             path: RepoPath::parse("/wt/new").unwrap(),
             head: Some(o("a")),
@@ -1962,15 +1966,58 @@ fn lock_unlock_preconditions_and_undo_checks() {
     });
 }
 
+fn missing(path: &str) -> Worktree {
+    Worktree {
+        prunable: Some(WorktreeFlag::default()),
+        ..wt(path, None)
+    }
+}
+
 #[test]
-fn prune_is_a_plain_port_call() {
+fn prune_forgets_the_named_worktrees_one_by_one_and_no_other() {
     block(async {
         let c = context(None).await;
-        c.write.worktree.expect_call("prune").returns(DONE);
-        prepared("worktree.prune", json!({}))
-            .execute(&c.ctx)
-            .await
-            .unwrap();
+        c.write.worktree.expect_call("list").returns(ok(vec![
+            wt("/repo", None),
+            missing("/wt/gone"),
+            missing("/wt/pulled out"),
+        ]));
+        c.write.worktree.expect_call("forget").returns(DONE);
+        // One that git does not know any more is no reason to stop.
+        prepared(
+            "worktree.prune",
+            json!({ "paths": ["/wt/gone", "/wt/forgotten before"] }),
+        )
+        .execute(&c.ctx)
+        .await
+        .unwrap();
+        let calls = c.write.worktree.calls_to("forget");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].get::<RepoPath>(1).unwrap().as_str(), "/wt/gone");
+        assert!(c.write.worktree.calls_to("prune").is_empty());
+        c.dispose().await;
+    });
+}
+
+#[test]
+fn prune_refuses_a_worktree_that_is_back_or_locked_since() {
+    block(async {
+        let c = context(None).await;
+        for now in [wt("/wt/gone", None), {
+            Worktree {
+                locked: Some(WorktreeFlag::default()),
+                ..missing("/wt/gone")
+            }
+        }] {
+            c.write
+                .worktree
+                .expect_call("list")
+                .returns(ok(vec![wt("/repo", None), now]));
+            let r = prepared("worktree.prune", json!({ "paths": ["/wt/gone"] }))
+                .execute(&c.ctx)
+                .await;
+            assert_eq!(code(&r), ErrorCode::Stale);
+        }
         c.dispose().await;
     });
 }

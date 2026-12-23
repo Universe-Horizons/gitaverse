@@ -9,6 +9,7 @@
 
 use gitaverse_kernel::BoxFuture;
 
+use super::repos::TabPlace;
 use super::slice::empty_slice;
 use super::{AppStore, RunOptions, ready};
 use crate::bridge::{BridgeError, PathSet, RepoOp};
@@ -72,9 +73,12 @@ impl AppStore {
                 store.confirm(Confirm {
                     title: title.to_owned(),
                     body: WHOLE_FOLDER_BODY.to_owned(),
+                    lost: Vec::new(),
                     label: "Open folder".to_owned(),
                     danger: false,
+                    undoable: false,
                     run,
+                    alternative: None,
                 });
                 return false;
             }
@@ -222,7 +226,7 @@ impl AppStore {
                 }
             };
             let repo_id = snap.repo_id.clone();
-            store.show_snapshot(&snap, asked, Some(&tab_id));
+            store.show_snapshot(&snap, asked, &TabPlace::Replace(tab_id));
             let Some(form) = form else { return true };
             store.toast(
                 format!("Initialized a git repository in {}", folder_name(&path)),
@@ -285,10 +289,10 @@ impl AppStore {
             }
             let mut options = RunOptions::new("Committing · running hooks")
                 .done(format!("Committed \"{FIRST_COMMIT_MESSAGE}\""));
-            options.on_fail = Some(Box::new(|store: &AppStore, message: String| {
+            options.on_fail = Some(Box::new(|store: &AppStore, e: BridgeError| {
                 store.error(
                     "The first commit was not made",
-                    ToastOptions::default().and_fix(message),
+                    ToastOptions::default().and_fix(e.message),
                 );
             }));
             store

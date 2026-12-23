@@ -11,7 +11,7 @@ publish.workspace = true
 # The Geist font files under assets/fonts are SIL OFL 1.1 (assets/fonts/OFL.txt), embedded with
 # include_bytes!; the OFL allows bundling them with software under any licence. Most icons under
 # assets/icons are Material Symbols Rounded glyphs (material-symbols 0.48.1) as SVG, Apache-2.0;
-# the 18 Imagination tool icons drawn by draw_tools.py are Gitaverse's own, MIT OR Apache-2.0
+# the 30 files drawn by draw_tools.py are Gitaverse's own, MIT OR Apache-2.0
 # (assets/icons/LICENSE lists them).
 include = ["src/**", "assets/**", "Cargo.toml", "PARITY.md"]
 

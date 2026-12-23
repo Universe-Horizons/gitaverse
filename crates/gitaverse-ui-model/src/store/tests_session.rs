@@ -15,6 +15,7 @@ use gitaverse_testing::FakeClock;
 use crate::bridge::{GitBridge, RepoSnapshot};
 use crate::demo::DEMO_NOW;
 use crate::init::FolderSummary;
+use crate::panels::Panel;
 use crate::session::{
     ImaginationTabState, RepoTabState, SessionLayout, SessionOptions, SessionState, SessionTab,
     SessionTabKind, WindowGeometry, WindowMode,
@@ -25,6 +26,7 @@ use crate::state::{
 use crate::store::{AppStore, StoreDeps};
 use crate::test_support::{FakeBridge, FakeState, ManualExecutor, bridge_error, oid, snapshot};
 use crate::types::FileStatus;
+use crate::worktrees::Worktree;
 
 const SHOP: &str = "/home/ana/code/shop";
 const NOTES: &str = "/home/ana/code/notes";
@@ -540,6 +542,41 @@ fn a_restore_that_changes_nothing_writes_nothing() {
 }
 
 #[test]
+fn a_restored_tab_in_the_background_says_that_it_is_a_worktree() {
+    let main = Worktree {
+        path: "/home/ana/code/orchard".to_owned(),
+        is_main: true,
+        ..Worktree::default()
+    };
+    let own = Worktree {
+        path: SHOP.to_owned(),
+        is_current: true,
+        ..Worktree::default()
+    };
+    let saved = session(
+        vec![
+            tab(SessionTabKind::Repo, Some(SHOP)),
+            tab(SessionTabKind::Folder, Some(ART)),
+        ],
+        1,
+    );
+    let w = world(Some(saved), |b| {
+        b.worktrees
+            .lists
+            .insert("r1".to_owned(), Ok(vec![main, own]));
+    });
+    assert_eq!(w.st().worktree_tab_of(0), Some("orchard"));
+    // Its folders are counted only when it is shown.
+    assert!(w.bridge.lock().worktrees.changes_calls.is_empty());
+    w.store.activate_tab(0);
+    w.ex.settle();
+    assert_eq!(
+        w.bridge.lock().worktrees.changes_calls,
+        [["/home/ana/code/orchard"]]
+    );
+}
+
+#[test]
 fn a_launch_path_opened_while_restoring_is_saved_after_the_restore() {
     let saved = steady(session(vec![tab(SessionTabKind::Repo, Some(SHOP))], 0));
     let w = world(Some(saved.clone()), |b| b.launch = vec![NOTES.to_owned()]);
@@ -773,6 +810,35 @@ fn a_preloaded_layout_wins_over_the_loaded_one() {
     let w = world(Some(saved), |_| {});
     assert_eq!(w.st().theme, ThemeKind::HighContrast);
     assert!(!w.st().left_open);
+}
+
+#[test]
+fn the_panels_come_back_as_they_were() {
+    let w = world(
+        Some(session(vec![tab(SessionTabKind::Repo, Some(SHOP))], 0)),
+        |_| {},
+    );
+    w.store.toggle_panel(Panel::Bottom);
+    w.store.toggle_panel(Panel::Right);
+    w.store.set_panel_size(Panel::Left, Some(312.0));
+    w.store.set_panel_size(Panel::Right, Some(420.0));
+    w.store.set_panel_size(Panel::Bottom, Some(260.0));
+    w.advance(500);
+    assert_eq!(w.saves(), 1);
+    let (saved, _) = w.bridge.lock().session_saves[0].clone();
+    let again = world(Some(saved), |_| {});
+    let s = again.st();
+    assert_eq!(
+        (s.left_open, s.bottom_open, s.right_open),
+        (true, false, false)
+    );
+    assert_eq!(s.panel_size(Panel::Left), Some(312.0));
+    assert_eq!(s.panel_size(Panel::Right), Some(420.0));
+    assert_eq!(s.panel_size(Panel::Bottom), Some(260.0));
+    // Choosing the size it has saves nothing.
+    again.store.set_panel_size(Panel::Left, Some(312.0));
+    again.advance(500);
+    assert_eq!(again.saves(), 0);
 }
 
 #[test]

@@ -10,16 +10,15 @@ use std::future::poll_fn;
 use std::sync::{Mutex, PoisonError};
 use std::task::{Poll, Waker};
 
+use gitaverse_ui_model::Selection;
+
 /// A request of the store to the graph (TS `ViewHooks` members, plus the clipboard).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum HookRequest {
-    /// Scroll so the column and the lane are centred (TS `scrollTo`).
-    ScrollTo {
-        /// Column.
-        col: u32,
-        /// Lane.
-        lane: usize,
-    },
+    /// Bring the row of a commit or of the working changes into view (TS `scrollTo`).
+    ScrollTo(Selection),
+    /// Bring the star of what was picked on its own row into view; the rows stay where they are.
+    ShowStar(Selection),
     /// Focus the commit search (TS `focusSearch`).
     FocusSearch,
     /// Write text to the clipboard (TS `navigator.clipboard.writeText`).
@@ -120,7 +119,7 @@ mod tests {
         assert_eq!(poll_once(&mailbox, &waker), Poll::Pending);
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                mailbox.send(HookRequest::ScrollTo { col: 3, lane: 1 });
+                mailbox.send(HookRequest::ScrollTo(Selection::Wip));
                 mailbox.send(HookRequest::FocusSearch);
             });
         });
@@ -128,7 +127,7 @@ mod tests {
         assert_eq!(
             poll_once(&mailbox, &waker),
             Poll::Ready(Some(vec![
-                HookRequest::ScrollTo { col: 3, lane: 1 },
+                HookRequest::ScrollTo(Selection::Wip),
                 HookRequest::FocusSearch
             ]))
         );

@@ -8,7 +8,8 @@ use gpui::{
     div, prelude::FluentBuilder as _,
 };
 
-use crate::metrics::{control, font, radius, space};
+use crate::icon::{Icon, IconName};
+use crate::metrics::{control, font, icon as icon_size, radius, space};
 use crate::palette;
 use crate::theme::theme;
 use crate::widgets::button::ClickHandler;
@@ -77,6 +78,7 @@ impl RenderOnce for Seg {
 pub struct SegButton {
     id: ElementId,
     label: SharedString,
+    icon: Option<IconName>,
     on: Option<bool>,
     title: Option<SharedString>,
     aria_label: Option<SharedString>,
@@ -89,6 +91,7 @@ impl SegButton {
         Self {
             id: id.into(),
             label: label.into(),
+            icon: None,
             on: None,
             title: None,
             aria_label: None,
@@ -101,6 +104,14 @@ impl SegButton {
     #[must_use]
     pub fn on(mut self, on: bool) -> Self {
         self.on = Some(on);
+        self
+    }
+
+    /// Draws `icon` in place of the label where there is no room for words; the label stays the
+    /// accessible name.
+    #[must_use]
+    pub fn icon(mut self, icon: Option<IconName>) -> Self {
+        self.icon = icon;
         self
     }
 
@@ -148,7 +159,11 @@ impl RenderOnce for SegButton {
             .items_center()
             .justify_center()
             .h(control::SEG_BUTTON_HEIGHT)
-            .px(control::SEG_BUTTON_PADDING)
+            .px(if self.icon.is_some() {
+                control::SEG_ICON_PADDING
+            } else {
+                control::SEG_BUTTON_PADDING
+            })
             .rounded(radius::SM)
             .bg(if on { t.raised } else { palette::TRANSPARENT })
             .text_color(if on { t.text } else { t.muted })
@@ -157,7 +172,14 @@ impl RenderOnce for SegButton {
             .cursor_pointer()
             .tab_index(0)
             .focus_ring(&t)
-            .child(self.label)
+            .map(|d| match self.icon {
+                Some(icon) => d.child(Icon::new(icon).size(icon_size::BUTTON).color(if on {
+                    t.text
+                } else {
+                    t.muted
+                })),
+                None => d.child(self.label),
+            })
             .when_some(self.on_click, |d, handler| {
                 d.on_click(move |event, window, cx| handler(event, window, cx))
             })
@@ -184,6 +206,8 @@ pub fn tab_list(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Sta
 pub struct Tab {
     id: ElementId,
     label: SharedString,
+    description: Option<SharedString>,
+    icon: Option<IconName>,
     active: bool,
     leading: Vec<AnyElement>,
     trailing: Vec<AnyElement>,
@@ -196,6 +220,8 @@ impl Tab {
         Self {
             id: id.into(),
             label: label.into(),
+            description: None,
+            icon: None,
             active: false,
             leading: Vec::new(),
             trailing: Vec::new(),
@@ -207,6 +233,21 @@ impl Tab {
     #[must_use]
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
+        self
+    }
+
+    /// What screen readers say after the label: what the element before it stands for.
+    #[must_use]
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Draws `icon` in place of the label where there is no room for words; the label stays the
+    /// accessible name and becomes the tooltip.
+    #[must_use]
+    pub fn icon(mut self, icon: Option<IconName>) -> Self {
+        self.icon = icon;
         self
     }
 
@@ -247,6 +288,10 @@ impl RenderOnce for Tab {
             .debug_selector(move || debug)
             .role(Role::Tab)
             .aria_label(self.label.clone())
+            .when_some(
+                self.description,
+                StatefulInteractiveElement::aria_description,
+            )
             .aria_selected(self.active)
             .flex()
             .items_center()
@@ -279,7 +324,14 @@ impl RenderOnce for Tab {
                 d.child(div().absolute().size_0().debug_selector(move || selected))
             })
             .children(self.leading)
-            .child(div().min_w_0().truncate().child(self.label))
+            .map(|d| match self.icon {
+                Some(icon) => d
+                    .flex_none()
+                    .pl(space::PX8)
+                    .child(Icon::new(icon).size(icon_size::BUTTON).color(t.muted))
+                    .tooltip(tooltip(self.label)),
+                None => d.child(div().min_w_0().truncate().child(self.label)),
+            })
             .children(self.trailing)
             .when_some(self.on_click, |d, handler| {
                 d.on_click(move |event, window, cx| handler(event, window, cx))

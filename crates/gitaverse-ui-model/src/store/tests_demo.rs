@@ -8,7 +8,7 @@ use std::time::Duration;
 use gitaverse_testing::FakeClock;
 
 use crate::demo::{DEMO_NOW, lane, sha, short_sha};
-use crate::graph::{head_of, lane_commits, max_col};
+use crate::graph::{head_of, lane_commits, max_seq};
 use crate::merge::{ConflictSide, take_all};
 use crate::state::{
     AppState, ContextMenu, FileSource, Modal, PrForm, PullMode, RebaseState, SelectedFile,
@@ -202,8 +202,8 @@ fn selects_a_commit_with_its_first_file_and_scrolls_to_it() {
     let scrolled = Arc::new(Mutex::new(None));
     let sink = Arc::clone(&scrolled);
     let off = d.store.register_view(ViewHooks {
-        scroll_to: Some(Arc::new(move |col, lane| {
-            *sink.lock().unwrap() = Some((col, lane));
+        scroll_to: Some(Arc::new(move |target| {
+            *sink.lock().unwrap() = Some(target.clone());
         })),
         ..ViewHooks::default()
     });
@@ -213,10 +213,11 @@ fn selects_a_commit_with_its_first_file_and_scrolls_to_it() {
         d.st().sel_file.as_ref().map(|f| f.src),
         Some(FileSource::Commit)
     );
-    assert_eq!(*scrolled.lock().unwrap(), Some((24, lane::MAIN)));
+    let there = Some(Selection::Commit("c24".to_owned()));
+    assert_eq!(*scrolled.lock().unwrap(), there);
     drop(off);
     d.store.select("c5");
-    assert_eq!(*scrolled.lock().unwrap(), Some((24, lane::MAIN)));
+    assert_eq!(*scrolled.lock().unwrap(), there);
     d.store.select("nope");
     assert_eq!(d.st().sel, Selection::Commit("c5".to_owned()));
 }
@@ -234,27 +235,34 @@ fn selects_working_changes() {
 }
 
 #[test]
-fn h_l_walks_a_lane_through_time_and_steps_onto_working_changes_at_the_end() {
+fn shift_down_and_up_walk_a_branch_and_step_onto_the_working_changes_at_its_top() {
     let d = demo();
     d.store.select("c17");
-    d.store.step_time(true);
+    d.store.step_branch(false);
     assert_eq!(d.st().sel, Selection::Commit("c22".to_owned()));
-    d.store.step_time(true);
+    d.store.step_branch(false);
     assert_eq!(d.st().sel, Selection::Wip);
-    d.store.step_time(false);
+    d.store.step_branch(true);
     assert_eq!(d.st().sel, Selection::Commit("c22".to_owned()));
 }
 
 #[test]
-fn j_k_moves_to_the_nearest_commit_on_the_neighbouring_visible_lane() {
+fn left_and_right_move_to_the_nearest_commit_on_the_neighbouring_visible_lane() {
     let d = demo();
     d.store.select("c22");
+    d.store.step_lane(false);
+    assert_eq!(d.lane_of_sel(), Some(lane::MAIN));
+    d.store.step_lane(false);
+    assert_eq!(d.lane_of_sel(), Some(lane::MAIN), "the first lane");
     d.store.step_lane(true);
-    assert_eq!(d.lane_of_sel(), Some(lane::MINIMAP));
+    assert_eq!(d.lane_of_sel(), Some(lane::DEVELOP));
+    // The topics stand in the order of their newest commits.
+    for topic in [lane::CRLF, lane::OAUTH, lane::MINIMAP] {
+        d.store.step_lane(true);
+        assert_eq!(d.lane_of_sel(), Some(topic));
+    }
     d.store.toggle_hidden(lane::OAUTH);
-    d.store.step_lane(true);
-    assert_eq!(d.lane_of_sel(), Some(lane::CRLF));
-    d.store.step_lane(true);
+    d.store.step_lane(false);
     assert_eq!(d.lane_of_sel(), Some(lane::CRLF));
 }
 
@@ -467,7 +475,7 @@ fn pull_brings_in_the_remote_commit_and_replays_local_work() {
     let d = demo();
     let local = lane_commits(&d.st().commits, lane::DEVELOP)
         .into_iter()
-        .filter(|c| c.col > 17)
+        .filter(|c| c.seq > 17)
         .count();
     d.store.pull();
     d.advance(1400);
@@ -658,7 +666,7 @@ fn rebases_a_lane_onto_another() {
     let st = d.st();
     let lane = lane_commits(&st.commits, lane::MINIMAP);
     assert_eq!(lane[0].parents, ["c24"]);
-    assert!(lane[0].col > 26);
+    assert!(lane[0].seq > 26);
 }
 
 // ---------------------------------------------------------------- scripted conflict rebase
@@ -1011,7 +1019,7 @@ fn every_palette_command_runs_without_throwing() {
         d.advance(3000);
         d.store.close_all_overlays();
     }
-    assert!(max_col(&d.st().commits) >= 26);
+    assert!(max_seq(&d.st().commits) >= 26);
 }
 
 #[test]

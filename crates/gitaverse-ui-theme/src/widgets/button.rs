@@ -278,7 +278,13 @@ impl RenderOnce for Button {
             .gap(control::BUTTON_GAP)
             .h(height)
             .px(padding)
-            .when(link, |d| d.mx(-control::LINK_PADDING))
+            // A link may be long: it ends in an ellipsis where its row has no more room.
+            .when(link, |d| {
+                d.mx(-control::LINK_PADDING)
+                    .flex_initial()
+                    .min_w_0()
+                    .max_w_full()
+            })
             .rounded(corner)
             .bg(bg)
             .text_color(fg)
@@ -294,7 +300,13 @@ impl RenderOnce for Button {
             .when_some(self.icon, |d, icon| {
                 d.child(Icon::new(icon).size(metrics::icon::BUTTON).color(fg))
             })
-            .child(self.label)
+            .map(|d| {
+                if link {
+                    d.child(div().min_w_0().truncate().child(self.label))
+                } else {
+                    d.child(self.label)
+                }
+            })
             .when(!self.disabled, |d| {
                 let d = match &self.focus {
                     Some(handle) => d.track_focus(handle),
@@ -320,6 +332,7 @@ pub struct IconButton {
     label: SharedString,
     title: Option<SharedString>,
     size: Pixels,
+    fill: bool,
     color: Option<Hsla>,
     hover_color: Option<Hsla>,
     selected: Option<bool>,
@@ -336,6 +349,7 @@ impl IconButton {
             label: label.into(),
             title: None,
             size: metrics::icon::BUTTON,
+            fill: false,
             color: None,
             hover_color: None,
             selected: None,
@@ -355,6 +369,13 @@ impl IconButton {
     #[must_use]
     pub fn size(mut self, size: Pixels) -> Self {
         self.size = size;
+        self
+    }
+
+    /// The filled form of the glyph.
+    #[must_use]
+    pub fn fill(mut self, fill: bool) -> Self {
+        self.fill = fill;
         self
     }
 
@@ -427,6 +448,7 @@ impl RenderOnce for IconButton {
             .child(
                 Icon::new(self.icon)
                     .size(self.size)
+                    .fill(self.fill)
                     .color(rest)
                     .into_svg_with_group_hover(group, hover),
             )
@@ -444,6 +466,7 @@ pub struct ChipButton {
     id: ElementId,
     label: SharedString,
     icon: Option<IconName>,
+    show_label: bool,
     on: bool,
     disabled: bool,
     title: Option<SharedString>,
@@ -457,6 +480,7 @@ impl ChipButton {
             id: id.into(),
             label: label.into(),
             icon: None,
+            show_label: true,
             on: false,
             disabled: false,
             title: None,
@@ -468,6 +492,14 @@ impl ChipButton {
     #[must_use]
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Whether the label is drawn. A chip without it needs an icon; the label stays its
+    /// accessible name.
+    #[must_use]
+    pub fn show_label(mut self, show: bool) -> Self {
+        self.show_label = show;
         self
     }
 
@@ -537,7 +569,7 @@ impl RenderOnce for ChipButton {
             .text_size(font::CODE)
             .whitespace_nowrap()
             .when_some(self.icon, |d, icon| d.child(Icon::new(icon).color(fg)))
-            .child(self.label)
+            .when(self.show_label, |d| d.child(self.label))
             .when(!self.disabled, |d| {
                 d.cursor_pointer()
                     .tab_index(0)

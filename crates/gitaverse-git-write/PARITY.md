@@ -56,6 +56,10 @@ Exported for the sibling engine crates (rust-port-plan.md §4):
 
 `PathApi` moved down into `gitaverse-git-exec` (public, with this crate's `joins_resolves_and_normalises_like_node` test and the locator's `joins_and_normalises_like_node`), replacing the locator's private copy; `internal::PathApi` re-exports it.
 
+## Worktrees (F-066)
+
+`worktree add` and `worktree remove` have no time limit (a slow hook left half a worktree) and answer with git's own words when it refuses; `remove` overrides `status.showUntrackedFiles`, so that git protects new files whatever the user's config says; a folder that became a link to another worktree keeps its own name. `forget` is `worktree remove` with a `status.showUntrackedFiles` that git can't read: with a folder that isn't there git needs no status and forgets that worktree alone, and with one that came back it stops before it deletes anything. TS had the ordinary limit and one general message. Tests: `src/repo_admin_tests.rs`.
+
 ## New dependencies
 
 None new to the workspace. `regex` (already a workspace dependency of git-exec) is a dependency here; `gitaverse-patch` (wave 1) is a dev-dependency for the patch-algebra integration tests.

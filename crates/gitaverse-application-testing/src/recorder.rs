@@ -582,6 +582,24 @@ impl CommitLogPort for Rec<dyn CommitLogPort> {
             self.inner.containing_refs(repo, oid, kind, opts)
         }))
     }
+
+    fn count_unreferenced<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        oid: &'a Oid,
+        without: Option<&'a RefName>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<u32>> {
+        let call = self.rec.record(
+            "log",
+            "countUnreferenced",
+            vec![json(oid), json(&without)],
+            opts,
+        );
+        Box::pin(self.rec.intercept(call, move || {
+            self.inner.count_unreferenced(repo, oid, without, opts)
+        }))
+    }
 }
 
 impl RefsPort for Rec<dyn RefsPort> {
@@ -643,6 +661,20 @@ impl StatusPort for Rec<dyn StatusPort> {
         )
     }
 
+    fn ignored_entries<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let call = self
+            .rec
+            .record("status", "ignoredEntries", Vec::new(), opts);
+        Box::pin(
+            self.rec
+                .intercept(call, move || self.inner.ignored_entries(repo, opts)),
+        )
+    }
+
     fn ignored_directories<'a>(
         &'a self,
         repo: &'a RepositoryInfo,
@@ -669,6 +701,34 @@ impl StatusPort for Rec<dyn StatusPort> {
         Box::pin(
             self.rec
                 .intercept(call, move || self.inner.ignored_paths(repo, paths, opts)),
+        )
+    }
+
+    fn unwatched_changes<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let call = self
+            .rec
+            .record("status", "unwatchedChanges", Vec::new(), opts);
+        Box::pin(
+            self.rec
+                .intercept(call, move || self.inner.unwatched_changes(repo, opts)),
+        )
+    }
+
+    fn submodule_paths<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let call = self
+            .rec
+            .record("status", "submodulePaths", Vec::new(), opts);
+        Box::pin(
+            self.rec
+                .intercept(call, move || self.inner.submodule_paths(repo, opts)),
         )
     }
 }
@@ -995,6 +1055,7 @@ record_write_port!(WorktreePort, "worktree", {
     fn remove = "remove"(path: &'a RepoPath, remove: &'a WorktreeRemoveOptions) -> ();
     fn lock = "lock"(path: &'a RepoPath, reason: Option<&'a str>) -> ();
     fn unlock = "unlock"(path: &'a RepoPath) -> ();
+    fn forget = "forget"(path: &'a RepoPath) -> ();
     fn prune = "prune"() -> ();
 });
 

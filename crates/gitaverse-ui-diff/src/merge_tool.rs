@@ -12,10 +12,13 @@ use gitaverse_ui_model::demo::merge_blocks;
 use gitaverse_ui_model::merge::{
     ConflictSide, OutputKind, OutputLine, merge_output, take_all, unresolved_count,
 };
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::{AppStore, BottomPane, MergeBlock, MergeChoices};
 use gitaverse_ui_theme::StoreHandle;
 use gitaverse_ui_theme::metrics::{self, diff as diff_metrics, font, line_height, row, space};
-use gitaverse_ui_theme::widgets::{Button, IconButton, labelled, pane_head, static_text};
+use gitaverse_ui_theme::widgets::{
+    Button, IconButton, MeasuredWidth, hide_panel_button, labelled, pane_head, static_text,
+};
 use gitaverse_ui_theme::{
     Icon, IconName, StatusBadge, Theme, fonts, lane_color, palette, path_label, theme,
 };
@@ -32,6 +35,7 @@ use crate::panes::{
     MERGE_PATH, OUTPUT_NOTE, Pane, check_id, conflict_count, conflict_label, is_taken, panes,
     status_label, take_label, toggled,
 };
+use crate::sizes as head_sizes;
 
 /// The current pane's colour (TS `'#56B4E9'`, the first lane colour).
 const CURRENT_COLOR: usize = 0;
@@ -46,10 +50,14 @@ const CLOSE_ICON: Pixels = px(18.0);
 /// The right padding of an output line number (TS `paddingRight: 10`).
 const OUTPUT_NUMBER_PADDING: Pixels = px(10.0);
 
+/// The button that ends the merge of the file.
+const MARK_RESOLVED: &str = "Mark resolved";
+
 /// The merge tool; build it with `cx.new(|cx| MergeTool::new(store, cx))`.
 pub struct MergeTool {
     store: Entity<StoreHandle>,
     blocks: Vec<MergeBlock>,
+    width: MeasuredWidth,
 }
 
 impl MergeTool {
@@ -59,6 +67,7 @@ impl MergeTool {
         Self {
             store,
             blocks: merge_blocks(),
+            width: MeasuredWidth::default(),
         }
     }
 }
@@ -92,62 +101,103 @@ impl Render for MergeTool {
             })
         };
 
+        let narrow = self.width.get() < head_sizes::MERGE_ONE_ROW_FROM;
+        let status = status_label(unresolved, total);
+        let status_debug = format!("merge-status:{status}");
+        let title = [
+            StatusBadge::new("merge", "!").into_any_element(),
+            labelled("merge-path", MERGE_PATH)
+                .min_w_0()
+                .truncate()
+                .font_family(fonts::MONO)
+                .font_weight(font::MEDIUM)
+                .text_size(font::UI)
+                .child(path_label(MERGE_PATH, &t))
+                .into_any_element(),
+            // Announced when it changes (TS: plain text the reader found in the header).
+            labelled("merge-status", status.clone())
+                .role(Role::Status)
+                .debug_selector(move || status_debug)
+                .flex_none()
+                .text_color(t.muted)
+                .text_size(font::SMALL)
+                .child(status)
+                .into_any_element(),
+        ];
+        let base_store = Arc::clone(&store);
+        let resolve_store = Arc::clone(&store);
+        let actions = [
+            Chip::new("merge-show-base", "Show base")
+                .pressed(s.show_base)
+                .on_click(move |_, _, _| {
+                    base_store.update(|s| {
+                        s.show_base = !s.show_base;
+                        true
+                    });
+                })
+                .into_any_element(),
+            take_chip(ConflictSide::Current, "merge-take-ours").into_any_element(),
+            take_chip(ConflictSide::Incoming, "merge-take-theirs").into_any_element(),
+            Button::new(
+                "merge-mark-resolved",
+                if narrow { "" } else { MARK_RESOLVED },
+            )
+            .when(narrow, |b| b.aria_label(MARK_RESOLVED).title(MARK_RESOLVED))
+            .icon(IconName::Check)
+            .disabled(!all_chosen)
+            .when(all_chosen, Button::primary)
+            .on_click(move |_, _, _| resolve_store.mark_resolved())
+            .into_any_element(),
+        ];
+        let close_store = Arc::clone(&store);
+        let corner = [
+            IconButton::new("merge-close", IconName::Close, "Close merge tool")
+                .title("Close (Esc)")
+                .size(CLOSE_ICON)
+                .color(t.muted)
+                .on_click(move |_, _, _| {
+                    close_store.update(|s| {
+                        s.bottom = BottomPane::Diff;
+                        true
+                    });
+                })
+                .into_any_element(),
+            hide_panel_button(&store, Panel::Bottom, &t).into_any_element(),
+        ];
         let head = pane_head(&t)
             .id("merge-head")
-            .child(StatusBadge::new("merge", "!"))
-            .child(
-                labelled("merge-path", MERGE_PATH)
-                    .font_family(fonts::MONO)
-                    .font_weight(font::MEDIUM)
-                    .text_size(font::UI)
-                    .child(path_label(MERGE_PATH, &t)),
-            )
-            .child({
-                let status = status_label(unresolved, total);
-                let debug = format!("merge-status:{status}");
-                // Announced when it changes (TS: plain text the reader found in the header).
-                labelled("merge-status", status.clone())
-                    .role(Role::Status)
-                    .debug_selector(move || debug)
-                    .text_color(t.muted)
-                    .text_size(font::SMALL)
-                    .child(status)
-            })
-            .child(div().flex_1())
-            .child({
-                let store = Arc::clone(&store);
-                Chip::new("merge-show-base", "Show base")
-                    .pressed(s.show_base)
-                    .on_click(move |_, _, _| {
-                        store.update(|s| {
-                            s.show_base = !s.show_base;
-                            true
-                        });
-                    })
-            })
-            .child(take_chip(ConflictSide::Current, "merge-take-ours"))
-            .child(take_chip(ConflictSide::Incoming, "merge-take-theirs"))
-            .child({
-                let store = Arc::clone(&store);
-                Button::new("merge-mark-resolved", "Mark resolved")
-                    .icon(IconName::Check)
-                    .disabled(!all_chosen)
-                    .when(all_chosen, Button::primary)
-                    .on_click(move |_, _, _| store.mark_resolved())
-            })
-            .child({
-                let store = Arc::clone(&store);
-                IconButton::new("merge-close", IconName::Close, "Close merge tool")
-                    .title("Close (Esc)")
-                    .size(CLOSE_ICON)
-                    .color(t.muted)
-                    .on_click(move |_, _, _| {
-                        store.update(|s| {
-                            s.bottom = BottomPane::Diff;
-                            true
-                        });
-                    })
-            });
+            .relative()
+            .child(self.width.probe(cx));
+        let head = if narrow {
+            // Two rows: what is merged with the corner's buttons, then the actions.
+            head.flex_col()
+                .items_stretch()
+                .h_auto()
+                .py(space::PX4)
+                .gap(space::PX4)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(space::PX8)
+                        .children(title)
+                        .child(div().flex_1())
+                        .children(corner),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(space::PX6)
+                        .children(actions),
+                )
+        } else {
+            head.children(title)
+                .child(div().flex_1())
+                .children(actions)
+                .children(corner)
+        };
 
         let shown = panes(s.show_base);
         let pane_row = div()

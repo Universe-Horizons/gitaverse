@@ -35,6 +35,7 @@ fn to_summary(f: &[String], record: usize) -> Result<CommitSummary> {
         oid,
         parents,
         author,
+        committed: None,
         subject: field(f, 6).to_owned(),
     })
 }
@@ -320,6 +321,7 @@ mod tests {
                     time: 1_700_000_000,
                     offset_minutes: 0
                 },
+                committed: None,
                 subject: "rename".into(),
             }
         );

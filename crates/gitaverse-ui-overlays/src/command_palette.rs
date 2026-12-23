@@ -50,7 +50,7 @@ pub fn section_icon(section: &str) -> IconName {
         "Merged work" => IconName::CallMerge,
         "Files" => IconName::Description,
         "Repositories" => IconName::FolderOpen,
-        "Worktrees" => IconName::AccountTree,
+        "Worktrees" => IconName::Worktree,
         "Profiles" => IconName::Person,
         _ => IconName::Bolt,
     }
@@ -456,7 +456,7 @@ mod tests {
         assert_eq!(section_icon("Branches"), IconName::ForkRight);
         assert_eq!(section_icon("Files"), IconName::Description);
         assert_eq!(section_icon("Repositories"), IconName::FolderOpen);
-        assert_eq!(section_icon("Worktrees"), IconName::AccountTree);
+        assert_eq!(section_icon("Worktrees"), IconName::Worktree);
         assert_eq!(section_icon("Profiles"), IconName::Person);
         assert_eq!(section_icon("Scenarios"), IconName::Bolt);
         assert_eq!(section_icon("Remote branches"), IconName::Cloud);

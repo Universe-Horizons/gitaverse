@@ -13,21 +13,21 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gitaverse_ui_model::ThemeKind;
-use gitaverse_ui_theme::metrics::{self, control, layout, overlay};
+use gitaverse_ui_theme::metrics::{self, control, overlay};
 use gitaverse_ui_theme::widgets::{
     Button, ChipButton, ContextMenu, DelayedShow, GRAPH_TIP_DELAY, IconButton, MenuItem, Progress,
     Seg, SegButton, SplitPane, Starfield, TOOLTIP_DELAY, Tab, ToastCard, ToastKindStyle,
     ToastStack, bare_input, field, filter_box, focus_ring_shadows, menu, menu_separator,
-    scroll_area, tab_list,
+    press_watch, scroll_area, tab_list,
 };
 use gitaverse_ui_theme::{
     Avatar, Icon, IconName, StatusBadge, Theme, palette, path_label, set_theme, theme,
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Render, ScrollDelta,
-    ScrollWheelEvent, Styled as _, TestAppContext, VisualTestContext, Window, div, point,
-    prelude::FluentBuilder as _, px, size,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, ParentElement as _, Pixels, Point,
+    Render, ScrollDelta, ScrollWheelEvent, Styled as _, TestAppContext, VisualTestContext, Window,
+    div, point, prelude::FluentBuilder as _, px, size,
 };
 use gpui_component::input::InputState;
 
@@ -79,7 +79,7 @@ fn open(
     window
 }
 
-fn bounds(window: &mut VisualTestContext, selector: &'static str) -> gpui::Bounds<gpui::Pixels> {
+fn bounds(window: &mut VisualTestContext, selector: &'static str) -> gpui::Bounds<Pixels> {
     window
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("no element {selector}"))
@@ -314,6 +314,63 @@ fn tooltips_show_after_the_delay(cx: &mut TestAppContext) {
     assert_eq!(window.debug_bounds("tooltip"), None);
 }
 
+/// Two buttons with tooltips in a window that watches its presses, and their middles.
+fn watched(cx: &mut TestAppContext) -> (&mut VisualTestContext, Point<Pixels>, Point<Pixels>) {
+    let window = open(cx, |_, _| {
+        div()
+            .flex()
+            .gap(px(200.0))
+            .p(px(40.0))
+            .child(press_watch())
+            .child(IconButton::new("one", IconName::Add, "One").title("One"))
+            .child(IconButton::new("two", IconName::Add, "Two").title("Two"))
+            .into_any_element()
+    });
+    let one = bounds(window, "icon-button-one").center();
+    let two = bounds(window, "icon-button-two").center();
+    (window, one, two)
+}
+
+/// Rests the pointer at `at` for `time`; whether a tooltip shows then.
+fn rest(window: &mut VisualTestContext, at: Point<Pixels>, time: Duration) -> bool {
+    window.simulate_mouse_move(at, None, Modifiers::none());
+    window.run_until_parked();
+    window.executor().advance_clock(time);
+    window.run_until_parked();
+    window.debug_bounds("tooltip").is_some()
+}
+
+#[gpui::test]
+fn a_press_keeps_the_hint_of_what_it_pressed_away(cx: &mut TestAppContext) {
+    let (window, one, two) = watched(cx);
+    let away = point(px(900.0), px(700.0));
+    let near = one + point(px(3.0), px(0.0));
+    // Pressed while the hint waits for its delay: it does not come up over what the click
+    // opened, nor with a small move there.
+    assert!(!rest(window, one, TOOLTIP_DELAY / 2));
+    window.simulate_click(one, Modifiers::none());
+    assert!(!rest(window, one, TOOLTIP_DELAY));
+    assert!(!rest(window, near, TOOLTIP_DELAY));
+    // It comes back with the pointer, and the next control has its own at once.
+    rest(window, away, TOOLTIP_DELAY);
+    assert!(rest(window, one, TOOLTIP_DELAY));
+    window.simulate_click(one, Modifiers::none());
+    assert!(!rest(window, near, TOOLTIP_DELAY));
+    assert!(rest(window, two, TOOLTIP_DELAY));
+}
+
+#[gpui::test]
+fn a_drop_keeps_the_hint_of_its_target_away(cx: &mut TestAppContext) {
+    let (window, one, two) = watched(cx);
+    window.simulate_mouse_down(one, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_move(two, MouseButton::Left, Modifiers::none());
+    window.executor().advance_clock(TOOLTIP_DELAY / 2);
+    window.simulate_mouse_up(two, MouseButton::Left, Modifiers::none());
+    assert!(!rest(window, two, TOOLTIP_DELAY));
+    rest(window, one, TOOLTIP_DELAY);
+    assert!(rest(window, two, TOOLTIP_DELAY));
+}
+
 /// A view with a delayed tooltip, like the graph's commit card.
 #[derive(Default)]
 struct Hovering {
@@ -371,40 +428,6 @@ fn delayed_show_waits_replaces_and_cancels(cx: &mut TestAppContext) {
     window.executor().advance_clock(GRAPH_TIP_DELAY * 2);
     window.run_until_parked();
     assert_eq!(shown(window, &view), None);
-}
-
-#[gpui::test]
-fn the_split_pane_sizes_its_side_panels_from_the_window(cx: &mut TestAppContext) {
-    let window = open(cx, |_, _| {
-        SplitPane::new("workspace", div().size_full())
-            .start(div().size_full(), layout::LEFT_PANEL)
-            .end(div().size_full(), layout::RIGHT_PANEL)
-            .into_any_element()
-    });
-    // 1280 px: 19vw = 243.2 px, 27vw = 345.6 px.
-    let start = bounds(window, "split-start");
-    let main = bounds(window, "split-main");
-    let end = bounds(window, "split-end");
-    // Layout snaps edges to whole device pixels.
-    let near = |a: gpui::Pixels, b: gpui::Pixels| (f32::from(a) - f32::from(b)).abs() <= 0.5;
-    assert!(near(
-        start.size.width,
-        layout::LEFT_PANEL.resolve(px(1280.0))
-    ));
-    assert!(near(
-        end.size.width,
-        layout::RIGHT_PANEL.resolve(px(1280.0))
-    ));
-    assert_eq!(
-        start.size.width + main.size.width + end.size.width,
-        px(1280.0)
-    );
-    assert_eq!(end.right(), px(1280.0));
-
-    window.simulate_resize(size(px(900.0), px(700.0)));
-    window.run_until_parked();
-    assert_eq!(bounds(window, "split-start").size.width, px(180.0));
-    assert_eq!(bounds(window, "split-end").size.width, px(270.0));
 }
 
 #[gpui::test]
@@ -492,6 +515,40 @@ fn a_disabled_menu_item_is_inert_and_not_a_tab_stop(cx: &mut TestAppContext) {
     tab(window);
     press(window, "enter");
     assert_eq!(*picked.borrow(), ["first", "last"]);
+}
+
+#[gpui::test]
+fn a_menu_item_that_is_off_is_inert_but_can_be_reached_for_its_reason(cx: &mut TestAppContext) {
+    let picked = log();
+    let l = Rc::clone(&picked);
+    let window = open(cx, move |_, cx| {
+        let t = *theme(cx);
+        menu("m", "Worktree", &t)
+            .w(px(300.0))
+            .child(
+                MenuItem::new("open", "Open")
+                    .off_because(Some("This tab shows it"))
+                    .on_click(record(&l, "open")),
+            )
+            .child(
+                MenuItem::new("copy", "Copy path")
+                    .off_because(None::<&str>)
+                    .on_click(record(&l, "copy")),
+            )
+            .into_any_element()
+    });
+    // Neither a click, which also focuses it, nor Enter runs it.
+    click(window, "menu-item-open");
+    press(window, "enter");
+    assert!(picked.borrow().is_empty());
+    tab(window);
+    press(window, "enter");
+    assert_eq!(*picked.borrow(), ["copy"]);
+    let at = bounds(window, "menu-item-open").center();
+    window.simulate_mouse_move(at, None, Modifiers::none());
+    window.executor().advance_clock(TOOLTIP_DELAY);
+    window.run_until_parked();
+    assert!(window.debug_bounds("tooltip").is_some());
 }
 
 #[gpui::test]

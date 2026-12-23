@@ -52,6 +52,7 @@ mod support;
 mod trailers;
 mod types;
 mod undo;
+mod worktree_loss;
 
 pub use handlers::{LOCAL_COMMAND_KINDS, LocalHandlerDeps, local_handlers};
 pub use init_service::{
@@ -66,7 +67,7 @@ pub use services::{
     DiscardInput, DiscardRequest, HistorySafetyService, HooksService, HooksView, IgnoreService,
     LocalServiceDeps, RevertRequest, SelectionOptions, StagingService, StashPushRequest,
     StashService, SubmoduleAddRequest, SubmoduleService, SubmoduleUpdateRequest, TagCreateRequest,
-    TagService, WorktreeAddRequest, WorktreeService,
+    TagService, WorktreeAddRequest, WorktreeRemoveRequest, WorktreeService,
 };
 pub use trailers::{preview_trailers, strip_template_comments};
 pub use types::*;

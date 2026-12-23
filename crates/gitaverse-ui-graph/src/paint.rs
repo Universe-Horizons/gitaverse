@@ -1,25 +1,25 @@
-//! Paints a [`FramePlan`] on the graph canvas: the axis band, month tick lines, edges and
-//! their glow, the working-changes link, stash markers, star bodies and their glow,
-//! and the scrollbar thumbs.
+//! Paints the lanes of a [`FramePlan`]: the dotted lines from the names, the lines and their
+//! glow, stash markers, star bodies and their glow, and the scrollbars' thumbs.
 //!
-//! GPUI has no SVG filters, radial gradients or round line caps through its path API, so: an
-//! edge's glow (a 5 px line blurred by 3.5) is three widening strokes of
-//! decreasing opacity; star bodies are concentric discs ([`crate::plan::star_rings`]); star glows
-//! are drop shadows whose blur is the CSS blur radius halved (GPUI's blur radius is the
-//! Gaussian's sigma, CSS's is twice the sigma); the dashed working-changes link (round caps)
-//! is a row of capsules.
+//! GPUI has no SVG filters or radial gradients, so: a line's glow (a 5 px line blurred by 3.5) is
+//! three widening strokes of decreasing opacity; star bodies are concentric discs
+//! ([`crate::plan::star_rings`]); star glows are drop shadows whose blur is the CSS blur radius
+//! halved (GPUI's blur radius is the Gaussian's sigma, CSS's is twice the sigma).
 
 use gpui::{
-    App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Hsla, PathBuilder, Pixels, Point,
-    Rgba, Window, fill, point, px, quad, size,
+    Background, Bounds, BoxShadow, ContentMask, Corners, Hsla, PathBuilder, Pixels, Point, Rgba,
+    Window, fill, linear_color_stop, linear_gradient, point, px, size,
 };
 
 use gitaverse_ui_model::graph::PathCommand;
 use gitaverse_ui_theme::Theme;
-use gitaverse_ui_theme::metrics::{frame, scrollbar};
+use gitaverse_ui_theme::metrics::scrollbar;
 
 use crate::metrics::paint as gm;
-use crate::plan::{DashedLine, FramePlan, star_rings};
+use crate::plan::{ARROW_RADIUS, ArrowPlan, FramePlan, LinePlan, StarPlan, StashPlan, star_rings};
+
+/// The dotted line from the names to a star: dot and gap.
+const LEADER_DASH: (f64, f64) = (1.0, 4.0);
 
 /// Converts a plan coordinate (f64, as the view model computes) to pixels.
 #[expect(
@@ -38,15 +38,14 @@ pub(crate) fn with_alpha(color: Rgba, alpha: f32) -> Hsla {
     })
 }
 
-/// Where content coordinates land in the window: `origin` is the window position of the
-/// content's (0, 0), that is the canvas origin minus the scroll offset.
+/// Where the coordinates of the plan land in the window.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Mapping {
-    pub(crate) origin: Point<Pixels>,
+struct Mapping {
+    origin: Point<Pixels>,
 }
 
 impl Mapping {
-    pub(crate) fn at(self, x: f64, y: f64) -> Point<Pixels> {
+    fn at(self, x: f64, y: f64) -> Point<Pixels> {
         point(self.origin.x + pxf(x), self.origin.y + pxf(y))
     }
 
@@ -55,159 +54,194 @@ impl Mapping {
     }
 }
 
-/// The scrollbars' thumbs, as shares of the track.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The scrollbars' thumbs: start and length in pixels of the view, `None` when everything fits.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Thumbs {
-    /// Horizontal: start and length as shares of the width; `None` when everything fits.
-    pub(crate) x: Option<(f32, f32)>,
-    /// Vertical: start and length as shares of the height.
-    pub(crate) y: Option<(f32, f32)>,
+    /// Under the lanes.
+    pub(crate) lanes: Option<(f64, f64)>,
+    /// Beside the rows.
+    pub(crate) rows: Option<(f64, f64)>,
 }
 
-/// Paints `plan` into `bounds` (the canvas, in window pixels).
+/// Paints `plan` into `bounds` (the rows' area, in window pixels).
 pub(crate) fn paint_frame(
     plan: &FramePlan,
     bounds: Bounds<Pixels>,
     thumbs: Thumbs,
     t: &Theme,
     window: &mut Window,
-    _cx: &mut App,
 ) {
-    let vp = plan.viewport;
     let map = Mapping {
-        origin: point(bounds.origin.x - pxf(vp.x), bounds.origin.y - pxf(vp.y)),
+        origin: bounds.origin,
     };
-    window.with_content_mask(Some(ContentMask { bounds }), |window| {
-        // The selected lane's band, under everything else, across the visible width.
-        if let Some(band) = &plan.lane_band {
-            let top = map.at(vp.x, band.top);
-            window.paint_quad(fill(
-                Bounds::new(top, size(bounds.size.width, pxf(band.height))),
-                with_alpha(band.color, crate::plan::LANE_BAND_ALPHA),
-            ));
-        }
-        // The month axis band (TS: the 34 px `.abs` strip with a bottom border).
-        let band_top = map.at(vp.x, 0.0);
-        window.paint_quad(quad(
-            Bounds::new(band_top, size(bounds.size.width, frame::AXIS_HEAD)),
-            Corners::default(),
-            t.panel,
-            gpui::Edges {
-                bottom: gm::HAIRLINE,
-                ..gpui::Edges::default()
-            },
-            t.line,
-            BorderStyle::Solid,
-        ));
-        // Month tick lines.
-        for tick in &plan.ticks {
-            let top = map.at(tick.x, 0.0);
-            window.paint_quad(fill(
-                Bounds::new(top, size(gm::HAIRLINE, pxf(plan.metrics.height))),
-                with_alpha(t.line, 0.6),
-            ));
-        }
-        // Edge glow, then edges (TS: the `glow` paths under the `lines`).
-        for e in &plan.edges {
-            if e.glow_alpha <= 0.0 {
-                continue;
+    let lanes = plan.layout.lanes;
+    let area = Bounds::new(
+        map.at(lanes.x, 0.0),
+        size(pxf(lanes.width), bounds.size.height),
+    );
+    window.with_content_mask(Some(ContentMask { bounds: area }), |window| {
+        for l in &plan.leaders {
+            let ends = [(l.from, l.y), (l.to, l.y)].map(|(x, y)| map.at(x, y));
+            let mut b =
+                PathBuilder::stroke(px(1.0)).dash_array(&[pxf(LEADER_DASH.0), pxf(LEADER_DASH.1)]);
+            b.move_to(ends[0]);
+            b.line_to(ends[1]);
+            if let Ok(path) = b.build() {
+                window.paint_path(path, with_alpha(l.color, l.alpha));
             }
+        }
+        // The glow of every line, then the lines, then the stars over them.
+        for l in plan.lines.iter().filter(|l| l.glow_alpha > 0.0) {
+            let (whole, ending) = l.glow_parts();
             for (width, share) in [(12.0, 0.15), (8.5, 0.2), (5.0, 0.25)] {
-                paint_path(
-                    window,
-                    map,
-                    &e.path,
-                    width,
-                    with_alpha(e.color, e.glow_alpha * share),
-                );
+                let color = with_alpha(l.color, l.glow_alpha * share);
+                paint_path(window, map, &whole, width, None, color);
+                paint_path(window, map, &ending, width, None, faded_out(color));
+                paint_fade(window, map, l, width, color);
             }
         }
-        for e in &plan.edges {
-            paint_path(window, map, &e.path, e.width, with_alpha(e.color, e.alpha));
+        for l in &plan.lines {
+            let color = with_alpha(l.color, l.alpha);
+            paint_path(window, map, &l.path, l.width, l.dash, color);
+            paint_fade(window, map, l, l.width, color);
         }
-        if let Some(line) = &plan.wip_line {
-            paint_capsule_dashes(window, map, line);
-        }
-        // Stash links and diamonds (TS `.stash-node`: an 11 px square turned 45°).
         for st in &plan.stashes {
-            paint_dashed(window, map, &st.link);
-            let half = gm::STASH_HALF;
-            let c = map.at(st.x + half, st.y + half);
-            let r = pxf(half * std::f64::consts::SQRT_2);
-            let corners = [
-                point(c.x, c.y - r),
-                point(c.x + r, c.y),
-                point(c.x, c.y + r),
-                point(c.x - r, c.y),
-            ];
-            let mut body = PathBuilder::fill();
-            body.add_polygon(&corners, true);
-            if let Ok(path) = body.build() {
-                window.paint_path(path, with_alpha(t.bg, st.alpha));
-            }
-            let mut border = PathBuilder::stroke(gm::STASH_STROKE)
-                .dash_array(&[gm::STASH_DASH.0, gm::STASH_DASH.1]);
-            border.add_polygon(&corners, true);
-            if let Ok(path) = border.build() {
-                window.paint_path(path, with_alpha(t.muted, st.alpha));
-            }
+            paint_stash(window, map, st, t);
         }
-        // Star bodies with their glow.
-        for s in &plan.stars {
-            let d = s.drawn_size();
-            let star = Bounds::new(map.at(s.cx - d / 2.0, s.cy - d / 2.0), size(pxf(d), pxf(d)));
-            window.paint_drop_shadows(
-                star,
-                Corners::all(pxf(d / 2.0)),
-                &[BoxShadow {
-                    color: with_alpha(s.color, s.glow.alpha * s.opacity),
-                    offset: point(px(0.0), px(0.0)),
-                    blur_radius: pxf(s.glow.blur / 2.0),
-                    spread_radius: pxf(s.glow.spread),
-                    inset: false,
-                }],
-            );
-            for (share, color) in star_rings(s.color, t.core) {
-                let r = d * f64::from(share);
-                window.paint_quad(
-                    fill(
-                        Bounds::new(map.at(s.cx - r, s.cy - r), size(pxf(2.0 * r), pxf(2.0 * r))),
-                        with_alpha(color, s.opacity),
-                    )
-                    .corner_radii(pxf(r)),
-                );
-            }
+        for star in &plan.stars {
+            paint_star(window, map, star, t);
         }
-        // Scrollbar thumbs (`::-webkit-scrollbar`: a 4 px `--line2` thumb inset by 3 px).
-        let thickness = scrollbar::WIDTH - scrollbar::THUMB_INSET * 2.0;
-        if let Some((start, len)) = thumbs.x {
-            let track = bounds.size.width - scrollbar::THUMB_INSET * 2.0;
-            let origin = point(
-                bounds.origin.x + scrollbar::THUMB_INSET + track * start,
-                bounds.bottom() - scrollbar::WIDTH + scrollbar::THUMB_INSET,
-            );
-            window.paint_quad(
-                fill(Bounds::new(origin, size(track * len, thickness)), t.line2)
-                    .corner_radii(thickness / 2.0),
-            );
-        }
-        if let Some((start, len)) = thumbs.y {
-            let track = bounds.size.height - scrollbar::THUMB_INSET * 2.0;
-            let origin = point(
-                bounds.right() - scrollbar::WIDTH + scrollbar::THUMB_INSET,
-                bounds.origin.y + scrollbar::THUMB_INSET + track * start,
-            );
-            window.paint_quad(
-                fill(Bounds::new(origin, size(thickness, track * len)), t.line2)
-                    .corner_radii(thickness / 2.0),
-            );
+        for arrow in &plan.arrows {
+            paint_arrow(window, map, arrow, t);
         }
     });
+    // Scrollbar thumbs (`::-webkit-scrollbar`: a 4 px `--line2` thumb inset by 3 px).
+    let thickness = scrollbar::WIDTH - scrollbar::THUMB_INSET * 2.0;
+    let mut thumb = |origin, size| {
+        window.paint_quad(fill(Bounds::new(origin, size), t.line2).corner_radii(thickness / 2.0));
+    };
+    if let Some((start, len)) = thumbs.lanes {
+        let y = bounds.bottom() - scrollbar::WIDTH + scrollbar::THUMB_INSET;
+        thumb(
+            point(bounds.origin.x + pxf(start), y),
+            size(pxf(len), thickness),
+        );
+    }
+    if let Some((start, len)) = thumbs.rows {
+        let x = bounds.right() - scrollbar::WIDTH + scrollbar::THUMB_INSET;
+        thumb(
+            point(x, bounds.origin.y + pxf(start)),
+            size(thickness, pxf(len)),
+        );
+    }
 }
 
-/// Strokes an edge path.
-fn paint_path(window: &mut Window, map: Mapping, path: &[PathCommand], width: f64, color: Hsla) {
+/// A stash's marker: a square turned 45° (TS `.stash-node`).
+fn paint_stash(window: &mut Window, map: Mapping, st: &StashPlan, t: &Theme) {
+    let c = map.at(st.cx, st.cy);
+    let r = pxf(gm::STASH_HALF * std::f64::consts::SQRT_2);
+    let corners = [
+        point(c.x, c.y - r),
+        point(c.x + r, c.y),
+        point(c.x, c.y + r),
+        point(c.x - r, c.y),
+    ];
+    let mut body = PathBuilder::fill();
+    body.add_polygon(&corners, true);
+    if let Ok(path) = body.build() {
+        window.paint_path(path, with_alpha(t.bg, st.alpha));
+    }
+    let mut border =
+        PathBuilder::stroke(gm::STASH_STROKE).dash_array(&[gm::STASH_DASH.0, gm::STASH_DASH.1]);
+    border.add_polygon(&corners, true);
+    if let Ok(path) = border.build() {
+        window.paint_path(path, with_alpha(t.muted, st.alpha));
+    }
+}
+
+/// A star's body with its glow.
+fn paint_star(window: &mut Window, map: Mapping, s: &StarPlan, t: &Theme) {
+    let d = s.drawn_size();
+    let disc = |r: f64| Bounds::new(map.at(s.cx - r, s.cy - r), size(pxf(2.0 * r), pxf(2.0 * r)));
+    window.paint_drop_shadows(
+        disc(d / 2.0),
+        Corners::all(pxf(d / 2.0)),
+        &[BoxShadow {
+            color: with_alpha(s.color, s.glow.alpha * s.opacity),
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: pxf(s.glow.blur / 2.0),
+            spread_radius: pxf(s.glow.spread),
+            inset: false,
+        }],
+    );
+    for (share, color) in star_rings(s.color, t.core) {
+        let r = d * f64::from(share);
+        window.paint_quad(fill(disc(r), with_alpha(color, s.opacity)).corner_radii(pxf(r)));
+    }
+}
+
+/// The end of a line that goes to a hidden branch: it fades out.
+fn paint_fade(window: &mut Window, map: Mapping, l: &LinePlan, width: f64, color: Hsla) {
+    let Some((top, bottom)) = l.fade else {
+        return;
+    };
     let mut b = PathBuilder::stroke(pxf(width));
+    b.move_to(map.graph_point(top));
+    b.line_to(map.graph_point(bottom));
+    if let Ok(path) = b.build() {
+        window.paint_path(path, faded_out(color));
+    }
+}
+
+/// `color` at the top, nothing at the bottom.
+fn faded_out(color: Hsla) -> Background {
+    linear_gradient(
+        180.0,
+        linear_color_stop(color, 0.0),
+        linear_color_stop(Hsla { a: 0.0, ..color }, 1.0),
+    )
+}
+
+/// The arrow towards a star out of view, on a ground that keeps it off the lines.
+fn paint_arrow(window: &mut Window, map: Mapping, arrow: &ArrowPlan, t: &Theme) {
+    let r = ARROW_RADIUS;
+    let ground = Bounds::new(
+        map.at(arrow.x - r, arrow.y - r),
+        size(pxf(2.0 * r), pxf(2.0 * r)),
+    );
+    window.paint_quad(fill(ground, t.bg).corner_radii(pxf(r)));
+    let (wide, high) = gm::ARROW;
+    let wide = if arrow.right { wide } else { -wide };
+    let mut head = PathBuilder::fill();
+    head.add_polygon(
+        &[
+            map.at(arrow.x - wide / 2.0, arrow.y - high / 2.0),
+            map.at(arrow.x + wide / 2.0, arrow.y),
+            map.at(arrow.x - wide / 2.0, arrow.y + high / 2.0),
+        ],
+        true,
+    );
+    if let Ok(path) = head.build() {
+        window.paint_path(path, with_alpha(arrow.color, arrow.alpha));
+    }
+}
+
+/// Strokes a line, dashed when `dash` has the dash and the gap.
+fn paint_path(
+    window: &mut Window,
+    map: Mapping,
+    path: &[PathCommand],
+    width: f64,
+    dash: Option<(f64, f64)>,
+    color: impl Into<Background>,
+) {
+    if path.is_empty() {
+        return;
+    }
+    let mut b = PathBuilder::stroke(pxf(width));
+    if let Some((dash, gap)) = dash {
+        b = b.dash_array(&[pxf(dash), pxf(gap)]);
+    }
     for cmd in path {
         match *cmd {
             PathCommand::MoveTo(p) => b.move_to(map.graph_point(p)),
@@ -219,40 +253,5 @@ fn paint_path(window: &mut Window, map: Mapping, path: &[PathCommand], width: f6
     }
     if let Ok(path) = b.build() {
         window.paint_path(path, color);
-    }
-}
-
-/// A dashed straight line with butt caps (`stroke-dasharray`).
-fn paint_dashed(window: &mut Window, map: Mapping, line: &DashedLine) {
-    let mut b =
-        PathBuilder::stroke(pxf(line.width)).dash_array(&[pxf(line.dash.0), pxf(line.dash.1)]);
-    b.move_to(map.graph_point(line.from));
-    b.line_to(map.graph_point(line.to));
-    if let Ok(path) = b.build() {
-        window.paint_path(path, Hsla::from(line.color));
-    }
-}
-
-/// A horizontal dashed line with round caps: each dash is a capsule `dash + width` long.
-fn paint_capsule_dashes(window: &mut Window, map: Mapping, line: &DashedLine) {
-    let (dash, gap) = line.dash;
-    let period = dash + gap;
-    if period <= 0.0 {
-        return;
-    }
-    let (x0, x1) = (line.from.x.min(line.to.x), line.from.x.max(line.to.x));
-    let w = line.width;
-    let mut x = x0;
-    while x < x1 {
-        let end = (x + dash).min(x1);
-        let origin = map.at(x - w / 2.0, line.from.y - w / 2.0);
-        window.paint_quad(
-            fill(
-                Bounds::new(origin, size(pxf(end - x + w), pxf(w))),
-                Hsla::from(line.color),
-            )
-            .corner_radii(pxf(w / 2.0)),
-        );
-        x += period;
     }
 }

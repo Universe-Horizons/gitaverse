@@ -35,6 +35,7 @@ use crate::state::FileArea;
 use crate::types::{
     Author, BranchRef, Churn, Commit, FileChange, FileStat, Hunk, Lane, Stash, WipFile,
 };
+use crate::worktrees::{Worktree, WorktreeLoss, WorktreeSource};
 
 /// A failure, already rendered to a user-facing sentence (TS `BridgeError`).
 ///
@@ -553,6 +554,60 @@ pub enum RepoOp {
     Undo,
     /// `redo`.
     Redo,
+    /// Adds a worktree (Rust addition, F-066, like the other worktree operations).
+    WorktreeAdd {
+        /// Its folder.
+        path: String,
+        /// What it checks out.
+        source: WorktreeSource,
+    },
+    /// Removes a worktree: its folder is deleted.
+    WorktreeRemove {
+        /// Its folder.
+        path: String,
+        /// Delete changed and new files too; without it git refuses when there are some.
+        force: bool,
+        /// Delete its branch as well.
+        delete_branch: bool,
+        /// Delete the branch even when only it holds some commits.
+        force_delete_branch: bool,
+        /// The [`fingerprint`](WorktreeLoss::fingerprint) of the loss that was agreed to: with
+        /// another one by then, nothing is removed.
+        agreed: String,
+    },
+    /// Locks a worktree, so that git neither removes nor cleans it up.
+    WorktreeLock {
+        /// Its folder.
+        path: String,
+        /// Why.
+        reason: Option<String>,
+    },
+    /// Unlocks a worktree.
+    WorktreeUnlock {
+        /// Its folder.
+        path: String,
+    },
+    /// Makes git forget missing worktrees.
+    WorktreePrune {
+        /// Their folders: no other one is forgotten.
+        paths: Vec<String>,
+    },
+}
+
+impl RepoOp {
+    /// The operation may add, remove or change worktrees.
+    pub(crate) fn touches_worktrees(&self) -> bool {
+        matches!(
+            self,
+            Self::WorktreeAdd { .. }
+                | Self::WorktreeRemove { .. }
+                | Self::WorktreeLock { .. }
+                | Self::WorktreeUnlock { .. }
+                | Self::WorktreePrune { .. }
+                | Self::Undo
+                | Self::Redo
+        )
+    }
 }
 
 /// The outcome of [`GitBridge::run`] (TS `OpOutcome`).
@@ -842,6 +897,14 @@ fn folder_repos_unsupported() -> BridgeError {
     }
 }
 
+/// The error of the worktree methods a backend does not implement (Rust addition, F-066).
+fn worktrees_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Worktrees need the desktop app.".to_owned(),
+    }
+}
+
 /// The error of the Architecture methods a backend does not implement (Rust addition, F-197).
 fn architecture_unsupported() -> BridgeError {
     BridgeError {
@@ -966,6 +1029,65 @@ pub trait GitBridge: Send + Sync {
         op: RepoOp,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<OpOutcome>>;
+    /// The worktrees of the repository, without their changes (Rust addition, F-066).
+    fn worktrees(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<Worktree>>> {
+        let _ = (repo_id, opts);
+        Box::pin(std::future::ready(Err(worktrees_unsupported())))
+    }
+    /// The number of changed files in each of the worktrees `paths`, read side by side; `None`
+    /// for one that can't be read (Rust addition, F-066).
+    fn worktree_changes(
+        &self,
+        repo_id: String,
+        paths: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Vec<Option<u32>>> {
+        let _ = (repo_id, opts);
+        Box::pin(std::future::ready(vec![None; paths.len()]))
+    }
+    /// What removing the worktree `path` loses (Rust addition, F-066).
+    fn worktree_loss(
+        &self,
+        repo_id: String,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<WorktreeLoss>> {
+        let _ = (repo_id, path, opts);
+        Box::pin(std::future::ready(Err(worktrees_unsupported())))
+    }
+    /// Whether the worktree in the folder `path` is gone for sure: the folder isn't there, or no
+    /// longer connected to a repository. `false` when that can't be told (Rust addition, F-066).
+    fn worktree_gone(&self, path: String, opts: CallOptions) -> BoxFuture<'static, bool> {
+        let _ = (path, opts);
+        Box::pin(std::future::ready(false))
+    }
+    /// Where the worktree `was`, which is gone from its folder, is now; `None` when it was
+    /// removed, or when that can't be told. `main` is the main folder, which knows its worktrees
+    /// (Rust addition, F-066).
+    fn worktree_moved(
+        &self,
+        was: Worktree,
+        main: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Option<String>> {
+        let _ = (was, main, opts);
+        Box::pin(std::future::ready(None))
+    }
+    /// `path` when nothing is there and it is not one of `taken`, else the first of `path-2`,
+    /// `path-3`, ... that is free (Rust addition, F-066).
+    fn free_folder(
+        &self,
+        path: String,
+        taken: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<String>> {
+        let _ = (path, taken, opts);
+        Box::pin(std::future::ready(Err(worktrees_unsupported())))
+    }
     /// Answers a credential prompt.
     fn respond_credential(
         &self,

@@ -14,7 +14,8 @@
 //! as the font's weight 400 (`assets/icons/draw_tools.py` draws them). So are four kinds of the
 //! Architecture view (`kind_*.svg`, the owner's decision D4 of 2026-12-17): a browser window
 //! for a frontend, a sun for a worker, a cylinder for a database and a bucket for object
-//! storage, drawn from the shapes of the approved mock.
+//! storage, drawn from the shapes of the approved mock. A worktree (`worktree.svg`: two folders,
+//! one behind the other) and the padlock of a locked one (`lock.svg`) are drawn the same way.
 //!
 //! [`Icon`] paints the embedded SVG directly (`svg().data(..)`), so it needs no asset source.
 //! [`Assets`] serves the same files under [`IconName::path`] for GPUI Kit widgets that take
@@ -145,6 +146,7 @@ icon_names! {
     KindFrontend => "kind_frontend",
     KindStorage => "kind_storage",
     KindWorker => "kind_worker",
+    Lock => "lock",
     MoreHoriz => "more_horiz",
     MyLocation => "my_location",
     NavPan => "nav_pan",
@@ -153,6 +155,9 @@ icon_names! {
     North => "north",
     OpenInNew => "open_in_new",
     PaintBucket => "paint_bucket",
+    PanelBottom => "panel_bottom",
+    PanelLeft => "panel_left",
+    PanelRight => "panel_right",
     Person => "person",
     PriorityHigh => "priority_high",
     RadioButtonChecked => "radio_button_checked",
@@ -177,6 +182,7 @@ icon_names! {
     VisibilityOff => "visibility_off",
     Warning => "warning",
     Widgets => "widgets",
+    Worktree => "worktree",
 }
 
 impl IconName {
