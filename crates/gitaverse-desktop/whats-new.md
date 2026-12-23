@@ -36,7 +36,7 @@ Give the graph more room: hide the left panel (**Ctrl+J**), the bottom pane (**C
 
 ### Improved: The history runs from top to bottom
 <!-- id: vertical-history; show: shortcuts; icon: account_tree -->
-Every commit now has a row with its time, author and summary, the newest on top. The branches are lines beside it, with each branch's name at its newest commit: double-click the name to check it out, right-click for its menu, or drag it onto another to merge or rebase.
+Every commit now has a row with its time, author and summary, the newest on top, beside the lines of the branches. Double-click a branch's name to check it out, or drag it onto another to merge; **J** and **K** go to the next older and newer commit, **H** and **L** to the branch beside it.
 
 ### Improved: Branches side by side have different colours
 <!-- id: neighbour-branch-colours; icon: account_tree -->
