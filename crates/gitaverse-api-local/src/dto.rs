@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 
 use gitaverse_api::{JsonValue, MessageDto, TypedArray};
 use gitaverse_application::{
-    AllowedSigner, CommandResult, HooksView, JournalEntry, RecordedMessage, SigningStatus,
-    SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey, Warning, WorktreeFacts,
-    WorktreeLoss,
+    AllowedSigner, CommandResult, HooksView, JournalEntry, RecordedMessage, SetAside,
+    SigningStatus, SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey, Warning,
+    WorktreeFacts, WorktreeLoss,
 };
 use gitaverse_domain::{SignatureStatus, StashRef, Submodule, Worktree, WorktreeFlag};
 use gitaverse_kernel::{DetailValue, Message, MessageParam, REDACTED, redact, redact_value};
@@ -19,9 +19,9 @@ use serde_json::Value;
 
 use crate::schemas::{
     AllowedSignerDto, CommandResultDto, GpgAvailabilityDto, GpgKeyDto, HookInfoDto, HooksViewDto,
-    JournalEntryDto, LostFileDto, SignatureStatusDto, SigningProblemDto, SigningStatusDto,
-    SshKeyDto, SshKeyFileCheckDto, SshKeyFileKindDto, SshKeyFilesDto, StashEntryDto, SubmoduleDto,
-    WarningDto, WorktreeDto, WorktreeFlagDto, WorktreeLossDto,
+    JournalEntryDto, LostFileDto, SetAsideDto, SignatureStatusDto, SigningProblemDto,
+    SigningStatusDto, SshKeyDto, SshKeyFileCheckDto, SshKeyFileKindDto, SshKeyFilesDto,
+    StashEntryDto, SubmoduleDto, WarningDto, WorktreeDto, WorktreeFlagDto, WorktreeLossDto,
 };
 
 /// Deepest nesting [`to_json`] keeps; deeper containers become `"[Truncated]"` (TS
@@ -382,11 +382,23 @@ pub fn worktree(w: &Worktree, facts: &WorktreeFacts) -> WorktreeDto {
         branch: w.branch.as_ref().map(ToString::to_string),
         held_branch: facts.held_branch.as_ref().map(ToString::to_string),
         loose_commits: facts.loose_commits,
+        set_aside: facts
+            .set_aside
+            .clone()
+            .map(|all| all.into_iter().map(set_aside).collect()),
+        foreign: facts.foreign,
         is_bare: w.is_bare,
         is_detached: w.is_detached,
         is_main: w.is_main,
         locked: w.locked.as_ref().map(flag),
         prunable: w.prunable.as_ref().map(flag),
+    }
+}
+
+fn set_aside(s: SetAside) -> SetAsideDto {
+    SetAsideDto {
+        commit: s.commit,
+        files: s.files,
     }
 }
 
@@ -413,6 +425,8 @@ pub fn worktree_loss(l: WorktreeLoss) -> WorktreeLossDto {
         worktrees: l.worktrees,
         has_submodules: l.has_submodules,
         submodule_data: l.submodule_data,
+        set_aside: l.set_aside.into_iter().map(set_aside).collect(),
+        own_config: l.own_config,
         written: l
             .written
             .into_iter()

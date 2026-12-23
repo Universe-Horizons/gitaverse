@@ -704,7 +704,10 @@ fn settings_deeper_in_build_output_are_named_and_those_of_packages_are_not() {
         }
         let l = loss(&s, &wt).await;
         assert_eq!(l.settings, ["build/local/.env", "build/a/b/c/server.pem"]);
-        assert!(l.nested.is_empty() && l.unread.is_empty() && l.ignored.is_empty());
+        // A repository with commits of its own can't be built again.
+        assert_eq!(l.nested, ["build/fetched/lib"]);
+        assert!(l.unread.is_empty() && l.ignored.is_empty());
+        std::fs::remove_dir_all(wt.join("build/fetched")).unwrap();
 
         let said = why(undo(&s).await);
         assert!(
@@ -1235,6 +1238,346 @@ fn cleaning_up_forgets_only_the_named_worktrees() {
         for kept in [pulled_out, cut, back] {
             assert!(kept.join("README.md").exists());
         }
+        s.dispose().await;
+    });
+}
+
+// ---- changes set aside, repositories committed as submodules, folders that aren't ours -------
+
+/// Leaves a rebase in the worktree at `path` in progress that set the uncommitted changes aside.
+fn stop_a_rebase_with_changes(s: &Stack, path: &Path) {
+    let at = text(path);
+    let stopped = s
+        .repo
+        .git_with(
+            &["-C", &at, "rebase", "--autostash", "-x", "false", "HEAD~1"],
+            &GitCallOptions::expect_fail(),
+        )
+        .unwrap();
+    assert_ne!(stopped.code, 0);
+}
+
+#[test]
+fn changes_that_a_rebase_or_a_merge_set_aside_are_named() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("rebase");
+        add_branch(&s, &wt, "topic").await;
+        commit(&s, &wt, "one.txt");
+        std::fs::write(wt.join("README.md"), "MY WORK\n").unwrap();
+        let before = loss(&s, &wt).await;
+        stop_a_rebase_with_changes(&s, &wt);
+        assert!(git(&s, &wt, &["stash", "list"]).is_empty());
+        let l = loss(&s, &wt).await;
+        // No status names the file any more.
+        assert!(l.staged.is_empty() && l.unstaged.is_empty());
+        assert_eq!(l.set_aside.len(), 1);
+        assert_eq!(l.set_aside[0].files, ["README.md"]);
+        assert_ne!(l.fingerprint, before.fingerprint);
+        git(&s, &wt, &["rebase", "--abort"]);
+        assert!(loss(&s, &wt).await.set_aside.is_empty());
+        std::fs::write(wt.join("README.md"), "hello\n").unwrap();
+
+        git(&s, &wt, &["switch", "-qc", "other", "HEAD~1"]);
+        std::fs::write(wt.join("one.txt"), "other\n").unwrap();
+        git(&s, &wt, &["add", "."]);
+        git(&s, &wt, &["commit", "-qm", "other"]);
+        std::fs::write(wt.join("README.md"), "MORE WORK\n").unwrap();
+        let merged = s
+            .repo
+            .git_with(
+                &["-C", &text(&wt), "merge", "--autostash", "topic"],
+                &GitCallOptions::expect_fail(),
+            )
+            .unwrap();
+        assert_ne!(merged.code, 0);
+        let l = loss(&s, &wt).await;
+        assert_eq!(l.conflicted, ["one.txt"]);
+        assert_eq!(l.set_aside[0].files, ["README.md"]);
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn changes_that_a_missing_worktree_set_aside_are_named() {
+    block(async {
+        let (s, dir) = open().await;
+        // One path that git keeps relative to its own files, too.
+        for (name, relative) in [("gone", "false"), ("gone ñ", "true")] {
+            s.git(&["config", "worktree.useRelativePaths", relative]);
+            let wt = dir.join(name);
+            add_detached(&s, &wt).await;
+            commit(&s, &wt, "one.txt");
+            std::fs::write(wt.join("README.md"), "MY WORK\n").unwrap();
+            stop_a_rebase_with_changes(&s, &wt);
+            std::fs::remove_dir_all(&wt).unwrap();
+            let l = loss(&s, &wt).await;
+            assert!(l.missing);
+            assert_eq!(l.set_aside.len(), 1, "{name}");
+            assert_eq!(l.set_aside[0].files, ["README.md"]);
+            let o = CallOptions::default();
+            let listed = s.services.worktree.list(&s.session, &o).await.unwrap();
+            let row = listed
+                .iter()
+                .find(|w| w.path.as_str() == text(&wt))
+                .unwrap();
+            let facts = s.services.worktree.facts(&s.session, row, &o).await;
+            assert_eq!(facts.set_aside, Some(l.set_aside));
+        }
+        s.dispose().await;
+    });
+}
+
+/// Commits the repository at `inner` in the worktree at `wt` as `git add` does it: as a submodule
+/// whose history is in the folder itself.
+fn commit_repository(s: &Stack, wt: &Path, inner: &str) {
+    clone_into(s, &wt.join(inner));
+    git(s, wt, &["add", inner]);
+    git(s, wt, &["commit", "-qm", "inner"]);
+}
+
+#[test]
+fn a_repository_that_is_committed_as_a_submodule_is_named() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("holder");
+        add_branch(&s, &wt, "holder").await;
+        commit_repository(&s, &wt, "inner");
+        let l = loss(&s, &wt).await;
+        // Nothing is changed, and git refuses without force all the same.
+        assert!(l.unstaged.is_empty() && l.has_submodules && !l.submodule_data);
+        assert_eq!(l.nested, ["inner"]);
+        // The same with a `.gitmodules` file.
+        std::fs::write(
+            wt.join(".gitmodules"),
+            "[submodule \"inner\"]\n\tpath = inner\n\turl = ../inner\n",
+        )
+        .unwrap();
+        git(&s, &wt, &["add", ".gitmodules"]);
+        git(&s, &wt, &["commit", "-qm", "modules"]);
+        let l = loss(&s, &wt).await;
+        assert_eq!(l.nested, ["inner"]);
+        expect_ok(
+            s.services
+                .worktree
+                .remove(&s.session, &agreed(&wt, &l), &ro())
+                .await,
+        );
+        assert!(!wt.exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn what_is_in_a_submodule_is_named_whatever_git_was_told_about_it() {
+    block(async {
+        let (s, dir) = open().await;
+        let lib = dir.join("lib-origin");
+        clone_into(&s, &lib);
+        std::fs::write(lib.join(".gitignore"), ".env\n").unwrap();
+        git(&s, &lib, &["add", "."]);
+        git(&s, &lib, &["commit", "-qm", "ignore"]);
+        let wt = dir.join("shop");
+        add_branch(&s, &wt, "shop").await;
+        git(
+            &s,
+            &wt,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "--quiet",
+                "add",
+                &text(&lib),
+                "libs/lib",
+            ],
+        );
+        git(
+            &s,
+            &wt,
+            &[
+                "config",
+                "-f",
+                ".gitmodules",
+                "submodule.libs/lib.ignore",
+                "all",
+            ],
+        );
+        git(&s, &wt, &["add", "."]);
+        git(&s, &wt, &["commit", "-qm", "lib"]);
+        let clean = loss(&s, &wt).await;
+        assert!(clean.has_submodules && clean.submodule_data);
+        assert!(clean.unstaged.is_empty() && clean.settings.is_empty() && clean.nested.is_empty());
+
+        std::fs::write(wt.join("libs/lib/own.txt"), "MY WORK\n").unwrap();
+        std::fs::write(wt.join("libs/lib/new.txt"), "MY WORK\n").unwrap();
+        std::fs::write(wt.join("libs/lib/.env"), "KEY=1\n").unwrap();
+        let named = |l: &WorktreeLoss| {
+            assert_eq!(l.unstaged, ["libs/lib/own.txt"]);
+            assert_eq!(l.untracked, ["libs/lib/new.txt"]);
+            assert_eq!(l.settings, ["libs/lib/.env"]);
+        };
+        let seen = loss(&s, &wt).await;
+        named(&seen);
+        // Without that setting git reports the folder itself too: it is not named twice.
+        git(&s, &wt, &["config", "submodule.libs/lib.ignore", "none"]);
+        named(&loss(&s, &wt).await);
+        // Going on writing in the submodule asks again.
+        std::fs::write(wt.join("libs/lib/own.txt"), "MORE OF MY WORK\n").unwrap();
+        expect_err(
+            s.services
+                .worktree
+                .remove(&s.session, &agreed(&wt, &seen), &ro())
+                .await,
+            ErrorCode::Stale,
+        );
+        assert!(wt.join("libs/lib/own.txt").exists());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn build_folders_below_other_ignored_ones_are_searched() {
+    block(async {
+        let (s, dir) = open().await;
+        std::fs::write(s.repo.path().join(".gitignore"), "tools/\nout/\n").unwrap();
+        s.git(&["commit", "-qam", "ignore"]);
+        let wt = dir.join("deep");
+        add_branch(&s, &wt, "deep").await;
+        for file in ["tools/build/.env", "tools/node_modules/tls/server.key"] {
+            let file = wt.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x\n").unwrap();
+        }
+        clone_into(&s, &wt.join("tools/dist/clone"));
+        clone_into(&s, &wt.join("out/a/clone"));
+        let mut l = loss(&s, &wt).await;
+        l.nested.sort();
+        assert_eq!(l.settings, ["tools/build/.env"]);
+        assert_eq!(l.nested, ["out/a/clone", "tools/dist/clone"]);
+        assert_eq!(l.ignored, ["tools/"]);
+        assert_eq!(l.build, ["out/"]);
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn another_repository_in_the_place_of_a_worktree_is_not_taken_for_it() {
+    block(async {
+        let (s, dir) = open().await;
+        let o = CallOptions::default();
+        let wt = dir.join("wt");
+        add_branch(&s, &wt, "login").await;
+        let foreign = async || {
+            let listed = s.services.worktree.list(&s.session, &o).await.unwrap();
+            let row = listed.iter().find(|w| w.path.as_str() == text(&wt));
+            let facts = s.services.worktree.facts(&s.session, row.unwrap(), &o);
+            facts.await.foreign
+        };
+        assert!(!foreign().await);
+        std::fs::remove_dir_all(&wt).unwrap();
+        clone_into(&s, &wt);
+        assert!(foreign().await);
+        let read = s.services.worktree.loss(&s.session, &text(&wt), &o).await;
+        let e = read.unwrap_err();
+        assert_eq!(e.code(), ErrorCode::PreconditionFailed);
+        assert!(e.message().fallback.contains("another repository"));
+        // The same for a worktree of that other repository.
+        std::fs::remove_dir_all(&wt).unwrap();
+        let other = dir.join("other");
+        clone_into(&s, &other);
+        git(
+            &s,
+            &other,
+            &["worktree", "add", "-q", "-b", "x", &text(&wt)],
+        );
+        assert!(foreign().await);
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_not_forgotten() {
+    use std::os::unix::fs::PermissionsExt as _;
+    block(async {
+        let (s, dir) = open().await;
+        let (closed, cut) = (dir.join("closed"), dir.join("cut"));
+        add_branch(&s, &closed, "closed").await;
+        add_branch(&s, &cut, "cut").await;
+        std::fs::write(closed.join("README.md"), "staged\n").unwrap();
+        git(&s, &closed, &["add", "."]);
+        std::fs::remove_file(cut.join(".git")).unwrap();
+        let allow = |mode| {
+            std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o000);
+        // Git itself takes the closed one for missing: alone, and together with a missing one.
+        let mut refused = Vec::new();
+        for named in [&closed, &cut] {
+            let named = [text(named)];
+            refused.push(s.services.worktree.prune(&s.session, &named, &ro()).await);
+        }
+        allow(0o755);
+        for r in refused {
+            let e = expect_err(r, ErrorCode::PreconditionFailed);
+            assert!(e.message().fallback.contains("closed can't be read"));
+        }
+        assert_eq!(git(&s, &closed, &["status", "--short"]), "M  README.md");
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn a_missing_worktree_is_forgotten_in_the_way_that_deletes_nothing() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("on a disk");
+        add_branch(&s, &wt, "disk").await;
+        std::fs::remove_dir_all(&wt).unwrap();
+        let seen = loss(&s, &wt).await;
+        assert!(seen.missing);
+        // Git writes down what it is called with.
+        let calls = dir.join("calls");
+        s.git(&["config", "--global", "trace2.eventTarget", &text(&calls)]);
+        expect_ok(
+            s.services
+                .worktree
+                .remove(&s.session, &agreed(&wt, &seen), &ro())
+                .await,
+        );
+        assert!(known(&s).is_empty());
+        let calls = std::fs::read_to_string(&calls).unwrap();
+        let removals: Vec<&str> = calls
+            .lines()
+            .filter(|l| l.contains("\"event\":\"start\"") && l.contains("\"remove\""))
+            .collect();
+        assert!(
+            !removals.is_empty() && removals.iter().all(|l| l.contains("never-delete")),
+            "{removals:?}"
+        );
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn git_settings_of_one_worktree_are_named() {
+    block(async {
+        let (s, dir) = open().await;
+        s.git(&["config", "extensions.worktreeConfig", "true"]);
+        s.git(&["config", "--worktree", "user.email", "main@example.com"]);
+        let wt = dir.join("work");
+        add_branch(&s, &wt, "work").await;
+        // Git copied the ones of the main folder.
+        assert!(!loss(&s, &wt).await.own_config);
+        git(
+            &s,
+            &wt,
+            &["config", "--worktree", "user.email", "work@example.com"],
+        );
+        assert!(loss(&s, &wt).await.own_config);
+        assert!(why(undo(&s).await).contains("has Git settings of its own"));
+        std::fs::remove_dir_all(&wt).unwrap();
+        assert!(loss(&s, &wt).await.own_config);
         s.dispose().await;
     });
 }

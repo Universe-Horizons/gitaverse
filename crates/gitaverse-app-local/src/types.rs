@@ -823,6 +823,11 @@ pub struct WorktreeFacts {
     /// For a worktree on no branch whose folder is gone: the commits that nothing else holds,
     /// which go when git forgets it.
     pub loose_commits: Option<u32>,
+    /// For a worktree whose folder is gone or not connected: the changes that a rebase or a merge
+    /// in it set aside, which go when git forgets it; `None` when that can't be read.
+    pub set_aside: Option<Vec<SetAside>>,
+    /// Another repository stands in its folder.
+    pub foreign: bool,
 }
 
 /// What is lost when a worktree is removed
@@ -873,11 +878,25 @@ pub struct WorktreeLoss {
     pub has_submodules: bool,
     /// The repositories of its submodules are stored with it: their own commits go too.
     pub submodule_data: bool,
+    /// Changes that `--autostash` took out of the folder and keeps with the worktree alone.
+    pub set_aside: Vec<SetAside>,
+    /// It has git settings that hold for it alone (`config.worktree`), which no undo brings back.
+    pub own_config: bool,
     /// The files that are named above, as they were then, by path.
     pub written: Vec<LostFile>,
     /// A short mark of all of it, build output apart: what
     /// [`agreed`](WorktreeRemoveParams::agreed) is compared with.
     pub fingerprint: String,
+}
+
+/// Changes that a rebase or a merge with `--autostash` put into a commit that only the worktree's
+/// git directory names, until the operation ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetAside {
+    /// The commit.
+    pub commit: String,
+    /// The changed files in it.
+    pub files: Vec<String>,
 }
 
 /// A file that goes with a worktree: its size and the time tell whether somebody went on writing

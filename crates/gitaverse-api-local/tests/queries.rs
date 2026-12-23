@@ -338,6 +338,8 @@ fn map_the_ports_records_to_dtos() {
                     branch: Some("refs/heads/main".to_owned()),
                     held_branch: None,
                     loose_commits: None,
+                    set_aside: None,
+                    foreign: false,
                     is_bare: false,
                     is_detached: false,
                     is_main: true,
@@ -350,6 +352,8 @@ fn map_the_ports_records_to_dtos() {
                     branch: None,
                     held_branch: None,
                     loose_commits: None,
+                    set_aside: Some(Vec::new()),
+                    foreign: false,
                     is_bare: false,
                     is_detached: true,
                     is_main: false,
@@ -363,7 +367,7 @@ fn map_the_ports_records_to_dtos() {
         assert_eq!(
             serde_json::to_value(&w[1]).unwrap(),
             json!({ "path": "/wt/one", "isBare": false, "isDetached": true, "isMain": false,
-                    "locked": { "reason": "busy" }, "prunable": {} })
+                    "setAside": [], "locked": { "reason": "busy" }, "prunable": {} })
         );
         let s = must(
             rig.client

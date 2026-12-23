@@ -32,16 +32,17 @@ use crate::types::{
     HooksEnabledParams, HooksEnabledResult, HooksPathParams, HooksPathResult, HunkSelectionParams,
     IgnoreAddParams, IgnoreAddResult, IgnoreFile, LocalPathList, LocalResetMode, ResetParams,
     ResetResult, RestoreFromCommitParams, RevertHunkFromCommitParams, RevertParams, RevertResult,
-    SelectedHunkParams, SetUpstreamParams, SetUpstreamResult, StageHunksParams, StagePathsParams,
-    StashApplyParams, StashApplyPathsParams, StashApplyResult, StashDropParams, StashDropResult,
-    StashPushParams, StashPushResult, StashRenameParams, StashRenameResult, StopTrackingParams,
-    SubmoduleAddParams, SubmoduleInitParams, SubmoduleInitResult, SubmoduleRemoveParams,
-    SubmoduleResult, SubmoduleUpdateParams, TagCreateParams, TagDeleteParams, TagDeleteResult,
-    TagMoveParams, TagMoveResult, TagRenameParams, TagResult, WorktreeAddParams, WorktreeAddResult,
-    WorktreeChanges, WorktreeFacts, WorktreeLockParams, WorktreeLockResult, WorktreeLoss,
-    WorktreePathParams, WorktreePruneParams, WorktreeRemoveParams, WorktreeRemoveResult,
+    SelectedHunkParams, SetAside, SetUpstreamParams, SetUpstreamResult, StageHunksParams,
+    StagePathsParams, StashApplyParams, StashApplyPathsParams, StashApplyResult, StashDropParams,
+    StashDropResult, StashPushParams, StashPushResult, StashRenameParams, StashRenameResult,
+    StopTrackingParams, SubmoduleAddParams, SubmoduleInitParams, SubmoduleInitResult,
+    SubmoduleRemoveParams, SubmoduleResult, SubmoduleUpdateParams, TagCreateParams,
+    TagDeleteParams, TagDeleteResult, TagMoveParams, TagMoveResult, TagRenameParams, TagResult,
+    WorktreeAddParams, WorktreeAddResult, WorktreeChanges, WorktreeFacts, WorktreeLockParams,
+    WorktreeLockResult, WorktreeLoss, WorktreePathParams, WorktreePruneParams,
+    WorktreeRemoveParams, WorktreeRemoveResult,
 };
-use crate::worktree_loss::{WorktreeReader, held_branch};
+use crate::worktree_loss::{WorktreeReader, held_branch, is_foreign};
 
 /// What every local service needs (TS `LocalServiceDeps`).
 #[derive(Clone)]
@@ -1178,9 +1179,11 @@ impl fmt::Debug for WorktreeService {
 
 fn reader(session: &RepositorySession) -> WorktreeReader<'_> {
     WorktreeReader {
+        repo: &session.info,
         discovery: session.engine.discovery.as_ref(),
         status: session.engine.status.as_ref(),
         log: session.engine.log.as_ref(),
+        diff: session.engine.diff.as_ref(),
     }
 }
 
@@ -1239,15 +1242,31 @@ impl WorktreeService {
     ) -> WorktreeFacts {
         let mut facts = WorktreeFacts {
             held_branch: held_branch(self.fs.as_ref(), wt, o).await,
-            loose_commits: None,
+            foreign: is_foreign(self.fs.as_ref(), &session.info, wt, o).await,
+            ..WorktreeFacts::default()
         };
-        if let (Some(_), None, Some(head)) = (&wt.prunable, &wt.branch, &wt.head) {
-            facts.loose_commits = reader(session)
-                .lost_commits(&session.info, head, None, o)
-                .await
-                .ok();
+        if wt.prunable.is_none() {
+            return facts;
         }
+        let reader = reader(session);
+        if let (None, Some(head)) = (&wt.branch, &wt.head) {
+            facts.loose_commits = reader.lost_commits(head, None, o).await.ok();
+        }
+        facts.set_aside = self.set_aside_by_missing(reader, wt, o).await.ok();
         facts
+    }
+
+    async fn set_aside_by_missing(
+        &self,
+        reader: WorktreeReader<'_>,
+        wt: &Worktree,
+        o: &CallOptions,
+    ) -> Result<Vec<SetAside>> {
+        let fs = self.fs.as_ref();
+        match reader.git_dir_of_missing(fs, wt, o).await? {
+            Some(git_dir) => reader.set_aside(fs, reader.repo, &git_dir, o).await,
+            None => Ok(Vec::new()),
+        }
     }
 
     /// What is lost when the worktree at `path` is removed. Reads only.
@@ -1271,9 +1290,7 @@ impl WorktreeService {
                 "No such worktree.",
             );
         };
-        reader(session)
-            .loss(self.fs.as_ref(), &session.info, &listed, wt, o)
-            .await
+        reader(session).loss(self.fs.as_ref(), &listed, wt, o).await
     }
 
     /// Adds a worktree at a native absolute path.

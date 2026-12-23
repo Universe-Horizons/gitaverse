@@ -17,7 +17,7 @@ use gitaverse_api::JsonValue;
 use gitaverse_api_local::{UndoEntriesResult, dto};
 use gitaverse_application::{
     AllowedSigner, CommandResult, EntryStatus, GpgAvailability, HooksView, JournalEntry,
-    RecordedHead, RecordedMessage, RecordedState, SigningProblem, SigningProblemCode,
+    RecordedHead, RecordedMessage, RecordedState, SetAside, SigningProblem, SigningProblemCode,
     SigningStatus, SigningStatusFormat, SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey,
     Warning, WorktreeFacts,
 };
@@ -438,10 +438,20 @@ fn worktree_facts_that_git_does_not_list_are_added() {
     let facts = WorktreeFacts {
         held_branch: Some(RefName::parse("refs/heads/topic").unwrap()),
         loose_commits: Some(2),
+        set_aside: Some(vec![SetAside {
+            commit: "c1".to_owned(),
+            files: vec!["cart.txt".to_owned()],
+        }]),
+        foreign: true,
     };
     let v = serde_json::to_value(dto::worktree(&w, &facts)).unwrap();
     assert_eq!(v["heldBranch"], json!("refs/heads/topic"));
     assert_eq!(v["looseCommits"], json!(2));
+    assert_eq!(
+        v["setAside"],
+        json!([{ "commit": "c1", "files": ["cart.txt"] }])
+    );
+    assert_eq!(v["foreign"], json!(true));
 }
 
 #[test]

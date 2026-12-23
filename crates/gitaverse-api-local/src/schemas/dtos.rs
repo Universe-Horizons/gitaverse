@@ -296,6 +296,16 @@ pub struct WorktreeFlagDto {
     pub reason: Option<String>,
 }
 
+/// Changes that a rebase or a merge with `--autostash` put into a commit that only the worktree
+/// keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetAsideDto {
+    /// The commit.
+    pub commit: String,
+    /// The changed files in it.
+    pub files: Vec<String>,
+}
+
 /// A worktree (TS `WorktreeDto`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -315,6 +325,13 @@ pub struct WorktreeDto {
     /// For a prunable worktree on no branch: the commits that nothing else holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loose_commits: Option<u32>,
+    /// For a prunable worktree: the changes that a rebase or a merge in it set aside; absent
+    /// when that can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_aside: Option<Vec<SetAsideDto>>,
+    /// Another repository stands in its folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub foreign: bool,
     /// A bare repository.
     pub is_bare: bool,
     /// HEAD detached.
@@ -471,6 +488,10 @@ pub struct WorktreeLossDto {
     pub has_submodules: bool,
     /// The repositories of its submodules are stored with it and go too.
     pub submodule_data: bool,
+    /// Changes that a rebase or a merge set aside and that only the worktree keeps.
+    pub set_aside: Vec<SetAsideDto>,
+    /// It has git settings that hold for it alone.
+    pub own_config: bool,
     /// The files that are named above, as they were then.
     pub written: Vec<LostFileDto>,
     /// A short mark of all of it, build output apart: `agreed` of `worktree.remove`.

@@ -14,7 +14,9 @@ use gitaverse_app_commands::{
 use gitaverse_domain::{
     ChangeArea, Oid, RefName, RepositoryOperationState, Worktree, WorktreeFlag,
 };
-use gitaverse_kernel::{AppError, BoxFuture, CancellationToken, ErrorCode, Message, Result};
+use gitaverse_kernel::{
+    AppError, BoxFuture, CallOptions, CancellationToken, ErrorCode, Message, Result,
+};
 use gitaverse_ports::{
     BranchDeleteOptions, ExpectedOld, FileSystemPort, Pathspec, UpdatableRef, WorktreeAddOptions,
     WorktreeRemoveOptions,
@@ -103,9 +105,11 @@ async fn linked_worktree(ctx: &CommandContext, path: &str) -> Result<Worktree> {
 
 fn reader(ctx: &CommandContext) -> WorktreeReader<'_> {
     WorktreeReader {
+        repo: ctx.info(),
         discovery: ctx.engine.discovery.as_ref(),
         status: ctx.engine.status.as_ref(),
         log: ctx.engine.log.as_ref(),
+        diff: ctx.engine.diff.as_ref(),
     }
 }
 
@@ -157,7 +161,7 @@ fn worth_keeping(loss: &WorktreeLoss) -> Option<(String, &'static str)> {
     if let Some(operation) = operation {
         return Some((format!("has {operation} in progress"), "worktreeDirty"));
     }
-    if loss.files().next().is_some() {
+    if loss.files().next().is_some() || !loss.set_aside.is_empty() {
         return Some(("has changed files".to_owned(), "worktreeDirty"));
     }
     if loss.commits > 0 {
@@ -171,6 +175,9 @@ fn worth_keeping(loss: &WorktreeLoss) -> Option<(String, &'static str)> {
             "holds the repositories of its submodules".to_owned(),
             "worktreeSettings",
         ));
+    }
+    if loss.own_config {
+        return Some(("has Git settings of its own".to_owned(), "worktreeSettings"));
     }
     loss.settings
         .first()
@@ -187,9 +194,7 @@ async fn expect_nothing_lost(
     listed: &[Worktree],
     wt: &Worktree,
 ) -> Result<()> {
-    let read = reader(ctx)
-        .loss(fs, ctx.info(), listed, wt, &ctx.call_options())
-        .await;
+    let read = reader(ctx).loss(fs, listed, wt, &ctx.call_options()).await;
     let loss = match read {
         Ok(loss) => loss,
         // An engine that can't tell: what git protects is protected.
@@ -572,7 +577,7 @@ async fn doomed_branch(
     };
     if !p.force_delete_branch {
         let commits = reader(ctx)
-            .lost_commits(ctx.info(), &found.oid, Some(branch), &ctx.call_options())
+            .lost_commits(&found.oid, Some(branch), &ctx.call_options())
             .await?;
         if commits > 0 {
             return Err(local_error(
@@ -635,6 +640,22 @@ fn expect_holds_none(listed: &[Worktree], wt: &Worktree) -> Result<()> {
     .with_detail("inner", inner))
 }
 
+/// Makes git forget `wt`, whose folder isn't there, in the way that can't delete a file when it
+/// comes back in the last moment (a disk that is connected again).
+async fn forget_missing(
+    ctx: &CommandContext,
+    fs: &dyn FileSystemPort,
+    wt: &Worktree,
+) -> Result<()> {
+    let o = ctx.call_options();
+    let Err(e) = ctx.engine.worktree.forget(ctx.info(), &wt.path, &o).await else {
+        return Ok(());
+    };
+    let path = wt.path.as_str();
+    let there = fs.stat(Path::new(path), &o).await?.is_some();
+    Err(if there { back_again(path) } else { e })
+}
+
 async fn unlock_and_remove(ctx: &CommandContext, wt: &Worktree, force: bool) -> Result<()> {
     if wt.locked.is_some() {
         ctx.engine
@@ -671,19 +692,16 @@ impl WorktreeRemoveHandler {
     ) -> Result<()> {
         expect_unlocked(wt)?;
         let loss = reader(ctx)
-            .loss(
-                self.fs.as_ref(),
-                ctx.info(),
-                listed,
-                wt,
-                &ctx.call_options(),
-            )
+            .loss(self.fs.as_ref(), listed, wt, &ctx.call_options())
             .await?;
         if loss.fingerprint != agreed {
             return Err(changed_since(
                 "The folder changed after you were asked, so it was not removed.",
                 wt.path.as_str(),
             ));
+        }
+        if loss.missing {
+            return forget_missing(ctx, self.fs.as_ref(), wt).await;
         }
         ctx.engine
             .worktree
@@ -1157,22 +1175,74 @@ fn is_forgettable(wt: &Worktree) -> bool {
     !wt.is_main && wt.prunable.is_some() && wt.locked.is_none()
 }
 
-/// Refuses while a worktree that `agreed` does not name could be forgotten too.
-fn expect_no_others(listed: &[Worktree], agreed: &[String]) -> Result<()> {
-    let named = |wt: &Worktree| agreed.iter().any(|p| same_path(wt.path.as_str(), p));
-    match listed.iter().find(|wt| is_forgettable(wt) && !named(wt)) {
-        None => Ok(()),
-        Some(other) => Err(changed_since(
-            "Another worktree went missing after you were asked, so none was forgotten.",
-            other.path.as_str(),
-        )),
+/// What is at the place of a worktree that git calls missing.
+enum Folder {
+    /// Nothing.
+    Gone,
+    /// The folder, without its `.git` file.
+    Unlinked,
+    /// The folder with its `.git` file: it came back.
+    Linked,
+    /// The folder, and it can't be read. Git takes that for a missing one.
+    Unreadable,
+}
+
+async fn folder_state(fs: &dyn FileSystemPort, path: &str, o: &CallOptions) -> Result<Folder> {
+    let path = Path::new(path);
+    if fs.stat(path, o).await?.is_none() {
+        return Ok(Folder::Gone);
     }
+    match fs.stat(&path.join(".git"), o).await {
+        Ok(None) => Ok(Folder::Unlinked),
+        Ok(Some(_)) => Ok(Folder::Linked),
+        Err(e) if matches!(e.code(), ErrorCode::Cancelled | ErrorCode::Timeout) => Err(e),
+        Err(_) => Ok(Folder::Unreadable),
+    }
+}
+
+fn unreadable(path: &str) -> AppError {
+    local_error(
+        ErrorCode::PreconditionFailed,
+        "local.worktree.unreadable",
+        format!(
+            "The folder of {} can't be read, so nothing was forgotten. Git would forget that \
+             worktree too, with what is staged in it.",
+            folder_name(path)
+        ),
+    )
+    .with_detail("path", path)
 }
 
 /// `worktree.prune`: not undoable (the administrative data of missing worktrees is gone).
 pub(crate) struct WorktreePruneHandler {
     /// Looks at the folders.
     pub(crate) fs: Arc<dyn FileSystemPort>,
+}
+
+impl WorktreePruneHandler {
+    /// Refuses while a worktree that `agreed` does not name could be forgotten too.
+    async fn expect_no_others(
+        &self,
+        listed: &[Worktree],
+        agreed: &[String],
+        o: &CallOptions,
+    ) -> Result<()> {
+        let named = |wt: &Worktree| agreed.iter().any(|p| same_path(wt.path.as_str(), p));
+        let Some(other) = listed.iter().find(|wt| is_forgettable(wt) && !named(wt)) else {
+            return Ok(());
+        };
+        let path = other.path.as_str();
+        if matches!(
+            folder_state(self.fs.as_ref(), path, o).await,
+            Ok(Folder::Unreadable) | Err(_)
+        ) {
+            return Err(unreadable(path));
+        }
+        Err(changed_since(
+            "Another worktree went missing after you were asked, so none was forgotten.",
+            path,
+        ))
+    }
 }
 
 impl CommandHandler for WorktreePruneHandler {
@@ -1231,26 +1301,25 @@ impl CommandHandler for WorktreePruneHandler {
                 if !is_forgettable(wt) {
                     return Err(back_again(path));
                 }
-                if self.fs.stat(Path::new(path), &o).await?.is_some() {
-                    unlinked = true;
-                } else {
-                    gone.push(&wt.path);
+                match folder_state(self.fs.as_ref(), path, &o).await? {
+                    Folder::Gone => gone.push(wt),
+                    Folder::Unlinked => unlinked = true,
+                    Folder::Linked => return Err(back_again(path)),
+                    Folder::Unreadable => return Err(unreadable(path)),
                 }
             }
             if unlinked {
-                expect_no_others(&listed, &p.paths)?;
+                self.expect_no_others(&listed, &p.paths, &o).await?;
             }
-            for path in gone {
-                if let Err(e) = ctx.engine.worktree.forget(ctx.info(), path, &o).await {
-                    let there = self.fs.stat(Path::new(path.as_str()), &o).await?.is_some();
-                    return Err(if there { back_again(path.as_str()) } else { e });
-                }
+            for wt in gone {
+                forget_missing(ctx, self.fs.as_ref(), wt).await?;
             }
             if unlinked {
                 // Git forgets one by one only when the folder isn't there; for a folder without
                 // its `.git` file there is only the command that forgets all of them. This is
                 // the last look before it.
-                expect_no_others(&list(ctx).await?, &p.paths)?;
+                self.expect_no_others(&list(ctx).await?, &p.paths, &o)
+                    .await?;
                 ctx.engine.worktree.prune(ctx.info(), &o).await?;
             }
             Ok(())

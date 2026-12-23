@@ -6,20 +6,21 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use gitaverse_domain::{
-    Oid, RefName, RepositoryInfo, StatusCode, StatusEntry, UntrackedMode, WorkingTreeStatus,
-    Worktree,
+    DiffOptions, Oid, RefName, RepositoryInfo, StatusCode, StatusEntry, UntrackedMode,
+    WorkingTreeStatus, Worktree,
 };
 use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Result};
 use gitaverse_ports::{
-    CommitLogPort, FileKind, FileSystemPort, RepositoryDiscoveryPort, StatusOptions, StatusPort,
+    CommitLogPort, DiffPort, DiffSpec, FileKind, FileSystemPort, RepositoryDiscoveryPort,
+    StatusOptions, StatusPort,
 };
 
 use crate::handlers::worktree::same_path;
 use crate::support::local_error;
-use crate::types::{LostFile, WorktreeChanges, WorktreeLockInfo, WorktreeLoss};
+use crate::types::{LostFile, SetAside, WorktreeChanges, WorktreeLockInfo, WorktreeLoss};
 
 /// Entries of ignored folders that are looked at, so that a folder of photos can't hold up the
 /// question: a folder that is not read to its end is told as such.
@@ -76,10 +77,21 @@ const BUILD_LEVELS: usize = 3;
 /// worktree's own.
 #[derive(Clone, Copy)]
 pub(crate) struct WorktreeReader<'a> {
+    /// The repository of the caller, which the worktrees belong to.
+    pub repo: &'a RepositoryInfo,
     pub discovery: &'a dyn RepositoryDiscoveryPort,
     pub status: &'a dyn StatusPort,
     pub log: &'a dyn CommitLogPort,
+    pub diff: &'a dyn DiffPort,
 }
+
+/// Where git keeps the changes that `--autostash` took out of a worktree, relative to the
+/// worktree's git directory. No stash list names them until the operation ends.
+const SET_ASIDE: [&str; 3] = [
+    "rebase-merge/autostash",
+    "rebase-apply/autostash",
+    "MERGE_AUTOSTASH",
+];
 
 fn unlinked(path: &str) -> AppError {
     local_error(
@@ -92,8 +104,23 @@ fn unlinked(path: &str) -> AppError {
 
 impl WorktreeReader<'_> {
     /// The repository of the worktree at `path`. A folder whose `.git` file is gone can lie in
-    /// another repository, which is what git would find: that is refused.
+    /// another repository, which is what git would find, and another repository can stand in its
+    /// place: both are refused.
     pub(crate) async fn info(&self, path: &str, o: &CallOptions) -> Result<RepositoryInfo> {
+        let info = self.info_at(path, o).await?;
+        if same_path(info.common_dir.as_str(), self.repo.common_dir.as_str()) {
+            return Ok(info);
+        }
+        Err(local_error(
+            ErrorCode::PreconditionFailed,
+            "local.worktree.foreign",
+            "The folder belongs to another repository now.",
+        )
+        .with_detail("path", path))
+    }
+
+    /// The repository whose top folder is `path`.
+    async fn info_at(&self, path: &str, o: &CallOptions) -> Result<RepositoryInfo> {
         let info = self.discovery.discover(Path::new(path), o).await?;
         match &info.worktree {
             Some(root) if same_path(root.as_str(), path) => Ok(info),
@@ -127,25 +154,62 @@ impl WorktreeReader<'_> {
     /// Commits of `oid` that no branch, remote or tag holds; `without` is about to be deleted.
     pub(crate) async fn lost_commits(
         &self,
-        info: &RepositoryInfo,
         oid: &Oid,
         without: Option<&RefName>,
         o: &CallOptions,
     ) -> Result<u32> {
-        self.log.count_unreferenced(info, oid, without, o).await
+        self.log
+            .count_unreferenced(self.repo, oid, without, o)
+            .await
     }
 
-    /// Everything that goes with `wt`, one of `listed`. `info` is the repository of the caller,
-    /// which also answers for a worktree whose folder is missing.
+    /// The changes that `--autostash` took out of a worktree and keeps in its git directory
+    /// `git_dir`; `repo` has their commits.
+    pub(crate) async fn set_aside(
+        &self,
+        fs: &dyn FileSystemPort,
+        repo: &RepositoryInfo,
+        git_dir: &Path,
+        o: &CallOptions,
+    ) -> Result<Vec<SetAside>> {
+        let mut out: Vec<SetAside> = Vec::new();
+        for file in SET_ASIDE {
+            let file = git_dir.join(file);
+            let Some(commit) = read_if_there(fs, &file, o).await? else {
+                continue;
+            };
+            let commit = commit.trim();
+            if commit.is_empty() || out.iter().any(|s| s.commit == commit) {
+                continue;
+            }
+            let oid = Oid::parse(commit).map_err(|_| unlinked(&file.to_string_lossy()))?;
+            let spec = DiffSpec::Commit { oid, parent: None };
+            let changed = self
+                .diff
+                .summary(repo, &spec, &DiffOptions::default(), o)
+                .await?;
+            out.push(SetAside {
+                commit: commit.to_owned(),
+                files: changed
+                    .files
+                    .iter()
+                    .map(|f| f.path.as_str().to_owned())
+                    .collect(),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Everything that goes with `wt`, one of `listed`. The repository of the caller also
+    /// answers for a worktree whose folder is missing.
     pub(crate) async fn loss(
         &self,
         fs: &dyn FileSystemPort,
-        info: &RepositoryInfo,
         listed: &[Worktree],
         wt: &Worktree,
         o: &CallOptions,
     ) -> Result<WorktreeLoss> {
-        let mut loss = self.read_loss(fs, info, listed, wt, o).await?;
+        let mut loss = self.read_loss(fs, listed, wt, o).await?;
         loss.written = written(fs, &loss, o).await?;
         loss.fingerprint = loss.mark();
         Ok(loss)
@@ -154,7 +218,6 @@ impl WorktreeReader<'_> {
     async fn read_loss(
         &self,
         fs: &dyn FileSystemPort,
-        info: &RepositoryInfo,
         listed: &[Worktree],
         wt: &Worktree,
         o: &CallOptions,
@@ -165,13 +228,17 @@ impl WorktreeReader<'_> {
         if let Some(head) = &wt.head {
             loss.commits = match wt.branch {
                 Some(_) => 0,
-                None => self.lost_commits(info, head, None, o).await?,
+                None => self.lost_commits(head, None, o).await?,
             };
             if let Some(branch) = &wt.branch {
-                loss.branch_commits = self.lost_commits(info, head, Some(branch), o).await?;
+                loss.branch_commits = self.lost_commits(head, Some(branch), o).await?;
             }
         }
         if loss.missing {
+            if let Some(git_dir) = self.git_dir_of_missing(fs, wt, o).await? {
+                loss.set_aside = self.set_aside(fs, self.repo, &git_dir, o).await?;
+                loss.own_config = self.has_own_config(fs, &git_dir, o).await?;
+            }
             return Ok(loss);
         }
         // A folder that was replaced by a link to another worktree: what is in it is not its own.
@@ -181,28 +248,188 @@ impl WorktreeReader<'_> {
             return Err(unlinked(path));
         }
         let own = self.info(path, o).await?;
-        let status = self.read_status(&own, o).await?;
-        for entry in status.entries {
-            loss.add(&entry);
-        }
-        loss.operation = status.operation;
-        loss.unwatched = self.status.unwatched_changes(&own, o).await?;
-        for entry in self.status.ignored_entries(&own, o).await? {
-            if looks_like_local_settings(&entry) {
-                loss.settings.push(entry);
-            } else if is_build_output(&entry) {
-                loss.build.push(entry);
-            } else {
-                loss.ignored.push(entry);
-            }
-        }
+        let git_dir = Path::new(own.git_dir.as_str());
+        loss.own_config = self.has_own_config(fs, git_dir, o).await?;
+        loss.submodule_data = fs.exists(&git_dir.join("modules"), o).await;
+        loss.operation = self.read_files(fs, &own, &mut loss, o).await?;
         loss.worktrees = worktrees_inside(listed, wt);
         look_inside(fs, path, &mut loss, o).await?;
-        loss.has_submodules = fs.exists(&Path::new(path).join(".gitmodules"), o).await;
-        loss.submodule_data = fs
-            .exists(&Path::new(own.git_dir.as_str()).join("modules"), o)
-            .await;
         Ok(loss)
+    }
+
+    /// Adds what git says about the files of the worktree `own` and of the submodules that are
+    /// checked out in it, however git was told to report those. The operation in progress is the
+    /// worktree's own.
+    async fn read_files(
+        &self,
+        fs: &dyn FileSystemPort,
+        own: &RepositoryInfo,
+        loss: &mut WorktreeLoss,
+        o: &CallOptions,
+    ) -> Result<gitaverse_domain::RepositoryOperationState> {
+        let mut operation = None;
+        // Each with its folder in the worktree, "" or one with a `/` at its end.
+        let mut left = vec![(String::new(), own.clone())];
+        while let Some((at, repo)) = left.pop() {
+            let submodules = self.status.submodule_paths(&repo, o).await?;
+            if at.is_empty() {
+                loss.has_submodules = loss.submodule_data || !submodules.is_empty();
+            }
+            let mut read = Vec::new();
+            for path in submodules {
+                let inner = format!("{at}{path}");
+                let folder = Path::new(&loss.path).join(&inner);
+                match fs.stat(&folder.join(".git"), o).await? {
+                    // Not checked out.
+                    None => {}
+                    // Its history is in the folder itself, not with the repository's.
+                    Some(dot_git) if dot_git.kind == FileKind::Directory => loss.nested.push(inner),
+                    Some(_) => {
+                        let folder = fs.realpath(&folder, o).await?;
+                        let info = self.info_at(&folder.to_string_lossy(), o).await?;
+                        left.push((format!("{inner}/"), info));
+                        read.push(path);
+                    }
+                }
+            }
+            let status = self.read_status(&repo, o).await?;
+            for entry in &status.entries {
+                // The changed files in it are named themselves.
+                let only_files = entry.submodule.as_ref().is_some_and(|s| !s.commit_changed)
+                    && entry.index == StatusCode::Unmodified
+                    && read.iter().any(|p| p == entry.path.as_str());
+                if !only_files {
+                    loss.add(&at, entry);
+                }
+            }
+            operation.get_or_insert(status.operation);
+            let unwatched = self.status.unwatched_changes(&repo, o).await?;
+            loss.unwatched
+                .extend(unwatched.iter().map(|p| format!("{at}{p}")));
+            for entry in self.status.ignored_entries(&repo, o).await? {
+                let list = if looks_like_local_settings(&entry) {
+                    &mut loss.settings
+                } else if is_build_output(&entry) {
+                    &mut loss.build
+                } else {
+                    &mut loss.ignored
+                };
+                list.push(format!("{at}{entry}"));
+            }
+            let git_dir = Path::new(repo.git_dir.as_str());
+            for mut set_aside in self.set_aside(fs, &repo, git_dir, o).await? {
+                for file in &mut set_aside.files {
+                    file.insert_str(0, &at);
+                }
+                loss.set_aside.push(set_aside);
+            }
+        }
+        Ok(operation.unwrap_or(gitaverse_domain::RepositoryOperationState::None))
+    }
+
+    /// The git directory of a worktree whose folder is gone or lost its `.git` file, from the
+    /// ones the repository keeps: each names its folder.
+    pub(crate) async fn git_dir_of_missing(
+        &self,
+        fs: &dyn FileSystemPort,
+        wt: &Worktree,
+        o: &CallOptions,
+    ) -> Result<Option<PathBuf>> {
+        let all = Path::new(self.repo.common_dir.as_str()).join("worktrees");
+        let entries = match fs.read_dir(&all, o).await {
+            Ok(entries) => entries,
+            Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            let git_dir = all.join(&entry.name);
+            let Some(dot_git) = read_if_there(fs, &git_dir.join("gitdir"), o).await? else {
+                continue;
+            };
+            let folder = plain_path(&git_dir.join(dot_git.trim_end_matches(['\r', '\n'])));
+            let folder = folder.parent().unwrap_or(&folder).to_string_lossy();
+            if same_path(&folder, wt.path.as_str()) {
+                return Ok(Some(git_dir));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether the worktree with the git directory `git_dir` has settings that hold for it alone.
+    /// Git gives a new worktree a copy of the main folder's: that is not one.
+    async fn has_own_config(
+        &self,
+        fs: &dyn FileSystemPort,
+        git_dir: &Path,
+        o: &CallOptions,
+    ) -> Result<bool> {
+        const FILE: &str = "config.worktree";
+        let Some(own) = read_if_there(fs, &git_dir.join(FILE), o).await? else {
+            return Ok(false);
+        };
+        let main = Path::new(self.repo.common_dir.as_str()).join(FILE);
+        let main = read_if_there(fs, &main, o).await?.unwrap_or_default();
+        Ok(own.trim() != main.trim())
+    }
+}
+
+/// The text of `path`, or `None` when there is no such file.
+async fn read_if_there(
+    fs: &dyn FileSystemPort,
+    path: &Path,
+    o: &CallOptions,
+) -> Result<Option<String>> {
+    if fs.stat(path, o).await?.is_none() {
+        return Ok(None);
+    }
+    fs.read_text(path, o).await.map(Some)
+}
+
+/// `path` without `.` and `..`: git may keep the folder of a worktree as a relative path.
+fn plain_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
+}
+
+/// Whether another repository stands in the folder of the linked worktree `wt` of `repo` by now;
+/// `false` when that can't be told. Git itself notices it only when the worktree is removed.
+pub(crate) async fn is_foreign(
+    fs: &dyn FileSystemPort,
+    repo: &RepositoryInfo,
+    wt: &Worktree,
+    o: &CallOptions,
+) -> bool {
+    if wt.is_main || wt.is_bare || wt.prunable.is_some() {
+        return false;
+    }
+    let root = Path::new(wt.path.as_str());
+    let dot_git = root.join(".git");
+    match fs.stat(&dot_git, o).await {
+        // A linked worktree has a file there.
+        Ok(Some(there)) if there.kind == FileKind::Directory => return true,
+        Ok(Some(_)) => {}
+        Ok(None) | Err(_) => return false,
+    }
+    let Ok(text) = fs.read_text(&dot_git, o).await else {
+        return false;
+    };
+    let Some(git_dir) = text.strip_prefix("gitdir:") else {
+        return false;
+    };
+    let git_dir = fs.realpath(&root.join(git_dir.trim()), o).await;
+    let own = Path::new(repo.common_dir.as_str()).join("worktrees");
+    match (git_dir, fs.realpath(&own, o).await) {
+        (Ok(git_dir), Ok(own)) => !git_dir.starts_with(own),
+        _ => false,
     }
 }
 
@@ -265,6 +492,8 @@ impl WorktreeLoss {
             worktrees: Vec::new(),
             has_submodules: false,
             submodule_data: false,
+            set_aside: Vec::new(),
+            own_config: false,
             written: Vec::new(),
             fingerprint: String::new(),
         }
@@ -312,14 +541,18 @@ impl WorktreeLoss {
         if self.commits > 0 || self.branch_commits > 0 {
             self.head.hash(&mut h);
         }
-        (self.has_submodules, self.submodule_data).hash(&mut h);
+        (self.has_submodules, self.submodule_data, self.own_config).hash(&mut h);
+        for set_aside in &self.set_aside {
+            set_aside.commit.hash(&mut h);
+        }
         self.written.hash(&mut h);
         format!("{:016x}", h.finish())
     }
 
     /// Files a path under each kind of change it has: a file can be staged and changed again.
-    fn add(&mut self, e: &StatusEntry) {
-        let path = e.path.as_str().to_owned();
+    /// `at` is the folder of the repository that names it.
+    fn add(&mut self, at: &str, e: &StatusEntry) {
+        let path = format!("{at}{}", e.path.as_str());
         if e.conflict.is_some()
             || e.index == StatusCode::Unmerged
             || e.worktree == StatusCode::Unmerged
@@ -397,7 +630,7 @@ struct Visit {
     top: String,
     /// Its path, relative to the worktree.
     path: String,
-    /// For build output, how many folders deeper it is searched for settings.
+    /// For build output, how many folders deeper it is searched.
     build: Option<usize>,
 }
 
@@ -411,6 +644,15 @@ impl Visit {
             path: path.to_owned(),
             build: build.then_some(if shared { BUILD_LEVELS } else { 0 }),
         })
+    }
+
+    /// The shared build folder `path` inside this one, which is not build output.
+    fn build_below(&self, path: String) -> Self {
+        Self {
+            top: self.top.clone(),
+            path,
+            build: Some(BUILD_LEVELS),
+        }
     }
 
     fn is_top(&self) -> bool {
@@ -430,7 +672,8 @@ impl Visit {
 /// Looks for what git does not name: repositories below new and ignored folders, and settings
 /// files below ignored ones. The folders are read level by level, [`LOOKED_AT`] entries in all;
 /// one that is not read to its end goes to `unread`. The folders inside build output come last
-/// and are never `unread`: nobody expects work of their own there.
+/// and are never `unread`: nobody expects work of their own there. What packages and tools bring
+/// along ([`is_brought`]) is not looked into.
 async fn look_inside(
     fs: &dyn FileSystemPort,
     root: &str,
@@ -471,8 +714,7 @@ async fn look_inside(
         };
         left -= entries.len();
         if entries.iter().any(|e| e.name == ".git") {
-            // Deep in build output it is a package that a tool fetched.
-            if !is_worktree(&visit.path) && (visit.build.is_none() || visit.is_top()) {
+            if !is_worktree(&visit.path) {
                 loss.nested.push(visit.path);
             }
             continue;
@@ -488,6 +730,7 @@ async fn look_inside(
             }
             match visit.build {
                 None if !is_build_folder(&name) => queue.push_back(visit.below(path)),
+                None if !is_brought(&name) => in_build.push_back(visit.build_below(path)),
                 // A folder of clones.
                 Some(_) if visit.is_top() && fs.exists(&root.join(&path).join(".git"), o).await => {
                     if !is_worktree(&path) {
