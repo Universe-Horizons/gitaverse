@@ -26,9 +26,9 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 <!-- id: panels-hide-resize; icon: panel_left -->
 Give the graph more room: hide the left panel (**Ctrl+J**), the bottom pane (**Ctrl+L**) or the right panel (**Ctrl+K**) with the button in its corner, and show it again from the toolbar. Drag the line beside a panel to resize it; a double-click puts the automatic size back.
 
-### Improved: More branches on screen
-<!-- id: graph-lower-rows; icon: account_tree -->
-The rows of the commit graph are much lower: a laptop screen now shows ten branches where it showed four. The names, tags, sizes and merged work of each branch stay readable, and zooming still makes the rows higher or lower.
+### Improved: The history runs from top to bottom
+<!-- id: vertical-history; show: shortcuts; icon: account_tree -->
+Every commit now has a row with its time, author and summary, the newest on top. The branches are lines beside it, with each branch's name at its newest commit: double-click the name to check it out, right-click for its menu, or drag it onto another to merge or rebase.
 
 ### New: The key flows of a repository, with Claude
 <!-- id: architecture-flows; show: analysis-settings; icon: auto_awesome -->
@@ -126,11 +126,11 @@ Saving, a second press of the pen or a side button no longer wipes out the strok
 
 ### New: Move between branches from anywhere
 <!-- id: go-to-branch; show: shortcuts; icon: fork_right -->
-Press **Ctrl+G** to jump to any branch, tag or merged work, or use **J** and **K** to move between branches and **Home** and **End** for a branch's first and newest commit. The mouse wheel over the graph scrolls the branches when they do not all fit, and **Shift** with the wheel moves through time.
+Press **Ctrl+G** to jump to any branch, tag or merged work, or use **J** and **K** to move through the commits, **H** and **L** between branches, and **Home** and **End** for a branch's newest and oldest commit.
 
-### Fixed: Real names in the branch bar
+### Fixed: Real names for merged branches
 <!-- id: branch-bar-names; icon: call_merge -->
-The bar of branch names no longer says "deleted branch". Merged work is named after its branch or pull request, extra branches share rows that list them, and the selected branch stays highlighted.
+The graph no longer says "deleted branch". Merged work is named after its branch or pull request.
 
 ### Improved: Choose your SSH private and public keys separately
 <!-- id: ssh-key-files; show: profile; icon: key -->
