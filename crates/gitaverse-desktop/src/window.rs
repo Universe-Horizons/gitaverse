@@ -1,9 +1,7 @@
 //! The window's root view (TS `App.tsx`).
 
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use gitaverse_ui_architecture::ArchitectureView;
@@ -17,6 +15,7 @@ use gitaverse_ui_model::imagination::{
     MemoryImaginationFs, MemoryImaginationGit, MemoryImaginationPrefs,
 };
 use gitaverse_ui_model::keyboard::ACTIVATES_ON_ENTER;
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::{
     AppStore, BottomPane, ImaginationGitState, Tab, TabKind, WindowGeometry, WindowMode, handle_key,
 };
@@ -26,17 +25,17 @@ use gitaverse_ui_panels::{
     FolderHomeView, LeftPanel, PanelClock, RebaseBanner, RightPanel, StatusBar, TitleBar, Toolbar,
 };
 use gitaverse_ui_theme::metrics::{font, layout};
-use gitaverse_ui_theme::widgets::{SplitPane, Starfield};
+use gitaverse_ui_theme::widgets::{Pane, SplitPane, StackPane, Starfield};
 use gitaverse_ui_theme::{StoreHandle, fonts, set_theme, theme};
 use gpui::{
     AnyView, App, AppContext as _, Bounds, Context, Entity, ExternalPaths, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Role,
-    StatefulInteractiveElement, Styled, Subscription, Task, Window, WindowBounds, canvas, deferred,
-    div, prelude::FluentBuilder as _,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, WindowBounds, deferred, div,
+    prelude::FluentBuilder as _,
 };
 
 use crate::keys::FocusFilter;
-use crate::tz::local_utc_offset_minutes;
+use crate::tz::LocalZone;
 
 /// The key context of the window's root (the context of [`crate::keys::bind_keys`]).
 pub const KEY_CONTEXT: &str = "Gitaverse";
@@ -94,8 +93,6 @@ pub struct DesktopWindow {
     /// Reads the reduced-motion setting (the window became active).
     motion_read: Option<Task<()>>,
     overlays: Entity<Overlays>,
-    /// The main column's height in the last frame (the graph's 62 % cap).
-    main_height: Rc<Cell<Option<Pixels>>>,
     /// Imagination's file access for real repositories (the OS port, injected by the app).
     files: Arc<dyn ImaginationFs>,
     /// The demo repository's sketchbook, in memory; made when its tab first opens.
@@ -209,7 +206,8 @@ impl DesktopWindow {
 
         let right = cx.new(|cx| RightPanel::new(store.clone(), window, cx));
         let weak = Arc::downgrade(&app_store);
-        let offset = local_utc_offset_minutes(wall_clock_ms());
+        let zone = LocalZone::read();
+        let offset = zone.offset_minutes(wall_clock_ms());
         right.update(cx, |right, cx| {
             right.set_clock(PanelClock::new(move || now_for(&weak), offset), cx);
         });
@@ -230,7 +228,11 @@ impl DesktopWindow {
             banner: cx.new(|cx| RebaseBanner::new(store.clone(), cx)),
             left: cx.new(|cx| LeftPanel::new(store.clone(), window, cx)),
             right,
-            universe: cx.new(|cx| Universe::new(store.clone(), window, cx)),
+            universe: cx.new(|cx| {
+                let mut graph = Universe::new(store.clone(), window, cx);
+                graph.set_utc_offset(move |ms| zone.offset_minutes(ms), cx);
+                graph
+            }),
             diff,
             analysis,
             merge: cx.new(|cx| MergeTool::new(store.clone(), cx)),
@@ -244,7 +246,6 @@ impl DesktopWindow {
             overlays: cx.new(|cx| Overlays::new(&store, window, cx)),
             store,
             focus,
-            main_height: Rc::new(Cell::new(None)),
             files,
             demo_files: None,
             demo_git: None,
@@ -640,7 +641,7 @@ impl DesktopWindow {
         let contexts = window.context_stack();
         let typing = contexts.iter().any(|c| c.contains(INPUT_CONTEXT));
         let mut input = key_input(&event.keystroke, typing);
-        // A focused lane row acts on Enter itself: the window's Enter does not commit then.
+        // "Load older commits" acts on Enter itself: the window's Enter does not commit then.
         input.on_control = contexts.iter().any(|c| c.contains(ACTIVATES_ON_ENTER));
         let store = self.store(cx);
         let outcome = handle_key(&store, &input);
@@ -699,56 +700,32 @@ impl Render for DesktopWindow {
             BottomPane::Merge => s.rebase.is_some().then(|| self.merge.clone().into()),
             BottomPane::Diff => Some(self.analysis.clone().into()),
         };
-        // The column's height, for the graph's 62 % cap (TS `.graph-area { max-height: 62% }`
-        // of `.main`; the graph's header is outside that share). Measured while painting; a
-        // change reaches the graph after this frame, which then asks for the next.
-        let measured = Rc::clone(&self.main_height);
-        let universe = self.universe.downgrade();
-        let measure = canvas(
-            move |bounds, _, cx| {
-                let height = bounds.size.height;
-                if measured.get() != Some(height) {
-                    measured.set(Some(height));
-                    let universe = universe.clone();
-                    cx.defer(move |cx| {
-                        let _ = universe.update(cx, |u, cx| u.set_column_height(height, cx));
-                    });
-                }
-            },
-            |_, (), _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
-        let main = div()
-            .id("main")
-            .debug_selector(|| "main".to_owned())
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .overflow_hidden()
-            .child(measure)
-            .child(self.universe.clone())
-            .child(
+        let mut stack = StackPane::new(
+            "main",
+            self.universe.clone(),
+            gitaverse_ui_graph::least_height(s.zoom),
+        );
+        if s.bottom_open {
+            stack = stack.below(Pane::new(
+                &store,
+                Panel::Bottom,
                 div()
                     .id("bottom")
+                    .debug_selector(|| "bottom".to_owned())
                     .relative()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_h_0()
                     .children(bottom),
-            );
-        let mut workspace = SplitPane::new("workspace", main);
+            ));
+        }
+        let mut workspace = SplitPane::new("workspace", stack);
         if s.left_open {
-            workspace = workspace.start(self.left.clone(), layout::LEFT_PANEL);
+            workspace = workspace.start(Pane::new(&store, Panel::Left, self.left.clone()));
         }
         if s.right_open {
-            workspace = workspace.end(self.right.clone(), layout::RIGHT_PANEL);
+            workspace = workspace.end(Pane::new(&store, Panel::Right, self.right.clone()));
         }
 
         let is_sketch = s

@@ -322,7 +322,10 @@ fn the_open_menu_and_its_title() {
         context_title(&s),
         format!("{} · {}", short_sha(&c.id), c.msg)
     );
-    assert_eq!(context_entries(&s).len(), 15);
+    let entries = context_entries(&s);
+    let more = format!("More for {}…", s.lane_name(c.lane));
+    assert_eq!(entries.last().and_then(MenuEntry::label), Some(&*more));
+    assert_eq!(entries[..15], commit_menu(&s, &c.id));
     s.ctx = Some(Ctx {
         x: 0.0,
         y: 0.0,

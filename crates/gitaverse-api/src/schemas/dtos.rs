@@ -85,6 +85,9 @@ pub struct CommitSummaryDto {
     pub parents: Vec<String>,
     /// Author.
     pub author: SignatureDto,
+    /// When it was committed, in Unix seconds (the committer's time; Rust addition).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub committed: Option<i64>,
     /// First line of the message.
     pub subject: String,
 }

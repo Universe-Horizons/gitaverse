@@ -114,6 +114,9 @@ pub struct RowTool {
     pub title: String,
     /// Its colour (a CSS colour string).
     pub color: String,
+    /// It has changed the graph (a hidden or a solo branch): it shows also where the panel has
+    /// room for the name only.
+    pub on: bool,
     /// What it does.
     pub action: RowAction,
 }
@@ -334,6 +337,7 @@ fn lane_tools(s: &AppState, li: usize) -> Vec<RowTool> {
             }
             .to_owned(),
             color: if hidden { color::WARN } else { color::FAINT }.to_owned(),
+            on: hidden,
             action: RowAction::ToggleHidden(li),
         },
         RowTool {
@@ -345,6 +349,7 @@ fn lane_tools(s: &AppState, li: usize) -> Vec<RowTool> {
             }
             .to_owned(),
             color: if solo { color::ACCENT } else { color::FAINT }.to_owned(),
+            on: solo,
             action: RowAction::ToggleSolo(li),
         },
     ]
@@ -424,12 +429,14 @@ fn stash_rows(s: &AppState, select: impl Fn(&str) -> RowAction) -> Vec<Row> {
                     icon: IconName::Unarchive,
                     title: "Pop".to_owned(),
                     color: color::FAINT.to_owned(),
+                    on: false,
                     action: RowAction::Pop(i),
                 },
                 RowTool {
                     icon: IconName::Delete,
                     title: "Drop".to_owned(),
                     color: color::FAINT.to_owned(),
+                    on: false,
                     action: RowAction::DropStash(i),
                 },
             ],

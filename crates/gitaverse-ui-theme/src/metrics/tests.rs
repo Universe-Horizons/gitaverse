@@ -13,7 +13,6 @@ fn column_clamps_follow_the_window_between_their_bounds() {
     assert_eq!(layout::RIGHT_PANEL.resolve(px(1200.0)), px(324.0));
     assert_eq!(layout::RIGHT_PANEL.resolve(px(1600.0)), px(352.0));
     // clamp(150px, 17vw, 232px)
-    assert_eq!(layout::LANE_COLUMN.resolve(px(1000.0)), px(170.0));
 }
 
 #[test]

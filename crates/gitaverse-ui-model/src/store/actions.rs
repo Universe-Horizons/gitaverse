@@ -7,7 +7,7 @@ use super::slice::{restore_snapshot, snapshot_of};
 use super::{AppStore, RunOptions, file_name};
 use crate::bridge::{BridgeError, HunkSelection, PathSet, PullStrategy, RepoOp, SetUpstream};
 use crate::demo::{diff_for, files_for};
-use crate::graph::{head_of, lane_commits, next_col};
+use crate::graph::{head_of, lane_commits, next_seq};
 use crate::state::{
     BottomPane, Confirm, FileArea, FileSource, HistoryEntry, HookState, Modal, PullMode,
     RightPanelMode, SelectedFile, Selection, ToastAction, ToastOptions,
@@ -119,7 +119,7 @@ impl AppStore {
             s.bottom = BottomPane::Diff;
             s.sel_lines.clear();
         });
-        self.scroll_to(c.col, c.lane);
+        self.scroll_to(&Selection::Commit(s.drawn_id(&c.id).to_owned()));
         self.analysis_selection_changed();
         if self.real().is_some() {
             if c.files.is_some() {
@@ -151,7 +151,7 @@ impl AppStore {
             };
             s.sel_lines.clear();
         });
-        self.scroll_to(next_col(&s.commits), self.head_lane());
+        self.scroll_to(&Selection::Wip);
         self.analysis_selection_changed();
         self.spawn(self.load_diff());
         // Changes made while a commit was shown were not counted: count again.
@@ -159,8 +159,16 @@ impl AppStore {
     }
 
     /// Selects a file of the working copy or of the selected commit (TS `selectFile`); `area`
-    /// picks the staged or unstaged side of a working-copy file.
+    /// picks the staged or unstaged side of a working-copy file. Asking for a file asks for its
+    /// diff, so a hidden bottom pane comes back.
     pub fn select_file(&self, f: &FileChange, src: FileSource, area: Option<FileArea>) {
+        self.set(|s| s.bottom_open = true);
+        self.show_file(f, src, area);
+    }
+
+    /// [`AppStore::select_file`] for a file the app chose by itself: a hidden bottom pane stays
+    /// hidden.
+    pub(super) fn show_file(&self, f: &FileChange, src: FileSource, area: Option<FileArea>) {
         let selected = SelectedFile {
             p: f.p.clone(),
             s: f.s,
@@ -613,8 +621,9 @@ impl AppStore {
                     msg: msg.clone(),
                     body: s.desc.clone(),
                     author: "AR".to_owned(),
-                    col: next_col(&s.commits),
+                    seq: next_seq(&s.commits),
                     ts: now,
+                    committed: None,
                     tags: Vec::new(),
                     co: Vec::new(),
                     files: Some(files),
@@ -770,17 +779,17 @@ impl AppStore {
                     };
                     let local: Vec<Commit> = lane_commits(&s.commits, li)
                         .into_iter()
-                        .filter(|c| c.col > rem.col)
+                        .filter(|c| c.seq > rem.seq)
                         .cloned()
                         .collect();
-                    let mut mx = next_col(&s.commits);
+                    let mut mx = next_seq(&s.commits);
                     let up = Commit {
                         id: id.clone(),
                         lane: li,
                         parents: vec![rem.id.clone()],
                         msg: "Palette: recent commands section".to_owned(),
                         author: "PN".to_owned(),
-                        col: mx,
+                        seq: mx,
                         ts,
                         ..Commit::default()
                     };
@@ -791,7 +800,8 @@ impl AppStore {
                             mx += 1;
                             let n = Commit {
                                 parents: vec![prev.clone()],
-                                col: mx,
+                                seq: mx,
+                                committed: Some(ts),
                                 ..c.clone()
                             };
                             prev.clone_from(&c.id);

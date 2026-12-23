@@ -16,7 +16,7 @@
 
 ![Gitaverse with its own repository open: the commit graph at the top, a commit's diff below it, and the commit's changed files grouped by crate on the right](.github/assets/screenshot-universe.png)
 
-Gitaverse draws your history as a universe: time runs from left to right, branches are lanes, and every commit is a star sized by how much it changed. Around the graph you stage, commit, branch, merge, rebase, stash, pull and push. Every git operation runs through the git you already have installed.
+Gitaverse draws your history as a universe: time runs from top to bottom, every commit has a row with its summary, and beside it the branches are lines on which each commit is a star sized by how much it changed. Around the graph you stage, commit, branch, merge, rebase, stash, pull and push. Every git operation runs through the git you already have installed.
 
 It is written in Rust: a headless core that drives the git command line, and a desktop app built on [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), the UI framework of the Zed editor. It also has Imagination, a sketchbook that keeps your drawings next to your code.
 

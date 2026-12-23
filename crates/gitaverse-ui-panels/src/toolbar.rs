@@ -8,14 +8,21 @@
 //! instead of its usual content, with the tooltip that says where it goes
 //! (`gitaverse_ui_model::architecture::toolbar_tooltip`). It is not drawn on a tab that has no
 //! architecture (the start and loading tabs).
+//!
+//! The buttons at the two ends of the bar hide and show the panels around the graph (Rust
+//! addition), or Architecture's outline and details in their places. A tab without the panels
+//! has no such buttons.
 
 use std::sync::Arc;
 
 use gitaverse_ui_model::architecture::toolbar_tooltip;
 use gitaverse_ui_model::keyboard::imagination;
+use gitaverse_ui_model::panels::{NO_BOTTOM_PANE, Panel};
 use gitaverse_ui_model::{AppState, PullMode, TabKind};
 use gitaverse_ui_theme::metrics::{self, control, font, frame, radius, space};
-use gitaverse_ui_theme::widgets::{FocusRing as _, kbd, menu, separator_vertical, tooltip};
+use gitaverse_ui_theme::widgets::{
+    FocusRing as _, kbd, menu, panel_icon, separator_vertical, tooltip,
+};
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
 use gpui::{
     AnyElement, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -141,10 +148,43 @@ fn architecture_button(
     )
 }
 
+/// The button that hides and shows `panel` (Rust addition). Architecture has no bottom pane:
+/// its button is disabled there and says so. `None` on a tab without the panels.
+fn panel_button(
+    s: &AppState,
+    panel: Panel,
+    store: &Arc<gitaverse_ui_model::AppStore>,
+) -> Option<ToolButton> {
+    let id = match panel {
+        Panel::Left => "left-panel",
+        Panel::Bottom => "bottom-pane",
+        Panel::Right => "right-panel",
+    };
+    let button = |open: bool, title: String| {
+        ToolButton::new(id, panel_icon(panel), panel.toggle_name(open), title).panel(open)
+    };
+    match s.panel_open(panel) {
+        Some(open) => {
+            let store = Arc::clone(store);
+            Some(
+                button(open, panel.toggle_title(open))
+                    .shortcut(panel.aria_keys())
+                    .on_click(move |_, _, _| {
+                        store.toggle_panel(panel);
+                    }),
+            )
+        }
+        None => s
+            .architecture_shown()
+            .then(|| button(false, NO_BOTTOM_PANE.to_owned()).disabled()),
+    }
+}
+
 /// The toolbar's bar, named `label`.
 fn toolbar_frame(label: &'static str, t: &Theme) -> gpui::Stateful<gpui::Div> {
     div()
         .id("toolbar")
+        .debug_selector(|| "tool-bar".to_owned())
         .role(Role::Toolbar)
         .aria_label(label)
         .flex()
@@ -261,26 +301,29 @@ impl Render for Toolbar {
                     .size(sizes::PALETTE_ICON)
                     .color(t.muted),
             )
-            .when(!narrow, |d| {
-                d.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(PALETTE_TRIGGER_TEXT),
-                )
-            })
-            .child(div().flex_1())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(!narrow, |d| d.child(PALETTE_TRIGGER_TEXT)),
+            )
             .child(kbd("Ctrl P", &t).bg(t.raised).border_color(t.line))
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 palette_store.open_palette();
             });
+        // The panels' buttons lie at the ends of the bar, each at its panel's side.
+        let left_button = panel_button(&s, Panel::Left, &store);
+        let end_buttons =
+            [Panel::Bottom, Panel::Right].map(|panel| panel_button(&s, panel, &store));
+        let end_buttons = end_buttons.into_iter().flatten().collect::<Vec<_>>();
         let folder = s
             .active_tab()
             .is_some_and(|tab| tab.kind == TabKind::Folder);
         if folder {
             return toolbar_frame("Folder actions", &t)
+                .children(left_button)
                 .child(
                     ToolButton::new(
                         "init",
@@ -315,18 +358,22 @@ impl Render for Toolbar {
                 )
                 .child(div().flex_1())
                 .child(palette)
+                .children(end_buttons)
                 .into_any_element();
         }
         toolbar_frame("Repository actions", &t)
+            .children(left_button)
             .child(
                 ToolButton::new("undo", IconName::Undo, "Undo", undo_tip)
                     .off(undo_off)
+                    .words_from(metrics::layout::ALL_WORDS_FROM)
                     .shortcut("Control+Z")
                     .on_click(action(gitaverse_ui_model::AppStore::undo)),
             )
             .child(
                 ToolButton::new("redo", IconName::Redo, "Redo", redo_tip)
                     .off(redo_off)
+                    .words_from(metrics::layout::ALL_WORDS_FROM)
                     .shortcut("Control+Shift+Z")
                     .on_click(action(gitaverse_ui_model::AppStore::redo)),
             )
@@ -389,6 +436,7 @@ impl Render for Toolbar {
                     "Open in terminal (Ctrl+`)",
                 )
                 .shortcut("Control+`")
+                .words_from(metrics::layout::ALL_WORDS_FROM)
                 .on_click(action(gitaverse_ui_model::AppStore::open_terminal)),
             )
             .child(
@@ -404,6 +452,7 @@ impl Render for Toolbar {
             .children(architecture_button(&s, false, &store))
             .child(div().flex_1())
             .child(palette)
+            .children(end_buttons)
             .into_any_element()
     }
 }

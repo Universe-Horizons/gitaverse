@@ -22,13 +22,17 @@ pub(crate) enum Group {
     Decisions,
     /// Wave 5's screens: flows with Claude and curation.
     Flows,
+    /// The commit graph.
+    History,
+    /// The panels around the commit graph: their sizes, and hiding them.
+    Panels,
     /// The worktrees of a repository (F-066).
     Worktrees,
 }
 
 impl Group {
     /// Every group, in the order of `index.html`.
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::Wave3,
         Self::Since,
         Self::Moments,
@@ -38,6 +42,8 @@ impl Group {
         Self::Model,
         Self::Decisions,
         Self::Flows,
+        Self::History,
+        Self::Panels,
         Self::Worktrees,
     ];
 
@@ -53,6 +59,8 @@ impl Group {
             Self::Model => "Gitaverse's own model",
             Self::Decisions => "The owner's decisions of 2026-12-17 (D3 to D8)",
             Self::Flows => "Wave 5: flows and curation",
+            Self::History => "The commit graph",
+            Self::Panels => "The panels around the commit graph",
             Self::Worktrees => "The worktrees of a repository",
         }
     }
@@ -114,6 +122,18 @@ impl Group {
                  the three themes; and curation on the demo: the Details menu, a part renamed, a \
                  note, a part hidden (while it leaves, then at rest) and the outline's Hidden \
                  section."
+            }
+            Self::History => {
+                "The commit graph, one row per commit and one line per branch, over an invented \
+                 repository with thirty lanes (garden.rs): long names, HEAD with working changes, \
+                 branches ahead, behind and only local, two pull requests, a conflict, remote \
+                 branches, merges with folded work side by side, tags and stashes. Then fifty \
+                 branches at once, a single commit and a detached HEAD."
+            }
+            Self::Panels => {
+                "The left panel, the right panel and the bottom pane over the same \
+                 repository: open, hidden, made wide, low and as small as they go, in windows of \
+                 1512, 1240, 1100 and 960 points, and Architecture with the same widths."
             }
             Self::Worktrees => {
                 "An invented repository on a fake bridge, with one folder and with five: the \
@@ -180,14 +200,53 @@ pub(crate) enum Scene {
     WorktreesDemo,
     /// The tab of a worktree that another program removed.
     WorktreesRemoved,
+    /// The graph over the invented repository, from its top.
+    History,
+    /// A picked commit, the middle and the end of the list.
+    HistoryPlaces,
+    /// The pointer on a star and on a line, and a pill dragged over another.
+    HistoryPointer,
+    /// Narrow panes.
+    HistoryPanes,
+    /// Other histories: a detached HEAD, fifty branches, a single commit.
+    HistoryOthers,
+    /// The panels around the graph.
+    Panels,
+    /// The panels in a window 1280 points wide.
+    Panels1280,
+    /// The panels in a window 1240 points wide.
+    Panels1240,
+    /// The panels in a window 1100 points wide.
+    Panels1100,
+    /// The panels in a window 960 points wide.
+    Panels960,
 }
 
 impl Scene {
+    /// The windows of [`Group::Panels`].
+    pub(crate) const PANELS: [Self; 5] = [
+        Self::Panels,
+        Self::Panels1280,
+        Self::Panels1240,
+        Self::Panels1100,
+        Self::Panels960,
+    ];
+
     /// A window of a fixed size, whatever `--size` says.
     pub(crate) fn fixed_size(self) -> Option<(f32, f32)> {
         match self {
             Self::Large | Self::ModelLarge | Self::DecisionsLarge => Some(LARGE),
             Self::WorktreesNarrow => Some(NARROW),
+            Self::History
+            | Self::HistoryPlaces
+            | Self::HistoryPointer
+            | Self::HistoryOthers
+            | Self::Panels => Some(LAPTOP),
+            Self::HistoryPanes => Some((1280.0, 900.0)),
+            Self::Panels1280 => Some((1280.0, 800.0)),
+            Self::Panels1240 => Some((1240.0, 800.0)),
+            Self::Panels1100 => Some((1100.0, 760.0)),
+            Self::Panels960 => Some((960.0, 700.0)),
             _ => None,
         }
     }
@@ -196,6 +255,8 @@ impl Scene {
 /// A 16-inch `MacBook` Pro's screen, which the window fills.
 pub(crate) const LARGE: (f32, f32) = (1728.0, 1117.0);
 
+/// A 14-inch `MacBook` Pro's screen, less the menu bar.
+pub(crate) const LAPTOP: (f32, f32) = (1512.0, 945.0);
 /// A window in which the left panel has its smallest width.
 pub(crate) const NARROW: (f32, f32) = (940.0, 700.0);
 
@@ -1128,6 +1189,337 @@ pub(crate) const STATES: &[State] = &[
         "The outline opened by Ctrl+J's action (it starts closed since D3), its Hidden section \
          open with Amazon S3 and Show again (the outline filtered to S3 to bring the section, \
          its last, on screen)",
+    ),
+    // The commit graph.
+    zoomed(
+        s(
+            "history-top-dark",
+            G::History,
+            S::History,
+            "The top of the list, the working changes picked",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-zoom-050-dark",
+            G::History,
+            S::History,
+            "The lowest rows",
+        ),
+        50,
+    ),
+    zoomed(
+        s(
+            "history-zoom-200-dark",
+            G::History,
+            S::History,
+            "Twice as large",
+        ),
+        200,
+    ),
+    zoomed(
+        s(
+            "history-top-light",
+            G::History,
+            S::History,
+            "The light theme",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-top-hc",
+            G::History,
+            S::History,
+            "The high-contrast theme",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-bottom-hidden-dark",
+            G::History,
+            S::History,
+            "The bottom pane hidden",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-alone-dark",
+            G::History,
+            S::History,
+            "All panels hidden",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-focus-head-dark",
+            G::History,
+            S::History,
+            "Focus HEAD",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-search-dark",
+            G::History,
+            S::History,
+            "A search with a few matches",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-crowded-head-dark",
+            G::History,
+            S::History,
+            "HEAD's newest commit with a tag, origin, another branch and two stashes",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-picked-dark",
+            G::History,
+            S::HistoryPlaces,
+            "A picked commit further down, with its details",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-middle-dark",
+            G::History,
+            S::HistoryPlaces,
+            "The middle: days, and marks over the lanes that come from above",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-end-dark",
+            G::History,
+            S::HistoryPlaces,
+            "The end, with the row that loads older commits",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-before-pointing-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pointer somewhere else",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-lineage-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pointer on HEAD's newest star: its lineage and its card",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-line-name-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pointer on a line between two stars",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-drag-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pill of a branch dragged over another",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-pane-700-dark",
+            G::History,
+            S::HistoryPanes,
+            "A pane 700 points wide",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-pane-520-dark",
+            G::History,
+            S::HistoryPanes,
+            "A pane 520 points wide",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-pane-360-dark",
+            G::History,
+            S::HistoryPanes,
+            "A pane 360 points wide, the narrowest",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-detached-dark",
+            G::History,
+            S::HistoryOthers,
+            "A detached HEAD",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-fifty-branches-dark",
+            G::History,
+            S::HistoryOthers,
+            "Fifty branches open at once",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-one-commit-dark",
+            G::History,
+            S::HistoryOthers,
+            "A repository with a single commit",
+        ),
+        100,
+    ),
+    // The panels around the graph.
+    s(
+        "panels-open-dark",
+        G::Panels,
+        S::Panels,
+        "The three panels at their automatic sizes",
+    ),
+    s(
+        "panels-divider-dark",
+        G::Panels,
+        S::Panels,
+        "The pointer on the left panel's divider",
+    ),
+    s("panels-open-light", G::Panels, S::Panels, "The light theme"),
+    s(
+        "panels-open-hc",
+        G::Panels,
+        S::Panels,
+        "The high-contrast theme",
+    ),
+    s(
+        "panels-left-hidden-dark",
+        G::Panels,
+        S::Panels,
+        "The left panel hidden",
+    ),
+    s(
+        "panels-right-hidden-dark",
+        G::Panels,
+        S::Panels,
+        "The right panel hidden",
+    ),
+    s(
+        "panels-bottom-hidden-dark",
+        G::Panels,
+        S::Panels,
+        "The bottom pane hidden: the graph has the whole column",
+    ),
+    s(
+        "panels-graph-only-dark",
+        G::Panels,
+        S::Panels,
+        "All three hidden",
+    ),
+    s(
+        "panels-wide-right-dark",
+        G::Panels,
+        S::Panels,
+        "The right panel as wide as it goes",
+    ),
+    s(
+        "panels-short-bottom-dark",
+        G::Panels,
+        S::Panels,
+        "The bottom pane as low as it goes",
+    ),
+    s(
+        "panels-smallest-dark",
+        G::Panels,
+        S::Panels,
+        "Every panel as small as it goes",
+    ),
+    s(
+        "panels-smallest-commit-dark",
+        G::Panels,
+        S::Panels,
+        "The same with a commit's details",
+    ),
+    s("panels-merge-dark", G::Panels, S::Panels, "The merge tool"),
+    s(
+        "panels-architecture-dark",
+        G::Panels,
+        S::Panels,
+        "Architecture with its outline open and the same widths",
+    ),
+    s(
+        "panels-architecture-smallest-dark",
+        G::Panels,
+        S::Panels,
+        "Its outline and details as small as they go",
+    ),
+    s(
+        "panels-1280-dark",
+        G::Panels,
+        S::Panels1280,
+        "A window 1280 points wide: the toolbar keeps its words",
+    ),
+    s(
+        "panels-1240-dark",
+        G::Panels,
+        S::Panels1240,
+        "A window 1240 points wide",
+    ),
+    s(
+        "panels-1100-dark",
+        G::Panels,
+        S::Panels1100,
+        "A window 1100 points wide",
+    ),
+    s(
+        "panels-960-dark",
+        G::Panels,
+        S::Panels960,
+        "A window 960 points wide",
+    ),
+    s(
+        "panels-960-narrow-dark",
+        G::Panels,
+        S::Panels960,
+        "The graph as narrow as it goes, 360 points",
+    ),
+    s(
+        "panels-960-narrow-merge-dark",
+        G::Panels,
+        S::Panels960,
+        "The merge tool as narrow as it goes",
+    ),
+    s(
+        "panels-960-architecture-dark",
+        G::Panels,
+        S::Panels960,
+        "Architecture's canvas as narrow as it goes",
     ),
     // The worktrees of a repository.
     s(

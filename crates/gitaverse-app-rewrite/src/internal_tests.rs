@@ -40,6 +40,7 @@ fn summary(oid: &str, parents: &[&str]) -> CommitSummary {
             time: 0,
             offset_minutes: 0,
         },
+        committed: None,
         subject: oid.to_owned(),
     }
 }

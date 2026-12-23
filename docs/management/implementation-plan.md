@@ -153,7 +153,7 @@ export interface Blob { readonly oid: Oid; readonly size: number; readonly bytes
 export interface Trailer { readonly token: string; readonly value: string } export const parseTrailers: (body: string) => { trailers: Trailer[]; bodyWithoutTrailers: string }; export const formatTrailers;
 export interface TreeEntry { readonly path: RepoRelativePath; readonly mode: string; readonly type: 'blob' | 'tree' | 'commit'; readonly oid: Oid; readonly size?: number }
 export interface FileHistoryEntry { readonly commit: CommitSummary; readonly path: RepoRelativePath; readonly previousPath?: RepoRelativePath; readonly status: 'A'|'M'|'D'|'R'|'C'|'T' }
-export interface CommitSummary { readonly oid: Oid; readonly parents: readonly Oid[]; readonly author: Signature; readonly subject: string }
+export interface CommitSummary { readonly oid: Oid; readonly parents: readonly Oid[]; readonly author: Signature; readonly committed?: number; readonly subject: string }
 export type ChangeArea = 'refs' | 'head' | 'index' | 'worktree' | 'stash' | 'config' | 'opState' | 'objects'; export type Generations = Readonly<Record<ChangeArea, number>>;
 ```
 Patterns: Value object, Branded types, Smart constructors. Tests: U (every parser incl. `check-ref-format` rules, trailers incl. folded values and `Co-authored-by`), P (`parseRefName` agrees with real `git check-ref-format` on arbitrary strings — this one is an I test via M-03; `formatTrailers∘parseTrailers` identity; `RepoRelativePath` normalisation idempotent), T (brands do not widen). I: `refname-vs-git.int.test.ts` oracle.

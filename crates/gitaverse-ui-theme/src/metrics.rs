@@ -77,8 +77,6 @@ pub mod line_height {
     pub const CODE: Pixels = px(20.0);
     /// `.badge`: 18 px.
     pub const BADGE: Pixels = px(18.0);
-    /// `.star-stat`: 13 px.
-    pub const STAR_STAT: Pixels = px(13.0);
     /// `.modal-text`, `.hook-log`: 1.55.
     pub const PROSE: f32 = 1.55;
     /// Toast messages: 1.45.
@@ -183,8 +181,6 @@ pub mod frame {
     pub const STATUSBAR: Pixels = px(26.0);
     /// `.pane-head`: 40 px.
     pub const PANE_HEAD: Pixels = px(40.0);
-    /// `.axis-head`: 34 px.
-    pub const AXIS_HEAD: Pixels = px(34.0);
     /// `.tb-sep`: 20 px high.
     pub const TOOLBAR_SEPARATOR: Pixels = px(20.0);
     /// The blur of translucent bars (`backdrop-filter: blur(16px)`; GPUI has no backdrop
@@ -208,18 +204,36 @@ pub mod layout {
         fraction: 0.27,
         max: px(352.0),
     };
-    /// The lane name column of the graph: `clamp(150px, 17vw, 232px)` (`.lane-col`).
-    pub const LANE_COLUMN: Clamp = Clamp {
-        min: px(150.0),
-        fraction: 0.17,
-        max: px(232.0),
-    };
     /// Labels marked `.nh` hide at or below this window width (`@media (max-width: 1240px)`).
     pub const NARROW_WINDOW: Pixels = px(1240.0);
+    /// Every button of the toolbar has its words from this window width on (Rust addition): the
+    /// buttons of the panels take room in a window just wider than [`NARROW_WINDOW`], so Undo,
+    /// Redo and Terminal, which their icons say well enough, are icons there.
+    pub const ALL_WORDS_FROM: Pixels = px(1340.0);
     /// The left panel starts collapsed below this window width (`App.tsx`).
     pub const COLLAPSE_LEFT_BELOW: Pixels = px(1100.0);
-    /// The graph area takes at most this share of the main column (`.graph-area`).
-    pub const GRAPH_MAX_HEIGHT: f32 = 0.62;
+    /// The graph area takes at most this share of the main column (`.graph-area`), as long as
+    /// nobody chose a height for the bottom pane.
+    pub const GRAPH_MAX_HEIGHT: f32 = 0.65;
+    /// The narrowest and the widest the left panel can be made (Rust addition).
+    pub const LEFT_PANEL_LIMITS: (Pixels, Pixels) = (px(160.0), px(480.0));
+    /// The narrowest and the widest the right panel can be made (Rust addition).
+    pub const RIGHT_PANEL_LIMITS: (Pixels, Pixels) = (px(240.0), px(640.0));
+    /// The lowest the bottom pane can be made (Rust addition).
+    pub const BOTTOM_PANE_MIN: Pixels = px(120.0);
+    /// The panels leave the graph at least this width (Rust addition).
+    pub const GRAPH_MIN_WIDTH: Pixels = px(360.0);
+    /// The area of a divider that reacts to the pointer, over the line (Rust addition).
+    pub const DIVIDER_GRIP: Pixels = px(9.0);
+    /// How much of the right panel's grip lies over the graph: it leaves the thumb of the
+    /// graph's scrollbar free ([`scrollbar::THUMB_INSET`](super::scrollbar::THUMB_INSET)).
+    pub const DIVIDER_OVER_SCROLLBAR: Pixels = px(2.0);
+    /// A divider's line while it is pointed at, dragged or focused (Rust addition).
+    pub const DIVIDER_ACTIVE: Pixels = px(2.0);
+    /// How far an arrow key moves a divider, and with Shift (Rust addition).
+    pub const DIVIDER_STEP: Pixels = px(16.0);
+    /// See [`DIVIDER_STEP`].
+    pub const DIVIDER_BIG_STEP: Pixels = px(64.0);
 }
 
 /// Controls: buttons, segments, inputs, chips.
@@ -257,6 +271,8 @@ pub mod control {
     pub const SEG_BUTTON_HEIGHT: Pixels = px(22.0);
     /// `.seg-btn` side padding.
     pub const SEG_BUTTON_PADDING: Pixels = px(8.0);
+    /// A `.seg-btn` that shows an icon in place of its word (Rust addition).
+    pub const SEG_ICON_PADDING: Pixels = px(4.0);
     /// `.zoom-btn`: 22 px square.
     pub const ZOOM_BUTTON: Pixels = px(22.0);
     /// `.field`: 34 px high, 10 px side padding.

@@ -32,6 +32,7 @@ fn to_summary(c: Commit) -> CommitSummary {
         oid: c.oid,
         parents: c.parents,
         author: c.author,
+        committed: Some(c.committer.time),
         subject: c.subject,
     }
 }

@@ -1,173 +1,112 @@
-//! What one frame of the Universe shows: the pure half of `Universe.tsx`'s render.
+//! What one frame of the graph shows: the pure half of its render.
 //!
-//! [`plan_frame`] turns the state, the [`GraphIndex`] and the visible part of the canvas into
-//! a [`FramePlan`]: edges and their glow, the working-changes line, stash markers, stars with
-//! their labels and pills, the selection halo, month ticks and the working-changes node, all in
-//! content pixels (the canvas before scrolling).
-//!
-//! The lane nebulae of `Universe.tsx` (a blurred line along each lane) are not planned: their
-//! SVG filter (`gaNeb`, `objectBoundingBox` units) has an empty region on a horizontal line, so
-//! the prototype never drew them, in any theme, and the port matches what it showed. The view paints and lays out the
-//! plan; tests check it without a window. Only what intersects the viewport (plus a margin for
-//! labels) is planned, so the cost of a frame does not grow with the history.
+//! [`plan_frame`] turns the state, the [`History`] and the scroll position into a [`FramePlan`]:
+//! the rows on screen with their time, author, summary, names and changes, and beside them the
+//! lines, stars, stash markers and the ring of the working changes, all in pixels of the view.
+//! The view paints and lays out the plan; tests check it without a window. Only the rows on
+//! screen and the links that cross them are planned, so the cost of a frame does not grow with
+//! the history.
 
 use std::collections::BTreeMap;
 
-use gitaverse_ui_model::demo::{DEMO_NOW, churn, lane as demo_lane, relative_date, short_sha};
-use gitaverse_ui_model::fold::{chip_label, commits_label, fold_a11y, fold_churn};
+use gitaverse_ui_model::demo::{DEMO_NOW, churn, format_date_at, relative_date, short_sha};
+use gitaverse_ui_model::fold::{chip_title, chip_tooltip, commits_label, fold_a11y, fold_churn};
 use gitaverse_ui_model::graph::{
-    Density, GraphGeometry, PathCommand, Point, STAR_GRADIENT, StarStopColor, churn_known, col_x,
-    edge_path, geometry, is_merge, kfmt, matches_search, node_size, remote_markers,
+    PathCommand, STAR_GRADIENT, StarStopColor, branch_a11y, branch_state, branch_tooltip,
+    checks_label, churn_known, is_merge, kfmt, matches_search, node_size, remote_markers,
 };
-use gitaverse_ui_model::{AppState, Commit, Fold, Selection, StageState};
-use gitaverse_ui_theme::{IconName, Theme, css_color};
+use gitaverse_ui_model::history::days::{Clock, TimeLabel};
+use gitaverse_ui_model::history::geometry::{HistoryLayout, Pane, Scroll};
+use gitaverse_ui_model::history::{History, Link, LinkKind, Row, Standing};
+use gitaverse_ui_model::{AppState, Commit, Fold, LaneKind, Selection, SizeBy, StageState};
+use gitaverse_ui_theme::{IconName, Theme, css_color, palette};
 use gpui::Rgba;
 
 use crate::index::GraphIndex;
+use crate::names::{Measure, Name, NameKind, Names, TextRole, fit};
 
-/// Content drawn past the visible edges, so labels and pills of stars just outside still show.
-const CULL_MARGIN: f64 = 160.0;
-/// The canvas extends this far past the working-changes node (TS `X(wipCol) + 220`).
-const TRAILING_SPACE: f64 = 220.0;
-/// Space under the last lane (TS `gh = … + 12`).
-const BOTTOM_SPACE: f64 = 12.0;
-/// Opacity of a star (and its label and pills) that is not in focus.
+/// Opacity of a star, its names and its lines that are not in focus.
 pub const DIM_OPACITY: f32 = 0.18;
-/// Half the working-changes node (`.wip-node` is 26 px).
-pub const WIP_RADIUS: f64 = 13.0;
-/// Stars show their size label from this column width on (TS `g.cw >= 64`).
-const LABEL_MIN_COLUMN: f64 = 64.0;
-/// A merge's chip may take two columns, and at least this much when zoomed out.
-const CHIP_MIN_WIDTH: f64 = 120.0;
-/// The chip's text: the advance of one character of the 9.5 px monospace font.
-const CHIP_CHAR: f64 = 5.8;
-/// The chip around its text: padding, merge icon, gap and border.
-const CHIP_CHROME: f64 = 29.0;
-/// A chip's height and the space under it (`pill::CHIP_HEIGHT` plus 4 px).
-const CHIP_LINE: f64 = 22.0;
-/// The chips start under the star's label line.
-const CHIP_BELOW_LABEL: f64 = 17.0;
-/// Lines the chips of neighbouring merges alternate on.
-const CHIP_LINES: usize = 2;
-/// Space kept between two chips on a line.
-const CHIP_GAP: f64 = 6.0;
+/// Opacity of the text of a row that is not in focus: still readable.
+pub const DIM_TEXT: f32 = 0.45;
+/// Between the summary and the names.
+const NAMES_GAP: f64 = 14.0;
+/// Between the title of the working changes and what follows it.
+pub(crate) const NOTE_GAP: f64 = 10.0;
+/// Between the names and the dotted line to the star, and between that line and the star.
+const LEADER_GAP: f64 = 6.0;
+/// The selection's ring is this much wider than the star before it pulses.
+const HALO_ROOM: f64 = 8.0;
+/// How strong the band of the picked row is in the colour of its lane.
+const BAND_ALPHA: f32 = 0.16;
 
-/// The visible part of the canvas, in content pixels.
+/// The part of the history on screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Viewport {
-    /// Horizontal scroll offset.
-    pub x: f64,
-    /// Vertical scroll offset.
-    pub y: f64,
-    /// Visible width.
+pub struct View {
+    /// How far it is scrolled.
+    pub scroll: Scroll,
+    /// Width of the pane.
     pub width: f64,
-    /// Visible height.
+    /// Height of the rows' area.
     pub height: f64,
 }
 
-/// The layout of the graph at the current zoom and lane visibility (TS: `g`, `vis`, `ly`,
-/// `wipLane`, `wipCol`, `gw` and `gh` of the render).
-#[derive(Debug, Clone, PartialEq)]
-pub struct GraphMetrics {
-    /// Pixel geometry.
-    pub g: GraphGeometry,
-    /// Visible lanes, top to bottom.
-    pub vis: Vec<usize>,
-    /// The y of each visible lane's centre, by lane index.
-    pub lane_y: BTreeMap<usize, f64>,
-    /// The lane that carries the working-changes node (the conflicted lane during the demo
-    /// rebase, else HEAD's).
-    pub wip_lane: usize,
-    /// The column of the working-changes node (TS `maxCol(commits) + 1`).
-    pub wip_col: f64,
-    /// Width of the canvas.
-    pub width: f64,
-    /// Height of the canvas (and of the lane column).
-    pub height: f64,
+/// The state the plan depends on besides the view.
+#[derive(Clone, Copy)]
+pub struct PlanInput<'a> {
+    /// The state.
+    pub s: &'a AppState,
+    /// Where its commits stand.
+    pub history: &'a History,
+    /// The index of its commits.
+    pub index: &'a GraphIndex,
+    /// The lineage of the hovered commit, as a mask over commit positions.
+    pub related: Option<&'a [bool]>,
+    /// The theme.
+    pub theme: &'a Theme,
+    /// The time now and the local time zone.
+    pub clock: Clock<'a>,
+    /// Measures texts.
+    pub measure: Measure<'a>,
 }
 
-impl GraphMetrics {
-    /// The layout for `s` over `index`.
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "column and lane counts are far below 2^52"
-    )]
-    pub fn new(s: &AppState, index: &GraphIndex) -> Self {
-        let g = geometry(s.zoom, Density::Comfortable);
-        let vis = s.visible_lanes();
-        let lane_y = vis
-            .iter()
-            .enumerate()
-            .map(|(k, &li)| (li, g.axis + k as f64 * g.lh + g.lh / 2.0))
-            .collect();
-        let wip_lane = if s.rebase.is_some() {
-            demo_lane::CRLF
-        } else {
-            s.head
-        };
-        let wip_col = (index.max_col() + 1) as f64;
-        let width = col_x(&g, wip_col) + TRAILING_SPACE;
-        let height = g.axis + vis.len() as f64 * g.lh + BOTTOM_SPACE;
-        Self {
-            g,
-            vis,
-            lane_y,
-            wip_lane,
-            wip_col,
-            width,
-            height,
-        }
-    }
-
-    /// The x of a column's centre (TS `X`).
-    pub fn x(&self, col: f64) -> f64 {
-        col_x(&self.g, col)
-    }
-
-    /// The y of lane `lane`'s centre, `None` when it is hidden (TS `ly.get`).
-    pub fn y(&self, lane: usize) -> Option<f64> {
-        self.lane_y.get(&lane).copied()
-    }
-
-    /// The top of the row of the `k`-th visible lane.
-    #[expect(clippy::cast_precision_loss, reason = "lane counts are tiny")]
-    pub fn row_top(&self, k: usize) -> f64 {
-        self.g.axis + k as f64 * self.g.lh
-    }
-
-    /// The columns whose stars may show in `vp` (with a margin for labels and pills).
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to the u32 column range first"
-    )]
-    pub fn column_range(&self, vp: &Viewport) -> (u32, u32) {
-        let margin = CULL_MARGIN.max(self.g.cw);
-        let to_col = |x: f64| ((x - self.g.pad_left) / self.g.cw).clamp(0.0, f64::from(u32::MAX));
-        let lo = to_col(vp.x - margin).floor() as u32;
-        let hi = to_col(vp.x + vp.width + margin).ceil() as u32;
-        (lo, hi)
-    }
-
-    /// The largest horizontal scroll offset for a viewport `width` wide.
-    pub fn max_scroll_x(&self, width: f64) -> f64 {
-        (self.width - width).max(0.0)
-    }
-
-    /// The largest vertical scroll offset for a viewport `height` high.
-    pub fn max_scroll_y(&self, height: f64) -> f64 {
-        (self.height - height).max(0.0)
+impl std::fmt::Debug for PlanInput<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlanInput").finish_non_exhaustive()
     }
 }
 
-/// An edge between a parent and a child, with its glow (TS: the `glow` and `lines` paths).
+/// The columns of the pane for the history of `s`.
+pub fn layout_of(s: &AppState, history: &History, clock: &Clock<'_>, width: f64) -> HistoryLayout {
+    HistoryLayout::new(Pane {
+        zoom: s.zoom,
+        width,
+        columns: history.columns(),
+        years: history.shows_years(&s.commits, clock),
+    })
+}
+
+/// "Now" for the graph of `s`: the demo has a time of its own.
+pub fn now_for(s: &AppState, now_ms: i64) -> i64 {
+    if s.repo.is_some() { now_ms } else { DEMO_NOW }
+}
+
+/// Whether older commits can be loaded: the last row offers it.
+pub fn has_older(s: &AppState) -> bool {
+    s.repo.as_ref().is_none_or(|r| !r.complete)
+}
+
+/// How many rows the list has, with the one that loads older commits.
+pub fn row_count(s: &AppState, history: &History) -> usize {
+    history.rows().len() + usize::from(has_older(s))
+}
+
+/// A line of the graph with its glow.
 #[derive(Debug, Clone, PartialEq)]
-pub struct EdgePlan {
-    /// Child commit id.
-    pub child: String,
-    /// Parent commit id.
-    pub parent: String,
-    /// The path, parent to child.
+pub struct LinePlan {
+    /// What it links.
+    pub link: Link,
+    /// The part of it near the view.
     pub path: Vec<PathCommand>,
     /// Stroke colour.
     pub color: Rgba,
@@ -177,45 +116,39 @@ pub struct EdgePlan {
     pub alpha: f32,
     /// Glow opacity: 0 when dimmed, 0.6 in a highlighted lineage, else 0.26.
     pub glow_alpha: f32,
-    /// True when the edge is dimmed (out of lineage, lane or search focus).
-    pub dim: bool,
+    /// Dash and gap, for the working changes and stashes.
+    pub dash: Option<(f64, f64)>,
 }
 
-/// A dashed or dotted straight line (the working-changes link, a stash's link).
+/// The dotted line from the names of a row to its star.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DashedLine {
-    /// Start.
-    pub from: Point,
-    /// End.
-    pub to: Point,
-    /// Colour.
+pub struct LeaderPlan {
+    /// Its y.
+    pub y: f64,
+    /// Where it starts.
+    pub from: f64,
+    /// Where it ends.
+    pub to: f64,
+    /// The lane's colour.
     pub color: Rgba,
-    /// Width.
-    pub width: f64,
-    /// Dash and gap lengths (`stroke-dasharray`).
-    pub dash: (f64, f64),
-    /// Round caps (TS `strokeLinecap="round"`).
-    pub round: bool,
+    /// Its opacity.
+    pub alpha: f32,
 }
 
-/// A stash marker on its base commit (TS: `.stash-node` and its dotted link).
-#[derive(Debug, Clone, PartialEq)]
+/// The marker of a stash.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StashPlan {
     /// Stash index (`stash@{i}`).
     pub index: usize,
-    /// Left edge of the 11 px diamond's box.
-    pub x: f64,
-    /// Top edge of the box.
-    pub y: f64,
-    /// The dotted link from the base commit.
-    pub link: DashedLine,
-    /// 0.2 when another lane is hovered, else 1.
+    /// The diamond's centre.
+    pub cx: f64,
+    /// See [`cx`](Self::cx).
+    pub cy: f64,
+    /// Its opacity.
     pub alpha: f32,
-    /// `stash@{0}: WIP on develop`.
-    pub label: String,
 }
 
-/// What a star's one-line label says (TS `.star-stat`).
+/// What the Changes column of a commit says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StarStat {
     /// `merge`.
@@ -227,86 +160,10 @@ pub enum StarStat {
         /// `−240`.
         del: String,
     },
+    /// `3 files`, when the stars are sized by files.
+    Files(String),
     /// Size still loading.
     Empty,
-}
-
-/// The label under a star.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StarLabel {
-    /// Centre x.
-    pub cx: f64,
-    /// Top edge.
-    pub top: f64,
-    /// Width (`g.cw - 8`).
-    pub width: f64,
-    /// Content.
-    pub stat: StarStat,
-}
-
-/// What kind of ref a pill shows (its icon and colours).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PillKind {
-    /// A tag: `sell`, raised fill, `--line2` border.
-    Tag,
-    /// A remote-tracking marker (`origin`, `upstream`): `cloud`, transparent, muted.
-    Remote,
-    /// A branch whose tip another lane owns: `fork_right`, accent tint and border.
-    Branch,
-    /// The name of a chain of merged work at its newest commit, on a row of merged history
-    /// shared by several (Rust addition): `call_merge`, transparent, muted.
-    Merged,
-}
-
-impl PillKind {
-    /// The icon (TS `icon`).
-    pub fn icon(self) -> IconName {
-        match self {
-            Self::Tag => IconName::Sell,
-            Self::Remote => IconName::Cloud,
-            Self::Branch => IconName::ForkRight,
-            Self::Merged => IconName::CallMerge,
-        }
-    }
-
-    /// Fill, text and border colours (TS `bg`, `fg`, `bd`).
-    pub fn colors(self, t: &Theme) -> (Rgba, Rgba, Rgba) {
-        match self {
-            Self::Tag => (t.raised, t.text, t.line2),
-            Self::Remote => (gitaverse_ui_theme::palette::TRANSPARENT, t.muted, t.line),
-            Self::Branch => (t.accent_soft, t.text, t.accent),
-            Self::Merged => (gitaverse_ui_theme::palette::TRANSPARENT, t.muted, t.line2),
-        }
-    }
-}
-
-/// A ref pill above a star (TS `.ref-pill`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pill {
-    /// Text.
-    pub text: String,
-    /// Kind.
-    pub kind: PillKind,
-}
-
-/// The chip of a merge commit with folded work (Rust addition,
-/// [`gitaverse_ui_model::fold`]): `feature/x · 3 commits · +120 −14` under the star's label.
-/// Merges side by side (folding puts them in neighbouring columns) put their chips on
-/// alternate lines, so they do not cover each other.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ChipPlan {
-    /// The merge commit.
-    pub merge: String,
-    /// What it says.
-    pub label: String,
-    /// Its accessible name and tooltip: `Show 3 commits merged from feature/x`.
-    pub title: String,
-    /// Centre x.
-    pub cx: f64,
-    /// Top edge.
-    pub top: f64,
-    /// Width: the text's, at most two columns (longer text is cut with an ellipsis).
-    pub width: f64,
 }
 
 /// A star's outer glow (TS `box-shadow: 0 0 {blur}px {spread}px {colour}{alpha}`).
@@ -320,32 +177,13 @@ pub struct Glow {
     pub alpha: f32,
 }
 
-/// On a row of merged history shared by several chains, the name of the chain whose newest
-/// commit `c` is, so each chain is labelled in the graph (none when a tag already names it).
-fn merged_chain_pill(s: &AppState, c: &Commit) -> Option<Pill> {
-    let lane = s.lanes.get(c.lane)?;
-    if lane.names.len() < 2 || !c.tags.is_empty() {
-        return None;
-    }
-    let k = lane.tips.iter().position(|t| *t == c.id)?;
-    Some(Pill {
-        text: lane.names.get(k)?.clone(),
-        kind: PillKind::Merged,
-    })
-}
-
-/// A star: one commit (TS: the `.star` button with its label and pills).
+/// A star: one commit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarPlan {
-    /// Position in the commit list.
-    pub pos: usize,
-    /// 0-based place in the time order of the whole loaded history (oldest first): the
-    /// accessible position in set of the star's list item, of [`GraphIndex::len`] commits
-    /// (rust-coding-standards.md §15.5). AccessKit counts from 0; AT-SPI and UI Automation
-    /// report it plus one.
-    pub rank: usize,
     /// Commit id.
     pub id: String,
+    /// Its row.
+    pub row: usize,
     /// Centre x.
     pub cx: f64,
     /// Centre y.
@@ -358,27 +196,170 @@ pub struct StarPlan {
     pub color: Rgba,
     /// 1 in focus, else [`DIM_OPACITY`].
     pub opacity: f32,
-    /// Selected (TS `aria-pressed`).
-    pub selected: bool,
-    /// Hovered.
-    pub hovered: bool,
     /// Outer glow.
     pub glow: Glow,
-    /// The label under the star, when it shows.
-    pub label: Option<StarLabel>,
-    /// Ref pills above the star.
-    pub pills: Vec<Pill>,
-    /// The chip of the work folded into this merge commit.
-    pub chip: Option<ChipPlan>,
-    /// Top of the pill row (TS `y - sz / 2 - 19`).
-    pub pills_top: f64,
-    /// Accessible name, one row per commit (rust-coding-standards.md §15.5, ADR-0006 decision
-    /// 5): `Summary, author, relative date, refs, lane <lane>`, with a merge's folded work
-    /// before the lane (`merged feature/x, 3 commits`). TS named the button
-    /// `abc1234 Summary` and left the rest to the tooltip.
+}
+
+impl StarPlan {
+    /// The drawn diameter (size × scale).
+    pub fn drawn_size(&self) -> f64 {
+        self.size * self.scale
+    }
+}
+
+/// The pulsing ring around the picked star (TS `halo`, animation `gaHalo`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HaloPlan {
+    /// Selected commit id (the animation restarts when it or the zoom changes).
+    pub id: String,
+    /// Centre x.
+    pub cx: f64,
+    /// Centre y.
+    pub cy: f64,
+    /// Diameter before the animation scale.
+    pub size: f64,
+    /// Lane colour.
+    pub color: Rgba,
+}
+
+/// The ring of the working changes in HEAD's column.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WipPlan {
+    /// Centre x.
+    pub cx: f64,
+    /// Centre y.
+    pub cy: f64,
+    /// Diameter.
+    pub size: f64,
+    /// Colour of the ring and its icon (`--del` during the demo rebase, else the lane's).
+    pub color: Rgba,
+    /// Selected.
+    pub selected: bool,
+    /// The demo rebase stopped on a conflict.
+    pub rebase: bool,
+}
+
+impl WipPlan {
+    /// The icon: `priority_high` during the rebase, else `edit`.
+    pub fn icon(&self) -> IconName {
+        if self.rebase {
+            IconName::PriorityHigh
+        } else {
+            IconName::Edit
+        }
+    }
+}
+
+/// The author of a row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuthorPlan {
+    /// The full name.
     pub name: String,
-    /// Accessible description: the short SHA (`Commit abc1234`).
+    /// `LF`.
+    pub initials: String,
+    /// Their colour.
+    pub color: Rgba,
+}
+
+/// What a click on a row does and which elements it has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowKind {
+    /// The working changes.
+    Wip,
+    /// A stash, by its index.
+    Stash(usize),
+    /// A commit, by its id.
+    Commit(String),
+}
+
+/// One row of the list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowPlan {
+    /// Its place in the list, 0 on top.
+    pub index: usize,
+    /// What it shows.
+    pub kind: RowKind,
+    /// Its top edge in the view.
+    pub top: f64,
+    /// The Time column.
+    pub time: TimeLabel,
+    /// The full date and time; empty for the working changes and a stash.
+    pub date: String,
+    /// The author; the working changes and stashes have none.
+    pub author: Option<AuthorPlan>,
+    /// The summary, the stash's message or the title of the working changes.
+    pub summary: String,
+    /// `3 files · 1 staged` after the title of the working changes.
+    pub note: Option<String>,
+    /// The room of the summary and the note.
+    pub summary_width: f64,
+    /// The summary has less room than it asks for: its tooltip shows it whole.
+    pub summary_cut: bool,
+    /// A merge: its summary is muted.
+    pub muted: bool,
+    /// The names at the right end of the text.
+    pub names: Names,
+    /// The Changes column.
+    pub stat: StarStat,
+    /// The lane it belongs to.
+    pub lane: usize,
+    /// The lane's colour.
+    pub color: Rgba,
+    /// The selection's band, in the lane's colour.
+    pub band: Option<Rgba>,
+    /// Selected.
+    pub selected: bool,
+    /// Opacity of its text.
+    pub opacity: f32,
+    /// Accessible name: `Summary, author, relative date, refs, lane <lane>`, with a merge's
+    /// folded work before the lane (rust-coding-standards.md §15.5).
+    pub label: String,
+    /// Accessible description: `Commit abc1234`.
     pub description: String,
+}
+
+/// The mark in the line of titles above a lane that comes from above the view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkPlan {
+    /// The lane.
+    pub lane: usize,
+    /// Its x in the view.
+    pub x: f64,
+    /// Its colour.
+    pub color: Rgba,
+    /// The newest commit of the branch, where a click goes; `None` goes to the working changes.
+    pub newest: Option<String>,
+    /// The branch and how it stands.
+    pub title: String,
+}
+
+/// Everything one frame shows (see the module docs).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FramePlan {
+    /// The columns.
+    pub layout: HistoryLayout,
+    /// The view the plan was made for.
+    pub view: View,
+    /// How many rows the list has.
+    pub count: usize,
+    /// The rows on screen.
+    pub rows: Vec<RowPlan>,
+    /// The top edge of the row that loads older commits, when it is on screen.
+    pub older: Option<f64>,
+    /// The lines.
+    pub lines: Vec<LinePlan>,
+    /// The dotted lines from the names to the stars.
+    pub leaders: Vec<LeaderPlan>,
+    /// The stash markers.
+    pub stashes: Vec<StashPlan>,
+    /// The stars.
+    pub stars: Vec<StarPlan>,
+    /// The ring around the picked star.
+    pub halo: Option<HaloPlan>,
+    /// The ring of the working changes.
+    pub wip: Option<WipPlan>,
+    /// The marks in the line of titles.
+    pub marks: Vec<MarkPlan>,
 }
 
 /// The accessible name of a star: `Summary, author, date, refs, merged, lane <lane>` (refs only
@@ -399,123 +380,6 @@ pub fn star_name(
     name.push_str(", lane ");
     name.push_str(lane);
     name
-}
-
-impl StarPlan {
-    /// The drawn diameter (size × scale).
-    pub fn drawn_size(&self) -> f64 {
-        self.size * self.scale
-    }
-}
-
-/// The pulsing ring around the selected star (TS `halo`, animation `gaHalo`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct HaloPlan {
-    /// Selected commit id (the animation restarts when it or the zoom changes).
-    pub id: String,
-    /// Centre x.
-    pub cx: f64,
-    /// Centre y.
-    pub cy: f64,
-    /// Diameter before the animation scale (star size + 12).
-    pub size: f64,
-    /// Lane colour.
-    pub color: Rgba,
-}
-
-/// A month tick (TS `.tick-line` and `.tick-label`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct TickPlan {
-    /// x of the line.
-    pub x: f64,
-    /// `Apr 2026`.
-    pub label: String,
-}
-
-/// The working-changes node and its label (TS `.wip-node`, `.wip-label`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct WipPlan {
-    /// Centre x.
-    pub cx: f64,
-    /// Centre y.
-    pub cy: f64,
-    /// Dashed border colour (`--del` during the demo rebase, else the lane colour).
-    pub border: Rgba,
-    /// Selected.
-    pub selected: bool,
-    /// The demo rebase stopped on a conflict.
-    pub rebase: bool,
-    /// Icon colour.
-    pub icon_color: Rgba,
-    /// `Conflict`, `Working changes` or `Clean`.
-    pub title: String,
-    /// `3 files · 2 staged`, or the conflicted path.
-    pub sub: String,
-}
-
-impl WipPlan {
-    /// The icon: `priority_high` during the rebase, else `edit`.
-    pub fn icon(&self) -> IconName {
-        if self.rebase {
-            IconName::PriorityHigh
-        } else {
-            IconName::Edit
-        }
-    }
-}
-
-/// Everything one frame shows (see the module docs).
-#[derive(Debug, Clone, PartialEq)]
-pub struct FramePlan {
-    /// The layout.
-    pub metrics: GraphMetrics,
-    /// The viewport the plan was made for.
-    pub viewport: Viewport,
-    /// Edges.
-    pub edges: Vec<EdgePlan>,
-    /// The dashed link from HEAD's newest commit to the working-changes node.
-    pub wip_line: Option<DashedLine>,
-    /// Stash markers.
-    pub stashes: Vec<StashPlan>,
-    /// Stars.
-    pub stars: Vec<StarPlan>,
-    /// The selection halo.
-    pub halo: Option<HaloPlan>,
-    /// Month ticks.
-    pub ticks: Vec<TickPlan>,
-    /// The working-changes node.
-    pub wip: Option<WipPlan>,
-    /// The selected lane's band across the graph (Rust addition).
-    pub lane_band: Option<LaneBand>,
-}
-
-/// A faint band across the graph in the selected lane's colour, so the lane stays marked
-/// whatever the mouse does (Rust addition).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LaneBand {
-    /// The lane index.
-    pub lane: usize,
-    /// Top of the lane's row, in content pixels.
-    pub top: f64,
-    /// The row's height.
-    pub height: f64,
-    /// The lane's colour; painted at [`LANE_BAND_ALPHA`].
-    pub color: Rgba,
-}
-
-/// The opacity of the selected lane's band (`0x10` of 255).
-pub const LANE_BAND_ALPHA: f32 = 16.0 / 255.0;
-
-/// The selected lane's band ([`graph::selected_lane`]), when that lane is shown.
-fn lane_band(s: &AppState, m: &GraphMetrics, tokens: &Theme) -> Option<LaneBand> {
-    let lane = gitaverse_ui_model::graph::selected_lane(s)?;
-    let k = m.vis.iter().position(|&li| li == lane)?;
-    Some(LaneBand {
-        lane,
-        top: m.row_top(k),
-        height: m.g.lh,
-        color: lane_color(s, lane, tokens),
-    })
 }
 
 /// The commit search of the render (TS `q` and `match`): the trimmed, lower-cased query.
@@ -671,283 +535,458 @@ fn gradient_at(offset: f32, lane: Rgba, core: Rgba) -> Rgba {
     stop(StarStopColor::Transparent)
 }
 
-/// The state the plan depends on besides the viewport.
-#[derive(Debug, Clone, Copy)]
-pub struct PlanInput<'a> {
-    /// The state.
-    pub s: &'a AppState,
-    /// The index of `s.commits`.
-    pub index: &'a GraphIndex,
-    /// The lineage of the hovered commit, as a mask over commit positions (TS `related`).
-    pub related: Option<&'a [bool]>,
-    /// The theme.
-    pub theme: &'a Theme,
-    /// Milliseconds since the epoch, for relative dates of real repositories.
-    pub now_ms: i64,
+/// Plans the frame of `view` (see the module docs).
+pub fn plan_frame(input: PlanInput<'_>, view: View) -> FramePlan {
+    Planner::new(input, view).plan()
 }
 
-/// Plans the frame of `vp` (see the module docs).
-#[expect(
-    clippy::too_many_lines,
-    reason = "one pass per layer of the TS render, kept in its order"
-)]
-pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
-    let PlanInput {
-        s,
-        index,
-        related,
-        theme: tokens,
-        now_ms,
-    } = input;
-    let m = GraphMetrics::new(s, index);
-    let geo = m.g;
-    let search = Search::new(s);
-    let hl = s.hover_lane;
-    let (lo, hi) = m.column_range(&vp);
-    let x_min = vp.x - CULL_MARGIN.max(geo.cw);
-    let x_max = vp.x + vp.width + CULL_MARGIN.max(geo.cw);
-    let y_visible = |y: f64| y >= vp.y - geo.lh && y <= vp.y + vp.height + geo.lh;
-    let in_related = |pos: usize| related.is_none_or(|r| r.get(pos).copied().unwrap_or(false));
-    // A folded commit is shown selected through its merge.
-    let selected_pos = s.sel.commit_id().and_then(|id| {
-        index
-            .position(id)
-            .or_else(|| s.fold_of(id).and_then(|f| index.position(&f.merge)))
-    });
+/// What every part of the plan asks for.
+struct Planner<'a> {
+    input: PlanInput<'a>,
+    s: &'a AppState,
+    view: View,
+    layout: HistoryLayout,
+    search: Search<'a>,
+    /// The picked commit; a folded one is shown at its merge.
+    selected: Option<usize>,
+    /// The remotes that point at each commit.
+    remotes: BTreeMap<String, Vec<String>>,
+}
 
-    // Edges.
-    let mut edges = Vec::new();
-    for e in index.edges_in(lo, hi) {
-        let (Some(c), Some(p)) = (s.commits.get(e.child), s.commits.get(e.parent)) else {
-            continue;
-        };
-        let (Some(y2), Some(y1)) = (m.y(c.lane), m.y(p.lane)) else {
-            continue;
-        };
-        let from = Point {
-            x: m.x(f64::from(p.col)),
-            y: y1,
-        };
-        let to = Point {
-            x: m.x(f64::from(c.col)),
-            y: y2,
-        };
-        #[expect(clippy::float_cmp, reason = "TS compares lane ys exactly")]
-        let same_lane = y1 == y2;
-        let color = if same_lane || e.first_parent {
-            lane_color(s, c.lane, tokens)
-        } else {
-            lane_color(s, p.lane, tokens)
-        };
-        let dim = (related.is_some() && !(in_related(e.child) && in_related(e.parent)))
-            || hl.is_some_and(|h| c.lane != h && p.lane != h)
-            || (search.active() && !(search.matches(c) && search.matches(p)));
-        let highlighted = related.is_some();
-        edges.push(EdgePlan {
-            child: c.id.clone(),
-            parent: p.id.clone(),
-            path: edge_path(&geo, from, to, e.first_parent),
-            color,
-            width: if highlighted && !dim { 2.0 } else { 1.4 },
-            alpha: if dim { 0.1 } else { 0.85 },
-            glow_alpha: if dim {
-                0.0
-            } else if highlighted {
-                0.6
-            } else {
-                0.26
-            },
-            dim,
-        });
+impl<'a> Planner<'a> {
+    fn new(input: PlanInput<'a>, view: View) -> Self {
+        let s = input.s;
+        let selected = s
+            .sel
+            .commit_id()
+            .and_then(|id| input.index.position(s.drawn_id(id)));
+        Self {
+            input,
+            s,
+            view,
+            layout: layout_of(s, input.history, &input.clock, view.width),
+            search: Search::new(s),
+            selected,
+            remotes: remote_markers(&s.lanes),
+        }
     }
 
-    // The working-changes link.
-    let wip_y = m.y(m.wip_lane);
-    let wip_x = m.x(m.wip_col);
-    let wip_line = match (wip_y, index.lane_span(m.wip_lane)) {
-        (Some(y), Some((_, last))) => Some(DashedLine {
-            from: Point {
-                x: m.x(f64::from(last)),
-                y,
-            },
-            to: Point {
-                x: wip_x - WIP_RADIUS,
-                y,
-            },
-            color: lane_color(s, m.wip_lane, tokens),
-            width: 1.5,
-            dash: (2.0, 5.0),
-            round: true,
-        }),
-        _ => None,
-    };
-
-    // Stashes.
-    let mut stashes = Vec::new();
-    for (i, st) in s.stashes.iter().enumerate() {
-        let Some(b) = index.position(&st.base).and_then(|p| s.commits.get(p)) else {
-            continue;
-        };
-        let Some(by) = m.y(b.lane) else {
-            continue;
-        };
-        let bx = m.x(f64::from(b.col));
-        let x = bx + 16.0 * s.zoom + 6.0;
-        let y = by - 18.0 * s.zoom - 6.0;
-        if x < x_min || bx > x_max {
-            continue;
-        }
-        stashes.push(StashPlan {
-            index: i,
-            x,
-            y,
-            link: DashedLine {
-                from: Point { x: bx, y: by },
-                to: Point {
-                    x: x + 5.0,
-                    y: y + 5.0,
-                },
-                color: tokens.muted,
-                width: 1.0,
-                dash: (1.0, 3.0),
-                round: false,
-            },
-            alpha: if hl.is_some_and(|h| b.lane != h) {
-                0.2
-            } else {
-                1.0
-            },
-            label: format!("stash@{{{i}}}: {}", st.msg),
-        });
-    }
-
-    // Stars.
-    let markers = remote_markers(&s.lanes);
-    let show_all_labels = geo.cw >= LABEL_MIN_COLUMN;
-    let now = if s.repo.is_some() { now_ms } else { DEMO_NOW };
-    let mut stars = Vec::new();
-    // Per lane, the right edge of the last chip on each line (stars come in column order).
-    let mut chip_ends: Vec<(usize, [f64; CHIP_LINES])> = Vec::new();
-    for (rank, pos) in index.ranked_commits_in(lo, hi) {
-        let Some(c) = s.commits.get(pos) else {
-            continue;
-        };
-        let Some(y) = m.y(c.lane) else {
-            continue;
-        };
-        if !y_visible(y) {
-            continue;
-        }
-        let selected = selected_pos == Some(pos);
-        let hovered = s.hover_node.as_deref() == Some(c.id.as_str());
-        let fold = index.fold_at(pos).and_then(|k| s.folds.get(k));
-        let in_focus =
-            in_related(pos) && hl.is_none_or(|h| c.lane == h) && search.matches_drawn(c, fold);
-        let loaded = s.loaded_churn(&c.id);
-        let size = node_size(c, loaded, s.size_by, s.zoom);
-        let cx = m.x(f64::from(c.col));
-        let label_top = y + size / 2.0 + 6.0;
-        let chip = fold.map(|f| {
-            let churn = fold_churn(f, loaded.or(c.churn), |x| {
-                churn_known(x, s.loaded_churn(&x.id)).then(|| churn(x, s.loaded_churn(&x.id)))
-            });
-            let label = chip_label(f, churn);
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "a label of a few dozen characters"
-            )]
-            let text = label.chars().count() as f64 * CHIP_CHAR;
-            let width = (text + CHIP_CHROME).min((geo.cw * 2.0 - 8.0).max(CHIP_MIN_WIDTH));
-            let left = cx - width / 2.0;
-            let k = chip_ends
-                .iter()
-                .position(|(l, _)| *l == c.lane)
-                .unwrap_or_else(|| {
-                    chip_ends.push((c.lane, [f64::NEG_INFINITY; CHIP_LINES]));
-                    chip_ends.len() - 1
-                });
-            let ends = &mut chip_ends[k].1;
-            // The first line with room, else the one that frees up first.
-            let line = ends
-                .iter()
-                .position(|&end| left >= end + CHIP_GAP)
-                .unwrap_or_else(|| {
-                    (0..CHIP_LINES)
-                        .min_by(|&a, &b| ends[a].total_cmp(&ends[b]))
-                        .unwrap_or(0)
-                });
-            ends[line] = left + width;
-            #[expect(clippy::cast_precision_loss, reason = "one of two lines")]
-            let top = label_top + CHIP_BELOW_LABEL + line as f64 * CHIP_LINE;
-            ChipPlan {
-                merge: c.id.clone(),
-                label,
-                title: if f.named {
-                    format!(
-                        "Show {} merged from {}",
-                        commits_label(f.commits.len()),
-                        f.name
-                    )
-                } else {
-                    // `merged into main`: the message named nothing.
-                    format!("Show {} {}", commits_label(f.commits.len()), f.name)
-                },
-                cx,
-                top,
-                width,
-            }
-        });
-        let label = (selected || hovered || show_all_labels).then(|| {
-            let ch = churn(c, loaded);
-            StarLabel {
-                cx,
-                top: label_top,
-                width: geo.cw - 8.0,
-                stat: if is_merge(c) {
-                    StarStat::Merge
-                } else if churn_known(c, loaded) {
-                    StarStat::Churn {
-                        add: format!("+{}", kfmt(ch.add)),
-                        del: format!("−{}", kfmt(ch.del)),
-                    }
-                } else {
-                    StarStat::Empty
-                },
-            }
-        });
-        let mut pills: Vec<Pill> = c
-            .tags
-            .iter()
-            .map(|tag| Pill {
-                text: tag.clone(),
-                kind: PillKind::Tag,
+    fn plan(&self) -> FramePlan {
+        let history = self.input.history;
+        let count = row_count(self.s, history);
+        let shown = self
+            .layout
+            .rows_in(self.view.scroll.rows, self.view.height, count);
+        // The first row of which more than half shows is the one that says its day.
+        let first =
+            shown.start + usize::from(self.layout.row_y(shown.start, self.view.scroll.rows) < 0.0);
+        let rows: Vec<RowPlan> = shown
+            .clone()
+            .filter_map(|row| self.row(row, row == first))
+            .collect();
+        let stars = shown
+            .clone()
+            .filter_map(|row| match history.rows().get(row)? {
+                Row::Commit(pos) => self.star(*pos),
+                _ => None,
             })
             .collect();
-        pills.extend(markers.get(&c.id).into_iter().flatten().map(|name| Pill {
-            text: name.clone(),
-            kind: PillKind::Remote,
-        }));
-        pills.extend(s.refs.iter().filter(|r| r.at == c.id).map(|r| Pill {
-            text: r.name.clone(),
-            kind: PillKind::Branch,
-        }));
-        pills.extend(merged_chain_pill(s, c));
-        let refs: Vec<&str> = pills.iter().map(|p| p.text.as_str()).collect();
-        let merged = fold.map(fold_a11y);
-        let name = star_name(
+        let last = shown.end.saturating_sub(1);
+        let lines = history
+            .links_in(shown.start, last)
+            .into_iter()
+            .filter_map(|link| self.line(link, &shown))
+            .collect();
+        FramePlan {
+            layout: self.layout,
+            view: self.view,
+            count,
+            older: (has_older(self.s) && shown.end == count && count > 0)
+                .then(|| self.top(count - 1)),
+            leaders: rows.iter().filter_map(|row| self.leader(row)).collect(),
+            lines,
+            stashes: rows
+                .iter()
+                .filter_map(|row| self.stash_marker(row))
+                .collect(),
+            stars,
+            halo: self.halo(),
+            wip: self.wip_ring(),
+            marks: history
+                .lanes_from_above(shown.start)
+                .iter()
+                .filter_map(|at| self.mark(at))
+                .collect(),
+            rows,
+        }
+    }
+
+    fn top(&self, row: usize) -> f64 {
+        self.layout.row_y(row, self.view.scroll.rows) - self.layout.row / 2.0
+    }
+
+    fn x(&self, column: usize) -> f64 {
+        self.layout.column_x(column, self.view.scroll.lanes)
+    }
+
+    fn color(&self, lane: usize) -> Rgba {
+        lane_color(self.s, lane, self.input.theme)
+    }
+
+    fn in_lineage(&self, pos: usize) -> bool {
+        self.input
+            .related
+            .is_none_or(|r| r.get(pos).copied().unwrap_or(false))
+    }
+
+    fn fold_of(&self, pos: usize) -> Option<&'a Fold> {
+        self.s.folds.get(self.input.index.fold_at(pos)?)
+    }
+
+    fn in_focus(&self, pos: usize, c: &Commit) -> bool {
+        self.in_lineage(pos)
+            && self.s.hover_lane.is_none_or(|lane| lane == c.lane)
+            && self.search.matches_drawn(c, self.fold_of(pos))
+    }
+
+    fn row(&self, index: usize, first: bool) -> Option<RowPlan> {
+        let kind = *self.input.history.rows().get(index)?;
+        let mut row = match kind {
+            Row::Wip => self.wip_row(),
+            Row::Stash(i) => self.stash_row(index, i)?,
+            Row::Commit(pos) => self.commit_row(pos)?,
+        };
+        row.index = index;
+        row.top = self.top(index);
+        row.time = self
+            .input
+            .history
+            .time_label(&self.s.commits, index, first, &self.input.clock);
+        let measure = self.input.measure;
+        let room = self.layout.text.width;
+        let used = if row.names.width > 0.0 {
+            row.names.width + NAMES_GAP
+        } else {
+            0.0
+        };
+        row.summary_width = (room - used).max(0.0);
+        let role = if row.kind == RowKind::Wip {
+            TextRole::Title
+        } else {
+            TextRole::Summary
+        };
+        row.summary_cut = measure(role, &row.summary) > row.summary_width;
+        row.band = row.selected.then_some(Rgba {
+            a: row.color.a * BAND_ALPHA,
+            ..row.color
+        });
+        Some(row)
+    }
+
+    /// A row with the parts every kind has in common.
+    fn blank(&self, kind: RowKind, lane: usize) -> RowPlan {
+        RowPlan {
+            index: 0,
+            kind,
+            top: 0.0,
+            time: TimeLabel::default(),
+            date: String::new(),
+            author: None,
+            summary: String::new(),
+            note: None,
+            summary_width: 0.0,
+            summary_cut: false,
+            muted: false,
+            names: Names::default(),
+            stat: StarStat::Empty,
+            lane,
+            color: self.color(lane),
+            band: None,
+            selected: false,
+            opacity: 1.0,
+            label: String::new(),
+            description: String::new(),
+        }
+    }
+
+    fn wip_row(&self) -> RowPlan {
+        let s = self.s;
+        let lane = s.wip_lane();
+        let rebase = s.rebase.is_some();
+        let staged = s
+            .wip
+            .iter()
+            .filter(|f| f.st != StageState::Unstaged)
+            .count();
+        let title = if rebase {
+            "Conflict"
+        } else {
+            "Working changes"
+        };
+        let note = if rebase {
+            Some(gitaverse_ui_model::demo::MERGE_PATH.to_owned())
+        } else {
+            Some(match s.wip.len() {
+                0 => "none".to_owned(),
+                1 => format!("1 file · {staged} staged"),
+                n => format!("{n} files · {staged} staged"),
+            })
+        };
+        // A branch without commits of its own has its name here.
+        let names = if self.input.index.newest_of(lane).is_none() {
+            let measure = self.input.measure;
+            let note = note
+                .as_deref()
+                .map_or(0.0, |note| NOTE_GAP + measure(TextRole::Mono, note));
+            self.fit(
+                self.branch_names(lane, s.lane_name(lane)),
+                (measure(TextRole::Title, title) + note).ceil(),
+            )
+        } else {
+            Names::default()
+        };
+        let mut label = "Working changes".to_owned();
+        for part in (title != label)
+            .then_some(title)
+            .into_iter()
+            .chain(note.as_deref())
+        {
+            label.push_str(", ");
+            label.push_str(part);
+        }
+        RowPlan {
+            summary: title.to_owned(),
+            note,
+            names,
+            selected: s.sel == Selection::Wip,
+            label,
+            description: format!("On {}", s.lane_name(lane)),
+            ..self.blank(RowKind::Wip, lane)
+        }
+    }
+
+    fn stash_row(&self, index: usize, i: usize) -> Option<RowPlan> {
+        let stash = self.s.stashes.get(i)?;
+        // It stands above the commit it was made on.
+        let base = self
+            .input
+            .history
+            .rows()
+            .iter()
+            .skip(index)
+            .find_map(|r| match r {
+                Row::Commit(pos) => Some(*pos),
+                _ => None,
+            })?;
+        let c = self.s.commits.get(base)?;
+        Some(RowPlan {
+            summary: stash.msg.clone(),
+            muted: true,
+            opacity: if self.in_focus(base, c) {
+                1.0
+            } else {
+                DIM_TEXT
+            },
+            label: format!("stash@{{{i}}}: {}", stash.msg),
+            description: format!("Made on {}", c.msg),
+            ..self.blank(RowKind::Stash(i), c.lane)
+        })
+    }
+
+    fn commit_row(&self, pos: usize) -> Option<RowPlan> {
+        let s = self.s;
+        let c = s.commits.get(pos)?;
+        let clock = &self.input.clock;
+        let author = s.author(&c.author);
+        let committed = c.committed_at();
+        let fold = self.fold_of(pos);
+        let refs: Vec<&str> = c
+            .tags
+            .iter()
+            .chain(self.remotes.get(&c.id).into_iter().flatten())
+            .chain(s.refs.iter().filter(|r| r.at == c.id).map(|r| &r.name))
+            .map(String::as_str)
+            .collect();
+        let label = star_name(
             &c.msg,
-            &s.author(&c.author).name,
-            &relative_date(c.ts, now),
+            &author.name,
+            &relative_date(c.ts, clock.now_ms),
             &refs,
-            merged.as_deref(),
+            fold.map(fold_a11y).as_deref(),
             s.lane_name_at(c),
         );
-        stars.push(StarPlan {
-            pos,
-            rank,
+        Some(RowPlan {
+            date: format_date_at(committed, (clock.offset_minutes)(committed)),
+            author: Some(AuthorPlan {
+                name: author.name,
+                initials: s.initials(&c.author),
+                color: css_color(&author.color, self.input.theme)
+                    .unwrap_or(palette::UNKNOWN_AUTHOR),
+            }),
+            summary: c.msg.clone(),
+            muted: is_merge(c),
+            names: self.fit(
+                self.commit_names(pos, c),
+                (self.input.measure)(TextRole::Summary, &c.msg).ceil(),
+            ),
+            stat: self.stat(c),
+            selected: self.selected == Some(pos),
+            opacity: if self.in_focus(pos, c) { 1.0 } else { DIM_TEXT },
+            label,
+            description: format!("Commit {}", short_sha(&c.id)),
+            ..self.blank(RowKind::Commit(c.id.clone()), c.lane)
+        })
+    }
+
+    fn stat(&self, c: &Commit) -> StarStat {
+        let loaded = self.s.loaded_churn(&c.id);
+        if is_merge(c) {
+            return StarStat::Merge;
+        }
+        if !churn_known(c, loaded) {
+            return StarStat::Empty;
+        }
+        let ch = churn(c, loaded);
+        if self.s.size_by == SizeBy::Files {
+            let files = if ch.files == 1 { "file" } else { "files" };
+            return StarStat::Files(format!("{} {files}", ch.files));
+        }
+        StarStat::Churn {
+            add: format!("+{}", kfmt(ch.add)),
+            del: format!("−{}", kfmt(ch.del)),
+        }
+    }
+
+    /// Gives `names` their room beside a summary of width `summary`.
+    fn fit(&self, names: Vec<Name>, summary: f64) -> Names {
+        let max = self.layout.names_max(summary + NAMES_GAP) - NAMES_GAP;
+        fit(names, max.max(0.0), self.input.measure)
+    }
+
+    /// The branch `name` of lane `lane` with its conflict, pull request and state.
+    fn branch_names(&self, lane: usize, name: &str) -> Vec<Name> {
+        let Some(l) = self.s.lanes.get(lane) else {
+            return Vec::new();
+        };
+        let head = lane == self.s.wip_lane();
+        // `HEAD (1a2b3c4)`: the pill has its HEAD mark already.
+        let text = (head && l.kind == Some(LaneKind::Detached))
+            .then(|| name.strip_prefix("HEAD (")?.strip_suffix(')'))
+            .flatten()
+            .unwrap_or(name);
+        let mut out = vec![Name {
+            label: branch_a11y(name, l, head),
+            ..Name::new(
+                NameKind::Own { lane, head },
+                text,
+                branch_tooltip(name, l, head),
+            )
+        }];
+        if l.conflict.is_some() && self.s.rebase.is_none() {
+            out.push(Name {
+                label: "1 conflict".to_owned(),
+                ..Name::new(
+                    NameKind::Conflict { lane },
+                    "1 conflict",
+                    "Conflicts with main in 1 file — rebase now",
+                )
+            });
+        }
+        if let Some(number) = l.pr {
+            out.push(Name::new(
+                NameKind::PullRequest(number),
+                format!("#{number}"),
+                format!("Pull request #{number}, {}", checks_label(number)),
+            ));
+        }
+        let state = branch_state(l);
+        if !state.is_empty() {
+            out.push(Name::new(NameKind::State, state.clone(), state));
+        }
+        out
+    }
+
+    /// The names of a commit, the most important first.
+    fn commit_names(&self, pos: usize, c: &Commit) -> Vec<Name> {
+        let s = self.s;
+        let lane = s.lanes.get(c.lane);
+        let shared = lane
+            .is_some_and(|l| l.kind == Some(LaneKind::Overflow))
+            .then_some(c.lane);
+        let mut names = Vec::new();
+        // Its own branch: on a row of merged work each name has its newest commit.
+        let own = lane.and_then(|l| {
+            if let Some(k) = l.tips.iter().position(|tip| *tip == c.id) {
+                return l.names.get(k).map(String::as_str);
+            }
+            let newest = self.input.index.newest_of(c.lane) == Some(pos);
+            (newest && l.tips.is_empty() && shared.is_none()).then_some(l.name.as_str())
+        });
+        if let Some(name) = own {
+            names.extend(self.branch_names(c.lane, name));
+        }
+        for r in s.refs.iter().filter(|r| r.at == c.id) {
+            names.push(Name::new(
+                NameKind::Branch { shared },
+                r.name.clone(),
+                match lane {
+                    Some(l) if shared.is_some() => branch_tooltip(&r.name, l, false),
+                    _ => r.name.clone(),
+                },
+            ));
+        }
+        for tag in &c.tags {
+            names.push(Name::new(NameKind::Tag, tag.clone(), format!("Tag {tag}")));
+        }
+        if let Some(fold) = self.fold_of(pos) {
+            let size = fold_churn(fold, self.s.loaded_churn(&c.id).or(c.churn), |x| {
+                let loaded = s.loaded_churn(&x.id);
+                churn_known(x, loaded).then(|| churn(x, loaded))
+            });
+            names.push(Name {
+                label: chip_title(fold),
+                ..Name::new(
+                    NameKind::Fold,
+                    commits_label(fold.commits.len()),
+                    chip_tooltip(fold, size),
+                )
+            });
+        }
+        // A branch that says nothing about ahead and behind is where its remote is, and one that
+        // only the remote has is named after it.
+        let even = own.is_some()
+            && lane.is_some_and(|l| {
+                l.remote.as_ref() == Some(&c.id)
+                    && (branch_state(l).is_empty() || l.kind == Some(LaneKind::Remote))
+            });
+        for remote in self.remotes.get(&c.id).into_iter().flatten() {
+            if !(even && remote == "origin") {
+                names.push(Name::new(
+                    NameKind::Remote,
+                    remote.clone(),
+                    format!("{remote} is here"),
+                ));
+            }
+        }
+        names
+    }
+
+    fn star(&self, pos: usize) -> Option<StarPlan> {
+        let c = self.s.commits.get(pos)?;
+        let place = self.input.history.place(pos)?;
+        let selected = self.selected == Some(pos);
+        let hovered = self.s.hover_node.as_deref() == Some(c.id.as_str());
+        let size = node_size(
+            c,
+            self.s.loaded_churn(&c.id),
+            self.s.size_by,
+            self.layout.star,
+        );
+        Some(StarPlan {
             id: c.id.clone(),
-            cx,
-            cy: y,
+            row: place.row,
+            cx: self.x(place.column),
+            cy: self.layout.row_y(place.row, self.view.scroll.rows),
             size,
             scale: if hovered {
                 1.15
@@ -956,101 +995,164 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             } else {
                 1.0
             },
-            color: lane_color(s, c.lane, tokens),
-            opacity: if in_focus { 1.0 } else { DIM_OPACITY },
-            selected,
-            hovered,
+            color: self.color(c.lane),
+            opacity: if self.in_focus(pos, c) {
+                1.0
+            } else {
+                DIM_OPACITY
+            },
             glow: star_glow(size, selected, hovered),
-            label,
-            pills_top: y - size / 2.0 - 19.0,
-            pills,
-            chip,
-            name,
-            description: format!("Commit {}", short_sha(&c.id)),
-        });
+        })
     }
 
-    // The selection halo.
-    let halo = match &s.sel {
-        Selection::Commit(_) => selected_pos.and_then(|p| s.commits.get(p)).and_then(|c| {
-            let y = m.y(c.lane)?;
-            let cx = m.x(f64::from(c.col));
-            (cx >= x_min && cx <= x_max).then(|| HaloPlan {
-                id: c.id.clone(),
-                cx,
-                cy: y,
-                size: node_size(c, s.loaded_churn(&c.id), s.size_by, s.zoom) + 12.0,
-                color: s
-                    .lanes
-                    .get(c.lane)
-                    .and_then(|l| css_color(&l.color, tokens))
-                    .unwrap_or(tokens.accent),
-            })
-        }),
-        Selection::Wip => None,
-    };
-
-    // Month ticks (a label reaches about 80 px to the right of its line).
-    let ticks = index
-        .ticks_in(lo.saturating_sub(1), hi.saturating_add(1))
-        .iter()
-        .map(|tk| TickPlan {
-            x: m.x(f64::from(tk.col)) - geo.cw / 2.0,
-            label: tk.label.clone(),
-        })
-        .collect();
-
-    // The working-changes node.
-    let wip = wip_y.map(|cy| {
-        let rebase = s.rebase.is_some();
-        let lane_col = s
-            .lanes
-            .get(m.wip_lane)
-            .and_then(|l| css_color(&l.color, tokens))
-            .unwrap_or(tokens.accent);
-        let count = if rebase { 1 } else { s.wip.len() };
-        let staged = s
-            .wip
-            .iter()
-            .filter(|f| f.st != StageState::Unstaged)
-            .count();
-        WipPlan {
-            cx: wip_x,
-            cy,
-            border: if rebase { tokens.del } else { lane_col },
-            selected: s.sel == Selection::Wip,
-            rebase,
-            icon_color: if rebase { tokens.del } else { lane_col },
-            title: if rebase {
-                "Conflict"
-            } else if count > 0 {
-                "Working changes"
-            } else {
-                "Clean"
-            }
-            .to_owned(),
-            sub: if rebase {
-                gitaverse_ui_model::demo::MERGE_PATH.to_owned()
-            } else {
-                format!("{count} files · {staged} staged")
-            },
+    fn line(&self, link: &Link, shown: &std::ops::Range<usize>) -> Option<LinePlan> {
+        let ends = [link.child, link.parent];
+        let commits = || {
+            ends.iter()
+                .flatten()
+                .filter_map(|&p| Some((p, self.s.commits.get(p)?)))
+        };
+        let related = self.input.related.is_some();
+        let dashed = matches!(link.kind, LinkKind::Wip | LinkKind::Stash);
+        let dim = (related && !commits().all(|(p, _)| self.in_lineage(p)))
+            || self
+                .s
+                .hover_lane
+                .is_some_and(|lane| link.lane != lane && commits().all(|(_, c)| c.lane != lane))
+            || (self.search.active()
+                && !commits().all(|(p, c)| self.search.matches_drawn(c, self.fold_of(p))));
+        let path = self
+            .layout
+            .link_path(link, shown, self.view.scroll, related && !dim);
+        if path.is_empty() {
+            return None;
         }
-    });
+        let color = if link.kind == LinkKind::Stash {
+            self.input.theme.muted
+        } else {
+            self.color(link.lane)
+        };
+        Some(LinePlan {
+            link: *link,
+            path,
+            color,
+            width: if related && !dim { 2.0 } else { 1.4 },
+            alpha: if dim { 0.1 } else { 0.85 },
+            glow_alpha: if dim || dashed {
+                0.0
+            } else if related {
+                0.6
+            } else {
+                0.26
+            },
+            dash: match link.kind {
+                LinkKind::Wip => Some((3.0, 4.0)),
+                LinkKind::Stash => Some((2.0, 3.0)),
+                _ => None,
+            },
+        })
+    }
 
-    let lane_band = lane_band(s, &m, tokens);
-    FramePlan {
-        lane_band,
-        metrics: m,
-        viewport: vp,
-        edges,
-        wip_line,
-        stashes,
-        stars,
-        halo,
-        ticks,
-        wip,
+    fn leader(&self, row: &RowPlan) -> Option<LeaderPlan> {
+        if !row.names.have_leader() {
+            return None;
+        }
+        let place = match &row.kind {
+            RowKind::Commit(id) => self.input.history.place(self.input.index.position(id)?)?,
+            RowKind::Wip => self.input.history.wip_place()?,
+            RowKind::Stash(_) => return None,
+        };
+        let radius = match self.input.history.rows().get(place.row)? {
+            Row::Commit(pos) => self.star(*pos)?.drawn_size() / 2.0,
+            _ => self.layout.star / 2.0,
+        };
+        let from = self.layout.text.x + self.layout.text.width + LEADER_GAP;
+        let to = self.x(place.column) - radius - LEADER_GAP / 2.0;
+        (to > from).then_some(LeaderPlan {
+            y: self.layout.row_y(place.row, self.view.scroll.rows),
+            from,
+            to,
+            color: row.color,
+            alpha: row.opacity,
+        })
+    }
+
+    fn stash_marker(&self, row: &RowPlan) -> Option<StashPlan> {
+        let RowKind::Stash(index) = row.kind else {
+            return None;
+        };
+        let column = self.input.history.stash_column(index)?;
+        Some(StashPlan {
+            index,
+            cx: self.x(column),
+            cy: self.layout.row_y(row.index, self.view.scroll.rows),
+            alpha: row.opacity,
+        })
+    }
+
+    fn halo(&self) -> Option<HaloPlan> {
+        let star = self.star(self.selected?)?;
+        let near = -self.layout.row..=self.view.height + self.layout.row;
+        near.contains(&star.cy).then_some(HaloPlan {
+            size: star.size + HALO_ROOM,
+            id: star.id,
+            cx: star.cx,
+            cy: star.cy,
+            color: star.color,
+        })
+    }
+
+    fn wip_ring(&self) -> Option<WipPlan> {
+        let place = self.input.history.wip_place()?;
+        let cy = self.layout.row_y(place.row, self.view.scroll.rows);
+        let rebase = self.s.rebase.is_some();
+        (cy > -self.layout.row).then_some(WipPlan {
+            cx: self.x(place.column),
+            cy,
+            size: self.layout.star,
+            color: if rebase {
+                self.input.theme.del
+            } else {
+                self.color(self.s.wip_lane())
+            },
+            selected: self.s.sel == Selection::Wip,
+            rebase,
+        })
+    }
+
+    fn mark(&self, at: &Standing) -> Option<MarkPlan> {
+        let l = self.s.lanes.get(at.lane)?;
+        let newest = at.newest.and_then(|pos| self.s.commits.get(pos));
+        let x = self.x(at.column);
+        let lanes = self.layout.lanes;
+        (lanes.x..lanes.x + lanes.width)
+            .contains(&x)
+            .then(|| MarkPlan {
+                lane: at.lane,
+                x,
+                color: self.color(at.lane),
+                newest: newest.map(|c| c.id.clone()),
+                title: standing_title(self.s, at, l),
+            })
     }
 }
 
+/// The name of the branch that stands in a column, and how it stands: `feature/x, 2 ahead`.
+pub fn standing_title(s: &AppState, at: &Standing, l: &gitaverse_ui_model::Lane) -> String {
+    let newest = at.newest.and_then(|pos| s.commits.get(pos));
+    // A row that branches share is named after the one whose line this is.
+    let name = newest
+        .filter(|_| l.names.len() > 1)
+        .and_then(|c| {
+            s.refs
+                .iter()
+                .find(|r| r.at == c.id)
+                .map(|r| r.name.as_str())
+                .or_else(|| (!l.tips.is_empty()).then(|| s.lane_name_at(c)))
+        })
+        .unwrap_or(&l.name);
+    branch_a11y(name, l, at.lane == s.wip_lane())
+}
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

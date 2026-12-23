@@ -13,11 +13,13 @@
 
 use std::sync::Arc;
 
+use gitaverse_ui_model::panels::Panel;
 use gitaverse_ui_model::worktrees::NEW_WORKTREE_LEAD;
 use gitaverse_ui_model::{AppState, AppStore, RightPanelMode, ToastOptions};
 use gitaverse_ui_theme::metrics::{font, icon, radius, row, space};
 use gitaverse_ui_theme::widgets::{
-    FocusRing as _, IconButton, bare_input, filter_box, labelled, title_label, tooltip,
+    FocusRing as _, IconButton, MeasuredWidth, bare_input, filter_box, hide_panel_button, labelled,
+    title_label, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, css_color, fonts, theme};
 use gpui::{
@@ -38,6 +40,8 @@ use crate::tree::{
 
 /// The filter's placeholder.
 pub const FILTER_PLACEHOLDER: &str = "Filter  (Ctrl+Alt+F)";
+/// The placeholder where the panel is too narrow for the keys.
+const FILTER_PLACEHOLDER_SHORT: &str = "Filter";
 /// The filter's accessible name.
 pub const FILTER_LABEL: &str = "Filter branches, tags, stashes and worktrees";
 
@@ -80,6 +84,11 @@ pub struct LeftPanel {
     store: Entity<StoreHandle>,
     filter: Entity<InputState>,
     rows: VirtualRows<TreeItem>,
+    width: MeasuredWidth,
+    /// Whether the panel was last drawn too narrow for its details.
+    compact: bool,
+    /// The key of the row under the pointer, whose buttons a compact panel shows.
+    pointed: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -120,6 +129,9 @@ impl LeftPanel {
             store,
             filter,
             rows: VirtualRows::new(),
+            width: MeasuredWidth::default(),
+            compact: false,
+            pointed: None,
             _subscriptions: vec![typed, synced],
         }
     }
@@ -155,6 +167,19 @@ impl LeftPanel {
             cx.defer(move |_| {
                 store.update(|s| s.reveal_worktree.take().is_some());
             });
+        }
+    }
+
+    /// The pointer came to the row `key`, or left it.
+    fn point(&mut self, key: &str, hovered: bool, cx: &mut Context<'_, Self>) {
+        if hovered {
+            self.pointed = Some(key.to_owned());
+        } else if self.pointed.as_deref() == Some(key) {
+            self.pointed = None;
+        }
+        // A wide panel shows every row's buttons anyway.
+        if self.compact {
+            cx.notify();
         }
     }
 
@@ -223,6 +248,9 @@ fn section_head(
                 )
                 .child(
                     div()
+                        .flex_initial()
+                        .min_w_0()
+                        .truncate()
                         .text_size(font::LABEL)
                         .font_weight(font::SEMIBOLD)
                         .child(title.to_uppercase()),
@@ -256,6 +284,18 @@ fn section_head(
                 }),
         )
         .into_any_element()
+}
+
+/// How much of a row there is room for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Room {
+    /// All of it.
+    Whole,
+    /// A compact panel, so that the name can be read: a row with tools leaves out how the
+    /// branch stands to its remote, which the graph shows too, and the tools that are not on.
+    Name,
+    /// The row of a compact panel that is pointed at or has the focus: the name and the tools.
+    Tools,
 }
 
 /// The quiet line of a section without rows.
@@ -406,11 +446,12 @@ fn open_row_menu(store: &AppStore, menu: &RowMenu, at: Point<Pixels>) {
     }
 }
 
-/// The right click and Shift+F10 of a row with a menu, and the `...` button of a worktree's;
-/// `below` is where the menu goes when no pointer says so.
+/// The right click and Shift+F10 of a row with a menu, and the `...` button of a worktree's where
+/// there is `room` for tools; `below` is where the menu goes when no pointer says so.
 fn with_row_menu(
     row: Stateful<Div>,
     r: &Row,
+    room: Room,
     below: impl Fn() -> Option<Point<Pixels>> + 'static,
     t: &Theme,
     store: &Arc<AppStore>,
@@ -430,7 +471,7 @@ fn with_row_menu(
                 open_row_menu(&by_key, &key_menu, below().unwrap_or_default());
             }
         });
-    if r.worktree.is_none() {
+    if r.worktree.is_none() || room == Room::Name {
         return row;
     }
     row.child(
@@ -448,9 +489,11 @@ fn with_row_menu(
     )
 }
 
+/// A row, with what there is `room` for beside its name.
 fn tree_row(
     r: &Row,
     focus: Option<&FocusHandle>,
+    room: Room,
     below: impl Fn() -> Option<Point<Pixels>> + 'static,
     t: &Theme,
     store: &Arc<AppStore>,
@@ -467,10 +510,13 @@ fn tree_row(
     let marks = r.worktree.as_ref().map(|m| worktree_marks(&id, m, t));
     let branch = worktree_branch(&id, &r.meta, meta_color);
     let elsewhere = format!("{id}-elsewhere");
+    // A compact panel leaves out how a branch stands to its remote.
+    let all = room == Room::Whole || r.tools.is_empty();
     let faded = r.dim || r.worktree.as_ref().is_some_and(|m| m.missing);
     let tools: Vec<_> = r
         .tools
         .iter()
+        .filter(|tool| tool.on || room != Room::Name)
         .map(|tool| {
             let tool_store = Arc::clone(store);
             let action = tool.action.clone();
@@ -565,20 +611,20 @@ fn tree_row(
             )
         })
         .when(once, |d| d.child(branch))
-        .when(!once && !r.meta.is_empty(), |d| {
+        .when(!once && !r.meta.is_empty() && all, |d| {
             d.child(
                 div()
                     .flex_none()
-                    .whitespace_nowrap()
                     .font_family(fonts::MONO)
                     .font_weight(font::MEDIUM)
                     .text_size(font::CAPTION)
                     .text_color(meta_color)
+                    .whitespace_nowrap()
                     .child(r.meta.clone()),
             )
         })
         .children(tools);
-    with_row_menu(row, r, below, t, store).into_any_element()
+    with_row_menu(row, r, room, below, t, store).into_any_element()
 }
 
 /// The focus key of a tree item: section headers and rows are focusable, folders are not.
@@ -597,23 +643,51 @@ impl Render for LeftPanel {
         let s = handle.state();
         let store = handle.store().clone();
         let t = *theme(cx);
+        let compact = self.width.get() < sizes::TREE_DETAILS_FROM;
+        if self.compact != compact {
+            self.compact = compact;
+            let hint = if compact {
+                FILTER_PLACEHOLDER_SHORT.into()
+            } else {
+                SharedString::from(title_label(FILTER_PLACEHOLDER))
+            };
+            self.filter
+                .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
+        }
         self.rows.set(tree_items(&s), focus_key, cx);
         let items = self.rows.items();
         self.reveal_worktree(&s, &items, &store, cx);
         let focus = self.rows.focus_handles();
         let state = self.rows.state();
-        let tree = list(self.rows.state(), move |ix, _, cx| {
+        let hide = hide_panel_button(&store, Panel::Left, &t);
+        let pointed = self.pointed.clone();
+        let view = cx.weak_entity();
+        let tree = list(self.rows.state(), move |ix, window, cx| {
             let t = *theme(cx);
             let handle = focus.get(ix).and_then(Option::as_ref);
             let item = match items.get(ix) {
                 Some(item @ TreeItem::Head { .. }) => section_head(item, handle, &t, &store),
                 Some(TreeItem::Row(r)) => {
+                    let used = pointed.as_ref() == Some(&r.key)
+                        || handle.is_some_and(|h| h.contains_focused(window, cx));
+                    let room = match (compact, used) {
+                        (false, _) => Room::Whole,
+                        (true, false) => Room::Name,
+                        (true, true) => Room::Tools,
+                    };
                     let state = state.clone();
                     let below = move || {
                         let bounds = state.bounds_for_item(ix)?;
                         Some(bounds.origin + point(space::PX24, row::TREE))
                     };
-                    tree_row(r, handle, below, &t, &store)
+                    let (view, key) = (view.clone(), r.key.clone());
+                    div()
+                        .id(SharedString::from(format!("point-{key}")))
+                        .on_hover(move |hovered, _, cx| {
+                            let _ = view.update(cx, |this, cx| this.point(&key, *hovered, cx));
+                        })
+                        .child(tree_row(r, handle, room, below, &t, &store))
+                        .into_any_element()
                 }
                 Some(TreeItem::Note(text)) => section_note(text, &t),
                 Some(TreeItem::Link(text, action)) => {
@@ -632,6 +706,7 @@ impl Render for LeftPanel {
         .size_full();
         div()
             .id("left-panel")
+            .relative()
             .role(Role::Complementary)
             .aria_label("Branches and references")
             .flex()
@@ -640,12 +715,18 @@ impl Render for LeftPanel {
             .min_h_0()
             .text_color(t.text)
             .font_family(fonts::SANS)
+            .child(self.width.probe(cx))
             .child(
-                div().pt(space::PX10).px(space::PX10).pb(space::PX6).child(
-                    filter_box(IconName::FilterList, &t)
-                        .debug_selector(|| "left-filter".to_owned())
-                        .child(bare_input(&self.filter, FILTER_LABEL, &t, window, cx)),
-                ),
+                div()
+                    .pt(space::PX10)
+                    .pl(space::PX10)
+                    .pr(sizes::HIDE_BUTTON_ROOM)
+                    .pb(space::PX6)
+                    .child(
+                        filter_box(IconName::FilterList, &t)
+                            .debug_selector(|| "left-filter".to_owned())
+                            .child(bare_input(&self.filter, FILTER_LABEL, &t, window, cx)),
+                    ),
             )
             .child(
                 div()
@@ -666,6 +747,15 @@ impl Render for LeftPanel {
                         }
                     }))
                     .child(tree),
+            )
+            // Beside the filter, but after the tree for Tab, which goes from the filter
+            // straight into the tree.
+            .child(
+                div()
+                    .absolute()
+                    .top(sizes::HIDE_BUTTON_TOP)
+                    .right(sizes::HIDE_BUTTON_RIGHT)
+                    .child(hide),
             )
     }
 }

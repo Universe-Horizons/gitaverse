@@ -177,7 +177,9 @@ impl Render for Narrow {
 }
 
 #[gpui::test]
-fn the_marks_and_the_button_stay_visible_in_a_narrow_panel(cx: &mut TestAppContext) {
+fn the_marks_stay_visible_in_a_narrow_panel_and_the_button_comes_with_the_pointer(
+    cx: &mut TestAppContext,
+) {
     let long = Worktree {
         locked: true,
         ..row(LONG, "feature/a-very-long-branch-name-that-does-not-fit")
@@ -193,15 +195,17 @@ fn the_marks_and_the_button_stay_visible_in_a_narrow_panel(cx: &mut TestAppConte
     let id = format!("tree-row-wt:{LONG}");
     let row = bounds(window, &id).unwrap();
     assert!(row.right() <= px(180.0));
-    for part in [
-        format!("{id}-mark-changes"),
-        format!("{id}-mark-locked"),
-        format!("icon-button-{id}-menu"),
-    ] {
-        let b = bounds(window, &part).unwrap_or_else(|| panic!("no {part}"));
+    let marks = [format!("{id}-mark-changes"), format!("{id}-mark-locked")];
+    let button = format!("icon-button-{id}-menu");
+    let whole = |window: &mut VisualTestContext, part: &str| {
+        let b = bounds(window, part).unwrap_or_else(|| panic!("no {part}"));
         assert!(b.right() <= row.right(), "{part} is cut off: {b:?}");
         assert!(b.size.width > px(5.0));
+    };
+    for mark in &marks {
+        whole(window, mark);
     }
+    assert!(!shown(window, &button), "the name has its room");
     // No room for a few letters of the branch: it is on a second line, which is cut off.
     let mut on_the_row = |id: &str| {
         let branch = bounds(window, &format!("{id}-branch")).unwrap();
@@ -209,6 +213,14 @@ fn the_marks_and_the_button_stay_visible_in_a_narrow_panel(cx: &mut TestAppConte
     };
     assert!(!on_the_row(&id));
     assert!(on_the_row(&format!("tree-row-wt:{SHOP}")));
+    window.simulate_mouse_move(row.center(), None, Modifiers::none());
+    window.run_until_parked();
+    for part in marks.iter().chain([&button]) {
+        whole(window, part);
+    }
+    click(window, &button);
+    let menu = f.state().worktree_menu.as_ref().map(|m| m.path.clone());
+    assert_eq!(menu.as_deref(), Some(LONG));
 }
 
 #[gpui::test]

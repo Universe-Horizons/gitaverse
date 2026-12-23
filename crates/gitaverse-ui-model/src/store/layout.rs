@@ -1,12 +1,12 @@
-//! Dialogs, menus, panels, the command palette and keyboard navigation (TS store sections
-//! "layout and misc", "command palette" and "keyboard navigation"). Rust additions: Go to
-//! branch (the palette's branches mode), going to a lane or a commit that a hidden lane holds,
-//! and the branch's or the graph's first and newest commit (Home/End, Ctrl+Home/End).
+//! Dialogs, menus, panels and the command palette (TS store sections "layout and misc" and
+//! "command palette"). Rust additions: Go to branch (the palette's branches mode), and going to a
+//! lane or a commit that a hidden lane holds.
 
 use super::AppStore;
 use crate::bridge::CheckoutPolicy;
 use crate::demo::lane;
-use crate::graph::{head_of, lane_commits, next_col};
+use crate::graph::head_of;
+use crate::panels::Panel;
 use crate::state::{
     BottomPane, Callback, Confirm, Modal, PaletteMode, PullMode, Selection, TabKind, ThemeKind,
 };
@@ -208,14 +208,42 @@ impl AppStore {
         self.open_modal(Modal::Keys);
     }
 
-    /// The palette's "Toggle left panel": the outline while Architecture is shown (as Ctrl+J;
-    /// the owner's decision D3 of 2026-12-17), the repository's left panel otherwise.
-    pub fn toggle_left_panel(&self) {
-        if self.state().architecture_shown() {
-            self.toggle_arch_outline();
-        } else {
-            self.set(|s| s.left_open = !s.left_open);
+    /// Hides or shows `panel` on the active tab, and says whether the tab has it. While
+    /// Architecture is shown the left panel is its outline (the owner's decision D3 of
+    /// 2026-12-17), which keeps its own open state.
+    pub fn toggle_panel(&self, panel: Panel) -> bool {
+        let s = self.state();
+        if s.panel_open(panel).is_none() {
+            return false;
         }
+        match panel {
+            Panel::Left if s.architecture_shown() => self.toggle_arch_outline(),
+            Panel::Left => self.set(|s| s.left_open = !s.left_open),
+            Panel::Bottom => self.set(|s| s.bottom_open = !s.bottom_open),
+            Panel::Right => self.set(|s| s.right_open = !s.right_open),
+        }
+        true
+    }
+
+    /// Chooses the size of `panel` in pixels; `None` puts the automatic size back.
+    pub fn set_panel_size(&self, panel: Panel, size: Option<f32>) {
+        self.update(|s| {
+            let slot = match panel {
+                Panel::Left => &mut s.left_width,
+                Panel::Bottom => &mut s.bottom_height,
+                Panel::Right => &mut s.right_width,
+            };
+            std::mem::replace(slot, size) != size
+        });
+    }
+
+    /// Opens the merge tool over the working changes; a hidden bottom pane comes back.
+    pub fn open_merge_tool(&self) {
+        self.set(|s| {
+            s.sel = Selection::Wip;
+            s.bottom = BottomPane::Merge;
+            s.bottom_open = true;
+        });
     }
 
     /// Dark, then light, then high contrast (TS `cycleTheme`).
@@ -371,18 +399,21 @@ impl AppStore {
                 "",
                 self.callback(AppStore::open_whats_new),
             ),
-            item(
-                "Commands",
-                "Toggle left panel",
-                "Ctrl J",
-                self.callback(AppStore::toggle_left_panel),
-            ),
-            item(
-                "Commands",
-                "Toggle right panel",
-                "Ctrl K",
-                self.callback(|store| store.set(|s| s.right_open = !s.right_open)),
-            ),
+        ]);
+        // Only the panels this tab has: a command that does nothing is no command.
+        for panel in [Panel::Left, Panel::Bottom, Panel::Right] {
+            if s.panel_open(panel).is_some() {
+                items.push(item(
+                    "Commands",
+                    &format!("Toggle {}", panel.name()),
+                    &panel.keys().replace('+', " "),
+                    self.callback(move |store| {
+                        store.toggle_panel(panel);
+                    }),
+                ));
+            }
+        }
+        items.extend([
             item(
                 "Commands",
                 "Open in terminal",
@@ -565,6 +596,7 @@ impl AppStore {
                         s.sel = Selection::Wip;
                         s.sel_file = Some(selected);
                         s.bottom = BottomPane::Diff;
+                        s.bottom_open = true;
                     });
                     store.spawn(store.load_diff());
                 }),
@@ -779,7 +811,7 @@ impl AppStore {
     }
 
     /// Goes to lane `li`: shows it again if Hide, Solo or Focus HEAD hides it, then selects
-    /// its newest commit (and scrolls to it). A click on a lane row, and Go to branch.
+    /// its newest commit (and scrolls to it). A click on a branch's pill, and Go to branch.
     pub fn go_to_lane(&self, li: usize) {
         self.reveal_lane(li);
         let s = self.state();
@@ -796,106 +828,5 @@ impl AppStore {
         };
         self.reveal_lane(li);
         self.select(id);
-    }
-
-    // ------------------------------------------------------------------ keyboard navigation
-
-    /// Moves the selection through time along its lane (TS `stepTime`, keys H/L): right past
-    /// the newest commit of HEAD's lane selects the working changes.
-    pub fn step_time(&self, right: bool) {
-        let s = self.state();
-        let Some((cur_lane, cur_col)) = self.cursor() else {
-            return;
-        };
-        let list = lane_commits(&s.commits, cur_lane);
-        let next = if right {
-            list.iter().find(|c| c.col > cur_col)
-        } else {
-            list.iter().rev().find(|c| c.col < cur_col)
-        };
-        if let Some(next) = next {
-            self.select(&next.id);
-        } else if right && cur_lane == self.head_lane() && s.sel != Selection::Wip {
-            self.select_wip();
-        }
-    }
-
-    /// Moves the selection to the nearest commit on the visible lane below or above (TS
-    /// `stepLane`, keys J/K).
-    pub fn step_lane(&self, down: bool) {
-        let s = self.state();
-        let Some((cur_lane, cur_col)) = self.cursor() else {
-            return;
-        };
-        // Only the lanes the graph shows (Hide, Solo and Focus HEAD).
-        let vis = s.visible_lanes();
-        let li = match vis.iter().position(|l| *l == cur_lane) {
-            Some(i) if down => vis.get(i + 1),
-            Some(i) => i.checked_sub(1).and_then(|j| vis.get(j)),
-            // From a lane the graph does not show: the first shown lane (down) or the last.
-            None if down => vis.first(),
-            None => vis.last(),
-        };
-        let Some(li) = li else {
-            return;
-        };
-        let list = lane_commits(&s.commits, *li);
-        let Some(first) = list.first() else {
-            return;
-        };
-        let distance = |c: u32| (i64::from(c) - i64::from(cur_col)).abs();
-        let best = list.iter().fold(*first, |a, b| {
-            if distance(b.col) < distance(a.col) {
-                b
-            } else {
-                a
-            }
-        });
-        self.select(&best.id);
-    }
-
-    /// Goes to the newest (`End`, Shift+L) or oldest loaded (`Home`, Shift+H) commit of the
-    /// selected branch. On the working changes, newest does nothing and oldest goes to the
-    /// oldest commit of HEAD's lane.
-    pub fn step_branch_end(&self, newest: bool) {
-        let s = self.state();
-        if s.sel == Selection::Wip && newest {
-            return;
-        }
-        let Some((lane, _)) = self.cursor() else {
-            return;
-        };
-        let list = lane_commits(&s.commits, lane);
-        let target = if newest { list.last() } else { list.first() };
-        if let Some(c) = target {
-            let id = c.id.clone();
-            self.select(&id);
-        }
-    }
-
-    /// Goes to the newest (Ctrl+End) or oldest loaded (Ctrl+Home) commit the graph shows.
-    pub fn step_graph_end(&self, newest: bool) {
-        let s = self.state();
-        let vis = s.visible_lanes();
-        let shown = s.commits.iter().filter(|c| vis.contains(&c.lane));
-        let target = if newest {
-            shown.max_by_key(|c| c.col)
-        } else {
-            shown.min_by_key(|c| c.col)
-        };
-        if let Some(c) = target {
-            let id = c.id.clone();
-            self.select(&id);
-        }
-    }
-
-    /// The lane and column of the selection (TS `cursor`): the working changes sit after the
-    /// last commit on HEAD's lane.
-    fn cursor(&self) -> Option<(usize, u32)> {
-        let s = self.state();
-        match &s.sel {
-            Selection::Wip => Some((self.head_lane(), next_col(&s.commits))),
-            Selection::Commit(id) => s.commit(id).map(|c| (c.lane, c.col)),
-        }
     }
 }

@@ -26,6 +26,7 @@ mod merge_tool;
 pub mod panes;
 pub mod pictures;
 pub mod rows;
+mod sizes;
 
 pub use crate::analysis::AnalysisPane;
 pub use crate::diff_view::DiffView;

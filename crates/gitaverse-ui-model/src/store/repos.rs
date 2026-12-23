@@ -16,7 +16,7 @@ use crate::bridge::{
     BridgeResult, ChangedAreas, CredentialAnswer, DiffTarget, RepoGenerations, RepoSnapshot,
     StatusSnapshot,
 };
-use crate::graph::{fmt_thousands, next_col};
+use crate::graph::fmt_thousands;
 use crate::shared::{Extras, Shared};
 use crate::state::{
     AppState, DiffState, FileArea, FileSource, IMAGINATION_TITLE_SUFFIX, Operation, RESTORE_REPO,
@@ -393,8 +393,7 @@ impl AppStore {
         self.spawn(self.load_churn(repo_id.to_owned()));
         if active {
             self.load_worktrees(repo_id, Counts::All);
-            let s = self.state();
-            self.scroll_to(next_col(&s.commits), s.head);
+            self.scroll_to(&Selection::Wip);
         }
     }
 

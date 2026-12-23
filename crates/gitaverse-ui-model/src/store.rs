@@ -58,6 +58,7 @@ mod branches;
 mod changes;
 mod folder_repos;
 mod folders;
+mod history;
 mod layout;
 mod live;
 mod merged;
@@ -81,7 +82,7 @@ use crate::bridge::{
     BridgeError, BridgeEvent, BridgeResult, ChangedAreas, GitBridge, OpOutcome, OperationKind,
     RepoGenerations, RepoOp,
 };
-use crate::state::{AppState, Callback, Operation, Tab, Toast, ToastKind, ToastOptions};
+use crate::state::{AppState, Callback, Operation, Selection, Tab, Toast, ToastKind, ToastOptions};
 
 pub use self::analysis::{WIP_LOOKUP_MS, analysis_target, wip_probe};
 pub use self::architecture::{ARCH_REFRESH_MS, ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, ARCH_ZOOM_STEP};
@@ -138,8 +139,8 @@ impl std::fmt::Debug for StoreDeps {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreChanged;
 
-/// Scrolls the graph to a column (time) and a lane.
-pub type ScrollHook = Arc<dyn Fn(u32, usize) + Send + Sync>;
+/// Scrolls the graph to the row of a commit or of the working changes.
+pub type ScrollHook = Arc<dyn Fn(&Selection) + Send + Sync>;
 /// A hook without arguments.
 pub type ActionHook = Arc<dyn Fn() + Send + Sync>;
 /// Writes text to the clipboard.
@@ -150,7 +151,7 @@ pub type ClipboardHook = Arc<dyn Fn(&str) + Send + Sync>;
 /// forwards them to its foreground task.
 #[derive(Clone, Default)]
 pub struct ViewHooks {
-    /// Scrolls the graph to a column and a lane (TS `scrollTo`).
+    /// Brings a row of the graph into view (TS `scrollTo`).
     pub scroll_to: Option<ScrollHook>,
     /// Focuses the commit search (TS `focusSearch`).
     pub focus_search: Option<ActionHook>,
@@ -202,6 +203,8 @@ struct Inner {
     /// One-shot timers by id, kept until they fire (dropping one cancels it).
     timers: HashMap<u64, Release>,
     view: (u64, ViewHooks),
+    /// The last computed history ([`AppStore::history`]).
+    history: Option<history::HistoryMemo>,
     /// Saved state of the tabs that are not active, by tab id.
     slices: HashMap<String, slice::Slice>,
     /// Snapshot bookkeeping of each real repository: changes not shown yet (a background tab's
@@ -889,10 +892,10 @@ impl AppStore {
         }
     }
 
-    fn scroll_to(&self, col: u32, lane: usize) {
+    fn scroll_to(&self, target: &Selection) {
         let hook = self.inner().view.1.scroll_to.clone();
         if let Some(hook) = hook {
-            hook(col, lane);
+            hook(target);
         }
     }
 
@@ -1106,16 +1109,6 @@ impl AppStore {
     fn run_detached(&self, op: RepoOp, o: RunOptions) {
         self.spawn(self.run(op, o));
     }
-
-    /// The lane HEAD is on: the rebased lane during the scripted rebase (TS `headLane`).
-    fn head_lane(&self) -> usize {
-        let s = self.state();
-        if s.rebase.is_some() {
-            crate::demo::lane::CRLF
-        } else {
-            s.head
-        }
-    }
 }
 
 /// `n` in base 36 (TS `n.toString(36)`).
@@ -1178,6 +1171,8 @@ mod tests_folder_repos;
 mod tests_folders;
 #[cfg(test)]
 mod tests_merged;
+#[cfg(test)]
+mod tests_panels;
 #[cfg(test)]
 mod tests_profile;
 #[cfg(test)]

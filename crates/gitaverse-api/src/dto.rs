@@ -69,6 +69,7 @@ pub fn commit_summary(c: &CommitSummary) -> CommitSummaryDto {
         oid: c.oid.to_string(),
         parents: strings(&c.parents),
         author: c.author.clone(),
+        committed: c.committed,
         subject: c.subject.clone(),
     }
 }

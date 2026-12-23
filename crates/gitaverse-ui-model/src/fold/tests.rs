@@ -256,15 +256,18 @@ fn fold(n: usize) -> Fold {
 
 #[test]
 fn the_chip_counts_commits_and_shows_sizes_when_known() {
-    assert_eq!(chip_label(&fold(1), None), "feature/x · 1 commit");
+    assert_eq!(
+        chip_tooltip(&fold(1), None),
+        "Show 1 commit merged from feature/x"
+    );
     let churn = Churn {
         add: 1900,
         del: 14,
         files: 3,
     };
     assert_eq!(
-        chip_label(&fold(3), Some(churn)),
-        "feature/x · 3 commits · +1.9k −14"
+        chip_tooltip(&fold(3), Some(churn)),
+        "Show 3 commits merged from feature/x\n+1.9k −14"
     );
     assert_eq!(fold_a11y(&fold(3)), "merged feature/x, 3 commits");
 }
@@ -307,15 +310,15 @@ fn the_size_is_the_merges_or_the_sum_of_known_sizes() {
     );
 }
 
-/// A commit at column `col` on lane `lane`.
-fn c(id: &str, col: u32, lane: usize, parents: &[&str], msg: &str) -> Commit {
+/// Commit number `seq` in time, on lane `lane`.
+fn c(id: &str, seq: u32, lane: usize, parents: &[&str], msg: &str) -> Commit {
     Commit {
         id: id.to_owned(),
         lane,
-        col,
+        seq,
         parents: parents.iter().map(|p| (*p).to_owned()).collect(),
         msg: msg.to_owned(),
-        ts: i64::from(col) * 1000,
+        ts: i64::from(seq) * 1000,
         ..Commit::default()
     }
 }
@@ -368,12 +371,12 @@ fn ids(commits: &[Commit]) -> Vec<&str> {
 }
 
 #[test]
-fn folding_removes_merged_chains_and_compacts_the_columns() {
+fn folding_removes_merged_chains_and_numbers_the_others_again() {
     let (mut commits, mut lanes) = history();
     let folded = fold_merged(&mut commits, &mut lanes);
     assert_eq!(ids(&commits), ["m0", "m3", "m6", "t7", "m8"]);
     assert_eq!(
-        commits.iter().map(|c| c.col).collect::<Vec<_>>(),
+        commits.iter().map(|c| c.seq).collect::<Vec<_>>(),
         [0, 1, 2, 3, 4]
     );
     // The lane of the folded chains is gone; the tag-only chain keeps its lane, moved up.
@@ -385,11 +388,11 @@ fn folding_removes_merged_chains_and_compacts_the_columns() {
     assert_eq!(a.merge, "m3");
     assert_eq!(a.name, "feature/a");
     assert_eq!(ids(&a.commits), ["a2", "a1"]);
-    assert!(a.commits.iter().all(|c| c.col == 1 && c.lane == 0));
+    assert!(a.commits.iter().all(|c| c.seq == 1 && c.lane == 0));
     let b = &folded.folds[1];
     assert_eq!((b.merge.as_str(), b.name.as_str()), ("m6", "#9 fix/b"));
     assert_eq!(ids(&b.commits), ["b5", "b4"]);
-    assert!(b.commits.iter().all(|c| c.col == 2));
+    assert!(b.commits.iter().all(|c| c.seq == 2));
 }
 
 #[test]
@@ -518,7 +521,7 @@ fn an_unknown_merge_is_named_after_its_target() {
     let f = &folded.folds[0];
     assert_eq!(f.name, "merged into main");
     assert!(!f.named);
-    assert_eq!(chip_label(f, None), "merged into main · 2 commits");
+    assert_eq!(chip_title(f), "Show 2 commits merged into main");
     assert_eq!(
         fold_a11y(f),
         "merged into main, branch name unknown, 2 commits"
@@ -607,7 +610,6 @@ fn no_label_says_deleted_branch() {
         let (mut commits, mut lanes) = (commits, lanes);
         for f in fold_merged(&mut commits, &mut lanes).folds {
             assert!(!f.name.contains("deleted"));
-            assert!(!chip_label(&f, None).contains("deleted"));
             assert!(!fold_a11y(&f).contains("deleted"));
             assert!(!f.name.contains("merged branch"));
         }

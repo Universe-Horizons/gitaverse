@@ -82,8 +82,8 @@ fn a_folded_commit_selects_with_its_details_and_scrolls_to_its_merge() {
     let scrolled = Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = Arc::clone(&scrolled);
     let _view = w.store.register_view(crate::store::ViewHooks {
-        scroll_to: Some(Arc::new(move |col, lane| {
-            sink.lock().unwrap().push((col, lane));
+        scroll_to: Some(Arc::new(move |target| {
+            sink.lock().unwrap().push(target.clone());
         })),
         ..crate::store::ViewHooks::default()
     });
@@ -92,8 +92,8 @@ fn a_folded_commit_selects_with_its_details_and_scrolls_to_its_merge() {
     assert_eq!(s.sel, Selection::Commit("w2".to_owned()));
     // The demo's files of the folded commit, its first one selected for the diff.
     assert!(s.sel_file.is_some());
-    let merge = s.commit("c11").map(|c| (c.col, c.lane));
-    assert_eq!(scrolled.lock().unwrap().last().copied(), merge);
+    let merge = Selection::Commit("c11".to_owned());
+    assert_eq!(scrolled.lock().unwrap().last(), Some(&merge));
 }
 
 #[test]
@@ -172,18 +172,18 @@ fn folded_shop() -> RepoSnapshot {
         .filter(|c| c.id != oid(3))
         .cloned()
         .collect();
-    let at = commits.iter().map(|c| c.col).max().unwrap_or(0) + 1;
+    let at = commits.iter().map(|c| c.seq).max().unwrap_or(0) + 1;
     commits.push(Commit {
         id: oid(5),
         lane: 0,
         parents: vec![oid(4), oid(3)],
         msg: "Merge branch 'topic'".to_owned(),
-        col: at,
+        seq: at,
         ..commits[0].clone()
     });
     let folded = Commit {
         lane: 0,
-        col: at,
+        seq: at,
         ..base
             .commits
             .iter()

@@ -125,6 +125,10 @@ pub struct CommitSummary {
     pub parents: Vec<Oid>,
     /// Author.
     pub author: Signature,
+    /// When it was committed, in Unix seconds: the committer's time, which a rebase renews and
+    /// the author's does not. `None` where git was not asked for it (file history).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub committed: Option<i64>,
     /// First line of the message.
     pub subject: String,
 }

@@ -166,22 +166,22 @@ impl Win<'_> {
         self.settle();
     }
 
-    /// Scrolls the graph's lane column until the element with `selector` is inside the graph
-    /// area (TS tests clicked without layout; a user scrolls to it first).
-    pub fn scroll_lanes_to(&mut self, selector: &str) {
+    /// Scrolls the graph until the element with `selector` is inside the graph area (TS tests
+    /// clicked without layout; a user scrolls to it first).
+    pub fn scroll_rows_to(&mut self, selector: &str) {
         for _ in 0..20 {
             let area = self.must("graph-canvas");
-            let target = self.must(selector);
-            if target.bottom() <= area.bottom() && target.top() >= area.top() {
+            // Only the rows on screen are built: one that is missing is further down.
+            let target = self.window.debug_bounds(leak(selector));
+            if target.is_some_and(|t| t.bottom() <= area.bottom() && t.top() >= area.top()) {
                 return;
             }
-            let lanes = point(self.must("lane-row-0").center().x, area.center().y);
-            let dy = if target.top() < area.top() {
+            let dy = if target.is_some_and(|t| t.top() < area.top()) {
                 120.0
             } else {
                 -120.0
             };
-            self.wheel(lanes, dy);
+            self.wheel(area.center(), dy);
         }
         panic!("{selector} never scrolled into the graph");
     }

@@ -715,6 +715,10 @@ mod session {
             theme: ThemeKind::HighContrast,
             left_open: false,
             right_open: true,
+            bottom_open: false,
+            left_width: Some(300.0),
+            right_width: None,
+            bottom_height: Some(240.0),
             diff_mode: DiffMode::Split,
             ws: true,
             list_tree: false,
@@ -729,9 +733,18 @@ mod session {
         assert_eq!(session_layout_of(&saved), layout);
         let wild = SessionLayout {
             zoom: 400.0,
+            left_width: Some(-5.0),
+            right_width: Some(1.0e9),
+            bottom_height: Some(199.6),
             ..SessionLayout::default()
         };
-        assert_eq!(window_layout_of(&wild).graph_zoom_milli, 10_000);
+        let saved = window_layout_of(&wild);
+        assert_eq!(saved.graph_zoom_milli, 10_000);
+        assert_eq!(
+            (saved.left_width, saved.right_width, saved.bottom_height),
+            (Some(1), Some(100_000), Some(200))
+        );
+        assert!(saved.validate().is_ok());
     }
 
     #[test]

@@ -55,6 +55,36 @@ fn opens_a_repository_lanes_commits_head_recents() {
     });
 }
 
+/// An amended commit keeps the author's old time and gets a new committer's time; the graph's
+/// Time column needs the second one.
+#[test]
+fn a_commit_carries_the_time_it_was_committed_beside_the_authors() {
+    let iso = IsolatedGitEnv::new();
+    let repo = scenario(&iso, ScenarioName::Basic);
+    repo.git(&[
+        "commit",
+        "--amend",
+        "--no-edit",
+        "--date=2001-02-03T04:05:06Z",
+    ])
+    .unwrap();
+    let time = |format: &str| {
+        let out = repo.git(&["log", "-1", format]).unwrap();
+        let seconds = String::from_utf8(out.stdout).unwrap();
+        seconds.trim().parse::<i64>().unwrap() * 1000
+    };
+    let (authored, committed) = (time("--format=%at"), time("--format=%ct"));
+    assert_ne!(authored, committed);
+    run(|spawn| async move {
+        let b = boot(&iso, &spawn).await;
+        let snap = ok(b.service.open(&path_of(&repo), &o()).await);
+        let newest = snap.commits.last().unwrap();
+        assert_eq!(newest.ts, authored);
+        assert_eq!(newest.committed_at(), committed);
+        b.dispose().await;
+    });
+}
+
 #[test]
 fn the_working_copy_loads_alone_with_its_counters() {
     let iso = IsolatedGitEnv::new();

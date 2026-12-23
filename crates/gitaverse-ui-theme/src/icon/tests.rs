@@ -80,9 +80,9 @@ const TS_ICON_NAMES: [&str; 70] = [
     "widgets",
 ];
 
-/// Imagination's drawing and navigation tools, the architecture's kinds and the padlock (Rust
-/// additions): drawn for Gitaverse.
-const GITAVERSE_ICON_NAMES: [&str; 15] = [
+/// Imagination's drawing and navigation tools, the architecture's kinds, the padlock, the worktree
+/// and the panels (Rust additions): drawn for Gitaverse.
+const GITAVERSE_ICON_NAMES: [&str; 18] = [
     "brush_airbrush",
     "brush_eraser",
     "brush_ink",
@@ -98,6 +98,9 @@ const GITAVERSE_ICON_NAMES: [&str; 15] = [
     "kind_worker",
     "lock",
     "worktree",
+    "panel_bottom",
+    "panel_left",
+    "panel_right",
 ];
 
 #[test]

@@ -77,6 +77,7 @@ fn search_order(m: &Model, range: &str, limit: usize) -> Result<Vec<CommitSummar
                 oid: oid(&c.oid),
                 parents: c.parents.iter().map(|p| oid(p)).collect(),
                 author: sig(),
+                committed: Some(sig().time),
                 subject: c.subject.clone(),
             });
             queue.extend(c.parents.iter().cloned());

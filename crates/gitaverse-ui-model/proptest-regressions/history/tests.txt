@@ -1,0 +1,15 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 6be19c313e628a239c7573fd8894a6ab0d91ef6d1690ed49bcabb5732614ba4f # shrinks to repo = Repo { parents: [[], []], tips: [0, 0], head: 1, stashes: [], hidden: [0] }
+cc f838f39aa03217e53fc31797c0f19f68d985e655be68fbe3d41be8975603f4d5 # shrinks to repo = Repo { parents: [[], [], [1], [], [3], [], [], [], [4], [], [], [10, 4], [], [], []], tips: [0, 0], head: 0, stashes: [], hidden: [] }, page = 9, more = 7
+cc 35f340f64929ebdf70aecf2ada8cfe8dbb8bcb24baf61f92202cd796ff78f227 # shrinks to repo = Repo { parents: [[], [], [], [], [], [], [], [5, 0, 6], [], [], [], [], [], [], [], [], [], [], [], [], [], [16], [19, 20], [16], [18], [18, 22], [18], [20], [24], [28], [17], [24], [29], [28, 26], [29, 12, 28], [34], [], [35], [34], [37], [32, 21, 34], [34], [38], [42], [38], [23], [39], [39], [43], [45, 2, 43], [], [43, 49], [48, 32, 47]], tips: [37, 32], head: 0, stashes: [28, 4], hidden: [] }, cut = 47
+cc a59d3b993d33674a41f2577409552564ee518dc02341420e8ba3894c0252ade2 # shrinks to repo = Repo { parents: [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [17], [13, 18]], tips: [9, 19, 18, 2, 21, 1, 21, 8], head: 3, stashes: [11, 2, 10], hidden: [] }, page = 13, more = 10
+cc c991ea532cd9383081fbab5b75e1ef88144293e6317a6dbb5002f97d092d6797 # shrinks to repo = Repo { parents: [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [14, 15], [17, 19], [20, 14], [16], [13], [18], [17, 20]], tips: [10, 14, 21, 12, 3, 11], head: 4, stashes: [22], hidden: [1, 0] }, cut = 41
+cc a7ad9dce3f4ae98a145d494e29ce3ba02af9bce436894c76d5bb480485d8e57d # shrinks to repo = Repo { parents: [[], [], [], [0], [], [], [], [3, 6], [], [], [], [3], [], [], [], [], [], [], [], [], [15], [15], [21], [20], [20, 23], [24], [18], [], [26, 25], [23, 18, 21], [24], [25], [28, 26], [27], [32, 30], [27, 34], [31], [31, 30], [37, 34], [31, 34], [22], [34], [38, 19, 41], [35], [33], [42], [44]], tips: [11, 9, 35, 4, 13, 0, 24, 19, 34, 4, 22], head: 4, stashes: [], hidden: [0, 2] }
+cc b747e06d9baafe66296e84f3455f013e055f1506a67a6be62ca4b2ec46d5388d # shrinks to repo = Repo { parents: [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [12], [18, 9, 20], [17], [21, 18], [18], [22], [21], [21], [26, 27], [24], [24], [23, 25], [31, 25], [28], [31], [32], [33, 34], [29], [37], [26], [16], [37], []], tips: [2, 0, 32, 33, 20, 33, 29, 40], head: 7, stashes: [41, 35, 32], hidden: [11, 3] }, page = 10, more = 24
+cc d4e558235a2a07157ecc27ee2b74b93f169acbabc2105cdf2e6b979e7ae6829c # shrinks to repo = Repo { parents: [[], []], tips: [1, 1], head: 1, stashes: [], hidden: [0] }, cut = 1
+cc 5aea3fa3ff1fc1605fdc56c99d42b00b680baec3010324da7c7ba658176bc982 # shrinks to repo = Repo { parents: [[], [0]], tips: [1, 0, 0], head: 1, stashes: [], hidden: [0] }

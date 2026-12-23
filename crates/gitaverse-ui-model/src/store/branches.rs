@@ -7,7 +7,7 @@ use super::slice::snapshot_of;
 use super::{AppStore, RunOptions, Slot, Tick, percent};
 use crate::bridge::{CheckoutPolicy, RepoOp, ResetMode};
 use crate::demo::{files_for, lane, sha, short_sha};
-use crate::graph::{head_of, lane_commits, next_col};
+use crate::graph::{head_of, lane_commits, next_seq};
 use crate::merge::{all_resolved, no_choices};
 use crate::rebase::{plan_rebase, replay_lane};
 use crate::state::{
@@ -357,14 +357,14 @@ impl AppStore {
         let ts = self.now_ms();
         let msg = format!("Merge {src_name} into {dst_name}");
         self.mutate(&format!("merge {src_name} into {dst_name}"), |s| {
-            let col = next_col(&s.commits);
+            let seq = next_seq(&s.commits);
             s.commits.push(Commit {
                 id,
                 lane: dst,
                 parents,
                 msg,
                 author: "AR".to_owned(),
-                col,
+                seq,
                 ts,
                 ..Commit::default()
             });
@@ -411,9 +411,10 @@ impl AppStore {
         let Some(onto) = head_of(&s.commits, dst).map(|c| c.id.clone()) else {
             return;
         };
+        let now = self.now_ms();
         self.mutate(&format!("rebase {src_name} onto {dst_name}"), |s| {
             let items: Vec<Commit> = lane_commits(&s.commits, src).into_iter().cloned().collect();
-            s.commits = replay_lane(&s.commits, src, &onto, &items).into();
+            s.commits = replay_lane(&s.commits, src, &onto, &items, now).into();
             if let Some(l) = s.lanes.get_mut(src) {
                 l.behind = 0;
             }
@@ -446,9 +447,10 @@ impl AppStore {
             "Rebasing fix/crlf-diff onto main".to_owned(),
             900,
             move |store| {
+                let now = store.now_ms();
                 store.mutate("rebase fix/crlf-diff onto main", |s| {
                     let snap = snapshot_of(s);
-                    s.commits = replay_lane(&s.commits, lane::CRLF, &onto, &lc[..2]).into();
+                    s.commits = replay_lane(&s.commits, lane::CRLF, &onto, &lc[..2], now).into();
                     s.rebase = Some(Box::new(RebaseState {
                         snap,
                         pending,
@@ -456,6 +458,7 @@ impl AppStore {
                     }));
                     s.mc = no_choices();
                     s.bottom = BottomPane::Merge;
+                    s.bottom_open = true;
                     s.sel = Selection::Wip;
                     s.rp = RightPanelMode::Auto;
                     true
@@ -464,8 +467,7 @@ impl AppStore {
                     "Rebase paused on \"Handle mixed line endings\" — 1 conflicted file",
                     ToastOptions::with_icon("warning"),
                 );
-                let col = next_col(&store.state().commits);
-                store.scroll_to(col, lane::CRLF);
+                store.scroll_to(&Selection::Wip);
             },
         );
     }
@@ -501,14 +503,16 @@ impl AppStore {
             self.info("Resolve src/diff/eol.ts before continuing");
             return;
         }
+        let now = self.now_ms();
         self.mutate("rebase fix/crlf-diff onto main", |s| {
             let Some(prev) = head_of(&s.commits, lane::CRLF).map(|c| c.id.clone()) else {
                 return false;
             };
-            let col = next_col(&s.commits);
+            let seq = next_seq(&s.commits);
             s.commits.push(Commit {
                 parents: vec![prev],
-                col,
+                seq,
+                committed: Some(now),
                 ..rb.pending.clone()
             });
             s.rebase = None;
@@ -626,6 +630,7 @@ impl AppStore {
         let onto_name = s.lane_name(s.ir_onto).to_owned();
         self.set(|s| s.modal = None);
         let count = plan.len();
+        let now = self.now_ms();
         self.mutate(&format!("interactive rebase {lane_name}"), |s| {
             let items: Vec<Commit> = plan
                 .iter()
@@ -636,7 +641,7 @@ impl AppStore {
                     })
                 })
                 .collect();
-            s.commits = replay_lane(&s.commits, s.ir_lane, &onto, &items).into();
+            s.commits = replay_lane(&s.commits, s.ir_lane, &onto, &items, now).into();
             true
         });
         self.toast(
@@ -669,15 +674,17 @@ impl AppStore {
         let new_id = self.new_id();
         let files = files_for(&c);
         let picked = c.clone();
+        let now = self.now_ms();
         self.mutate(&format!("cherry-pick {}", short_sha(id)), |s| {
-            let col = next_col(&s.commits);
+            let seq = next_seq(&s.commits);
             s.commits.push(Commit {
                 id: new_id,
                 lane: s.head,
                 parents: vec![h],
-                col,
+                seq,
                 tags: Vec::new(),
                 files: Some(files),
+                committed: Some(now),
                 ..picked
             });
             true
@@ -713,14 +720,14 @@ impl AppStore {
                 let Some(h) = head_of(&s.commits, s.head).map(|h| h.id.clone()) else {
                     return false;
                 };
-                let col = next_col(&s.commits);
+                let seq = next_seq(&s.commits);
                 s.commits.push(Commit {
                     id: new_id,
                     lane: s.head,
                     parents: vec![h],
                     msg: format!("Revert \"{}\"", c.msg),
                     author: "AR".to_owned(),
-                    col,
+                    seq,
                     ts,
                     files: Some(files),
                     ..Commit::default()
@@ -813,7 +820,7 @@ impl AppStore {
         };
         s.commits
             .iter()
-            .filter(|c| c.lane == s.head && c.lane == target.lane && c.col > target.col)
+            .filter(|c| c.lane == s.head && c.lane == target.lane && c.seq > target.seq)
             .cloned()
             .collect()
     }

@@ -8,14 +8,16 @@ use gitaverse_ui_model::{AppState, SizeBy};
 use gitaverse_ui_theme::metrics::{control, font, radius, space};
 
 use crate::metrics::header as header_metrics;
+use crate::plan::has_older;
 use gitaverse_ui_theme::widgets::{
-    Button, ChipButton, FocusRing as _, Seg, SegButton, bare_input, eyebrow, tooltip,
+    Button, ChipButton, FocusRing as _, Seg, SegButton, bare_input, eyebrow, input_focused,
+    title_label, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, Theme, fonts};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
 use super::{BUTTON_ZOOM, Universe};
@@ -26,6 +28,15 @@ pub(crate) const SIZE_MODES: [(SizeBy, &str); 3] = [
     (SizeBy::Files, "Files"),
     (SizeBy::Uniform, "Same"),
 ];
+
+/// The icon of a star size where the header has no room for its word.
+fn size_icon(mode: SizeBy) -> IconName {
+    match mode {
+        SizeBy::Lines => IconName::Reorder,
+        SizeBy::Files => IconName::Description,
+        SizeBy::Uniform => IconName::FiberManualRecord,
+    }
+}
 
 /// The zoom level as the reset button shows it: `120%` (TS `Math.round(zoom * 100)%`).
 pub fn zoom_label(zoom: f64) -> String {
@@ -50,6 +61,32 @@ fn mode_id(mode: SizeBy) -> &'static str {
     }
 }
 
+/// What the search looks for, and its short form where the header has no room for it.
+const SEARCH_HINT: &str = "Message, SHA or author  (Ctrl+F)";
+const SEARCH_HINT_SHORT: &str = "Search";
+
+/// The search box's hint in a header `width` wide.
+pub(crate) fn search_hint(width: Pixels) -> SharedString {
+    if width >= header_metrics::SEARCH_HINT_FROM {
+        title_label(SEARCH_HINT).into()
+    } else {
+        SEARCH_HINT_SHORT.into()
+    }
+}
+
+/// The button that loads more of the history.
+const LOAD_OLDER: &str = "Load older";
+
+/// Its name and tooltip, with how much is loaded: a header without room for the count says it
+/// here only. With nothing older left it says so.
+pub(crate) fn load_older_title(s: &AppState) -> String {
+    if !has_older(s) {
+        return "The whole history is loaded".to_owned();
+    }
+    let loaded = fmt_thousands(s.loaded as u64);
+    format!("{LOAD_OLDER} (loaded {loaded} {})", loaded_suffix(s))
+}
+
 // The zoom gesture as each platform names it (the wheel handler takes Control or Command).
 const ZOOM_OUT_TITLE: &str = if cfg!(target_os = "macos") {
     "Zoom out (⌘ scroll)"
@@ -67,14 +104,15 @@ const ZOOM_HINT: &str = if cfg!(target_os = "macos") {
     "Ctrl+wheel to zoom"
 };
 
-/// The header's hint: what the wheel does (through the branches while they do not all fit,
-/// else through time), dragging and zooming.
-pub(crate) fn pan_zoom_hint(wheel_moves_lanes: bool) -> String {
-    if wheel_moves_lanes {
-        format!("wheel: branches · Shift+wheel: time · drag to pan · {ZOOM_HINT}")
+/// The header's hint: what the wheel does (Shift with it moves the lanes when they do not all
+/// fit), dragging and zooming.
+pub(crate) fn pan_zoom_hint(lanes_scroll: bool) -> String {
+    let lanes = if lanes_scroll {
+        "Shift+wheel: branches · "
     } else {
-        format!("wheel: time · drag to pan · {ZOOM_HINT}")
-    }
+        ""
+    };
+    format!("wheel: time · {lanes}drag to pan · {ZOOM_HINT}")
 }
 
 /// A `.zoom-btn`: a 22 px square glyph button.
@@ -107,8 +145,8 @@ fn zoom_button(
                 .size(gitaverse_ui_theme::metrics::icon::DEFAULT)
                 .color(t.text),
         )
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.zoom_by(factor, None, window, cx);
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.zoom_by(factor, None, cx);
         }))
         .into_any_element()
 }
@@ -118,12 +156,19 @@ pub(crate) fn header(
     view: &Universe,
     s: &AppState,
     count: &str,
-    narrow: bool,
     t: &Theme,
     window: &Window,
     cx: &mut Context<'_, Universe>,
 ) -> AnyElement {
     let app = view.app(cx);
+    // The header fits its own width: the panels beside the graph can have any.
+    let width = view.width.get();
+    let hint = width >= header_metrics::HINT_FROM;
+    let counted = width >= header_metrics::COUNT_FROM;
+    let words = width >= header_metrics::WORDS_FROM;
+    let sizes = width >= header_metrics::SIZES_FROM;
+    // In the narrowest header the star sizes make room for the search while it is typed in.
+    let searching = !sizes && input_focused(view.search_input(), window, cx);
     let active = !s.search.trim().is_empty();
     let search_box = div()
         .id("search-box")
@@ -161,6 +206,7 @@ pub(crate) fn header(
     let focus_app = app.clone();
     let focus_head = ChipButton::new("focus-head", FOCUS_HEAD_LABEL)
         .icon(IconName::FilterCenterFocus)
+        .show_label(words)
         .on(focused)
         .title(FOCUS_HEAD_TITLE)
         .on_click(move |_, _, _| {
@@ -174,7 +220,7 @@ pub(crate) fn header(
     let size_by = SIZE_MODES.iter().fold(
         Seg::new("star-size", "Star size")
             .title("Star size")
-            .when(!narrow, |seg| {
+            .when(counted, |seg| {
                 seg.child(
                     div()
                         .px(space::PX6)
@@ -187,6 +233,8 @@ pub(crate) fn header(
             let set = app.clone();
             seg.child(
                 SegButton::new(mode_id(mode), label)
+                    .icon((!sizes).then(|| size_icon(mode)))
+                    .when(!sizes, |b| b.title(label))
                     .on(s.size_by == mode)
                     .on_click(move |_, _, _| {
                         set.update(|s| {
@@ -223,8 +271,8 @@ pub(crate) fn header(
         .tab_index(0)
         .focus_ring(t)
         .child(zoom_label(zoom))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.zoom_by(1.0 / zoom, None, window, cx);
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.zoom_by(1.0 / zoom, None, cx);
         }));
     let zoom_seg = Seg::new("zoom", "Zoom")
         .child(zoom_button(
@@ -266,26 +314,47 @@ pub(crate) fn header(
     let more = app.clone();
 
     gitaverse_ui_theme::widgets::pane_head(t)
-        .child(eyebrow("Universe", t))
-        .when(!narrow, |d| {
+        .relative()
+        .child(view.width.probe(cx))
+        .when(!words, |d| d.gap(space::PX6))
+        .when(sizes, |d| d.child(eyebrow("Universe", t)))
+        .when(hint, |d| {
             d.child(
                 div()
                     .text_size(font::CODE)
                     .text_color(t.faint)
-                    .child(pan_zoom_hint(view.wheel_moves_lanes)),
+                    .child(pan_zoom_hint(view.lanes_overflow())),
             )
         })
         .child(search_box)
         .child(focus_head)
-        .child(size_by)
+        .when(!searching, |d| d.child(size_by))
         .child(zoom_seg)
         .child(div().flex_1())
-        .when(!narrow, |d| d.child(loaded))
+        .when(counted, |d| d.child(loaded))
         .child(
-            Button::new("load-older-head", "Load older")
+            Button::new("load-older-head", if words { LOAD_OLDER } else { "" })
+                .disabled(!has_older(s))
+                .aria_label(load_older_title(s))
+                .title(load_older_title(s))
+                .when(!words, |b| b.icon(IconName::History))
                 .ghost()
                 .on_click(move |_, _, _| more.load_more()),
         )
         .text_color(t.text)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use gitaverse_ui_model::initial_state;
+
+    use super::*;
+
+    #[test]
+    fn load_older_says_how_much_is_loaded() {
+        let mut s = initial_state(false);
+        s.loaded = 2_000;
+        assert_eq!(load_older_title(&s), "Load older (loaded 2,000 of 48,213)");
+    }
 }

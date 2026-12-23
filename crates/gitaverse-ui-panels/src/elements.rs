@@ -16,6 +16,16 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 
+/// How a [`ToolButton`] is drawn and whether it answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tone {
+    Plain,
+    /// `.tb-btn.off`: faint, still clickable.
+    Off,
+    Warn,
+    Disabled,
+}
+
 /// A toolbar button (`.tb-btn`, TS `ToolButton`): an 18 px glyph, the label (hidden in narrow
 /// windows, `.nh`), an optional count in the accent colour, faint when there is nothing to do
 /// (`.tb-btn.off`, still clickable as in TS). A button that switches a view on and off (Rust
@@ -26,10 +36,13 @@ pub(crate) struct ToolButton {
     icon: IconName,
     label: SharedString,
     title: SharedString,
-    off: bool,
-    warn: bool,
+    tone: Tone,
     /// `Some` for a toggle button: whether it is selected.
     on: Option<bool>,
+    /// `Some` for a panel's button, which has no words: whether the panel is open.
+    open: Option<bool>,
+    /// The window has to be this wide for the words, besides being wider than a narrow one.
+    words_from: Pixels,
     count: String,
     split: bool,
     shortcut: Option<SharedString>,
@@ -48,9 +61,10 @@ impl ToolButton {
             icon,
             label: label.into(),
             title: title.into(),
-            off: false,
-            warn: false,
+            tone: Tone::Plain,
             on: None,
+            open: None,
+            words_from: Pixels::ZERO,
             count: String::new(),
             split: false,
             shortcut: None,
@@ -60,13 +74,15 @@ impl ToolButton {
 
     /// `.tb-btn.off`.
     pub(crate) fn off(mut self, off: bool) -> Self {
-        self.off = off;
+        if off {
+            self.tone = Tone::Off;
+        }
         self
     }
 
     /// Drawn in the warning colour on its soft background (a folder tab's "Initialize git").
     pub(crate) fn warn(mut self) -> Self {
-        self.warn = true;
+        self.tone = Tone::Warn;
         self
     }
 
@@ -74,6 +90,27 @@ impl ToolButton {
     /// screen readers (ui-spec.md section 2).
     pub(crate) fn on(mut self, on: bool) -> Self {
         self.on = Some(on);
+        self
+    }
+
+    /// The button of a panel around the graph (Rust addition): its icon alone, filled while the
+    /// panel is `open`, and announced as expanded or not.
+    pub(crate) fn panel(mut self, open: bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+
+    /// Faint, not clickable and not a tab stop; the tooltip says why (GPUI 0.3.9 has no
+    /// accessible disabled state).
+    pub(crate) fn disabled(mut self) -> Self {
+        self.tone = Tone::Disabled;
+        self
+    }
+
+    /// The words show in a window of `width` or more only: for an icon everybody knows, which
+    /// makes room for the others first.
+    pub(crate) fn words_from(mut self, width: Pixels) -> Self {
+        self.words_from = width;
         self
     }
 
@@ -107,20 +144,23 @@ impl ToolButton {
 impl RenderOnce for ToolButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = *theme(cx);
-        let narrow = window.viewport_size().width <= metrics::layout::NARROW_WINDOW;
-        let fg = if self.warn {
-            t.warn
-        } else if self.off {
-            t.faint
-        } else {
-            t.text
+        let width = window.viewport_size().width;
+        let wide = width > metrics::layout::NARROW_WINDOW && width >= self.words_from;
+        let fg = match self.tone {
+            Tone::Plain => t.text,
+            Tone::Off | Tone::Disabled => t.faint,
+            Tone::Warn => t.warn,
         };
-        let warn = self.warn;
         let selected = self.on == Some(true);
+        let open = self.open == Some(true);
+        let words = wide && self.open.is_none();
         let debug = format!("tool-{}", self.id);
         // Tests see the selected state through a selector of its own on the glyph.
         let debug_on = format!("tool-{}-on", self.id);
-        let glyph = Icon::new(self.icon).size(metrics::icon::TOOLBAR).color(fg);
+        let glyph = Icon::new(self.icon)
+            .size(metrics::icon::TOOLBAR)
+            .fill(open)
+            .color(fg);
         div()
             .id(ElementId::Name(self.id))
             .debug_selector(move || debug)
@@ -129,6 +169,7 @@ impl RenderOnce for ToolButton {
             .when_some(self.on, |d, on| {
                 d.aria_toggled(if on { Toggled::True } else { Toggled::False })
             })
+            .when_some(self.open, gpui::StatefulInteractiveElement::aria_expanded)
             .when_some(
                 self.shortcut,
                 gpui::StatefulInteractiveElement::aria_keyshortcuts,
@@ -147,21 +188,26 @@ impl RenderOnce for ToolButton {
                 }
             })
             .text_color(fg)
-            .when(warn, |d| d.bg(t.warn_bg))
+            .when(self.tone == Tone::Warn, |d| d.bg(t.warn_bg))
             .when(selected, |d| d.bg(t.accent_soft))
             .text_size(font::UI)
-            .cursor_pointer()
-            .when(!selected, |d| d.hover(|s| s.bg(t.surface)))
-            .tab_index(0)
-            .focus_ring(&t)
+            .when(self.tone != Tone::Disabled, |d| {
+                d.cursor_pointer()
+                    .when(!selected, |d| d.hover(|s| s.bg(t.surface)))
+                    .tab_index(0)
+                    .focus_ring(&t)
+                    .when_some(self.on_click, |d, handler| {
+                        d.on_click(move |e, w, cx| handler(e, w, cx))
+                    })
+            })
             .map(|d| {
-                if selected {
+                if selected || open {
                     d.child(div().debug_selector(move || debug_on).child(glyph))
                 } else {
                     d.child(glyph)
                 }
             })
-            .when(!narrow, |d| d.child(self.label))
+            .when(words, |d| d.child(self.label))
             .when(!self.count.is_empty(), |d| {
                 d.child(
                     div()
@@ -171,9 +217,6 @@ impl RenderOnce for ToolButton {
                         .text_color(t.accent)
                         .child(self.count),
                 )
-            })
-            .when_some(self.on_click, |d, handler| {
-                d.on_click(move |e, w, cx| handler(e, w, cx))
             })
             .tooltip(tooltip(self.title))
     }

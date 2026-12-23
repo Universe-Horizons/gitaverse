@@ -26,6 +26,7 @@
 //! | `src/test/fakeBridge.ts` | `test_support::FakeBridge` (feature `test-support`) |
 //! | `src/test/manualClock.ts` | `gitaverse_testing::FakeClock` |
 //! | (new) merged work folded into its merge commit | [`fold`] |
+//! | (new) the vertical history: its rows, the place of each lane, its lines, days and pixels | [`history`], [`AppStore::history`] |
 //! | (new) the copy-on-write list of the state's commits and lanes | [`Shared`] |
 //! | (new) the changed-files tree and the composition bar (change map, board A) | [`file_tree`], [`composition`] |
 //! | (new) "Analyse with Claude": boards B, C and D, consent and settings (ADR-0007) | [`analysis`], the store's analysis actions |
@@ -37,6 +38,7 @@
 //! | (new) the worktrees of a repository: the list, what removing one loses, making one, the folder it suggests (F-066) | [`worktrees`], [`AppState::worktrees`], [`AppStore::open_new_worktree`], [`AppStore::ask_remove_worktree`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
 //! | (new) reopening where you left off (F-020): the saved tabs, views, layout and window | [`session`], [`AppStore::start`], [`AppStore::flush_session`] |
+//! | (new) the three panels around the graph: hiding, showing and resizing them | [`panels`], [`AppStore::toggle_panel`], [`AppStore::set_panel_size`] |
 //! | (new) "What's new in Gitaverse" after an update (F-148): the release notes built in, in plain language, read and compared with what was seen, with "Show me" | [`whats_new`], [`AppStore::set_release_notes`], [`AppStore::open_whats_new`], [`AppStore::whats_new_show_me`] |
 
 pub mod analysis;
@@ -51,10 +53,12 @@ pub mod fold;
 pub mod folder_repos;
 pub mod fuzzy;
 pub mod graph;
+pub mod history;
 pub mod imagination;
 pub mod init;
 pub mod keyboard;
 pub mod merge;
+pub mod panels;
 pub mod profile;
 pub mod rebase;
 pub mod session;

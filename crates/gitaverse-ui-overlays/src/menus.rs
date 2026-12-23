@@ -1,5 +1,5 @@
-//! The right-click menus on commits, branch lanes, branches of the left panel and worktrees, and
-//! the menu after dropping one lane on another (TS `components/overlays/Menus.tsx`). The pull options menu of `Toolbar.tsx` is drawn
+//! The right-click menus on commits, branches and worktrees and the menu after dropping one branch
+//! on another (TS `components/overlays/Menus.tsx`). The pull options menu of `Toolbar.tsx` is drawn
 //! by `gitaverse-ui-panels`' toolbar.
 //!
 //! Which entries a menu has is computed here as data ([`MenuEntry`], [`DropRow`], with a
@@ -115,6 +115,9 @@ pub enum MenuAction {
         /// Its folder.
         path: String,
     },
+    /// Open the menu of a branch in place of this one (Rust addition: the way of the keyboard to
+    /// what a branch's pill offers).
+    BranchMenu(usize),
     /// A demo entry that only says what it would do (a toast).
     Toast {
         /// The message.
@@ -615,7 +618,7 @@ pub fn branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
         MenuEntry::item(
             "Rename…",
             "",
-            MenuAction::toast("Inline rename at the lane label"),
+            MenuAction::toast("Inline rename at the branch's name"),
         ),
         MenuEntry::item(
             "Delete branch…",
@@ -642,12 +645,34 @@ pub fn context_entries(s: &AppState) -> Vec<MenuEntry> {
     };
     let real = s.repo.is_some();
     match (&ctx.id, ctx.lane) {
-        (Some(id), _) if real => real_commit_menu(s, id),
-        (Some(id), _) => commit_menu(s, id),
+        (Some(id), _) => {
+            let mut entries = if real {
+                real_commit_menu(s, id)
+            } else {
+                commit_menu(s, id)
+            };
+            entries.extend(branch_entry(s, id));
+            entries
+        }
         (None, Some(li)) if real || merged_lane(s, li) => real_branch_menu(s, li),
         (None, Some(li)) => branch_menu(s, li),
         (None, None) => Vec::new(),
     }
+}
+
+/// The last entry of a commit's menu: the menu of the branch it is on.
+fn branch_entry(s: &AppState, id: &str) -> Vec<MenuEntry> {
+    let Some(li) = s.commit(s.drawn_id(id)).map(|c| c.lane) else {
+        return Vec::new();
+    };
+    vec![
+        MenuEntry::Separator,
+        MenuEntry::item(
+            format!("More for {}…", s.lane_name(li)),
+            "",
+            MenuAction::BranchMenu(li),
+        ),
+    ]
 }
 
 /// Whether lane `li` holds merged history or branches without a lane of their own (the
@@ -766,6 +791,16 @@ pub fn run_menu_action(store: &Arc<AppStore>, action: &MenuAction) {
         }
         MenuAction::ToggleMergedWork => store.toggle_merged_work(),
         MenuAction::GoToCommit(id) => store.go_to_commit(id),
+        MenuAction::BranchMenu(li) => {
+            store.update(|s| {
+                let Some(ctx) = &mut s.ctx else {
+                    return false;
+                };
+                ctx.id = None;
+                ctx.lane = Some(*li);
+                true
+            });
+        }
         MenuAction::Toast { msg, icon, undo } => store.toast(
             msg.clone(),
             ToastOptions {
@@ -866,8 +901,7 @@ fn menu_keys(
     }
 }
 
-/// The right-click menu on a commit, a branch lane (TS `ContextMenu`) or a worktree, at the
-/// pointer.
+/// The right-click menu on a commit or a branch (TS `ContextMenu`) or a worktree, at the pointer.
 pub struct ContextMenu {
     store: Entity<StoreHandle>,
     focus: FocusHandle,
@@ -938,12 +972,10 @@ impl Render for ContextMenu {
                         .off_because(off.clone())
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
-                            store.update(|s| {
-                                s.ctx = None;
-                                s.worktree_menu = None;
-                                s.branch_menu = None;
-                                true
-                            });
+                            // The menu of a branch takes the place of this one.
+                            if !matches!(action, MenuAction::BranchMenu(_)) {
+                                store.close_menus();
+                            }
                             run_entry(&store, &action, cx);
                         })
                         .into_any_element()
@@ -982,7 +1014,7 @@ pub fn drop_menu_origin(x: Pixels, y: Pixels, window: gpui::Size<Pixels>) -> gpu
     )
 }
 
-/// The menu shown after dropping one branch lane onto another (TS `DropMenu`).
+/// The menu shown after dropping one branch onto another (TS `DropMenu`).
 pub struct DropMenu {
     store: Entity<StoreHandle>,
     focus: FocusHandle,

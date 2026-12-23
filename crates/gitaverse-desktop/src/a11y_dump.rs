@@ -3,9 +3,8 @@
 //!
 //! The dump starts on the start screen (as it is, then while a folder opens) and then drives
 //! the store through the demo repository, a merge's folded commits, the same work shown on a
-//! row of the branch bar ("Show merged work"), the command palette, Go to branch, every dialog
-//! the demo can open,
-//! the menu of a worktree, "New worktree" and the question before one is removed,
+//! lane of its own ("Show merged work"), the command palette, Go to branch, every dialog the
+//! demo can open, the menu of a worktree, "New worktree" and the question before one is removed,
 //! the profile editor (with a fictional profile and SSH key, then with an error on its email,
 //! an error on its SSH public key, and signing with a GPG key),
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
@@ -100,8 +99,8 @@ pub(crate) const SCREENS: [Screen; 57] = [
         name: "merged-work",
         show: |store| store.open_fold("c11"),
     },
-    // "Show merged work": the fold comes back on a row of the branch bar named after its
-    // branch (folded again at the next step).
+    // "Show merged work": the fold comes back on a lane of its own named after its branch
+    // (folded again at the next step).
     Screen {
         name: "merged-lanes",
         show: AppStore::toggle_merged_work,

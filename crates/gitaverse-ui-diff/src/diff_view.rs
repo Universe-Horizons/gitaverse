@@ -23,10 +23,11 @@ use gitaverse_ui_model::{
 };
 use gitaverse_ui_theme::StoreHandle;
 use gitaverse_ui_theme::metrics::{
-    self, diff as diff_metrics, font, layout, line_height, overlay, radius, row, space,
+    self, diff as diff_metrics, font, line_height, overlay, radius, row, space,
 };
 use gitaverse_ui_theme::widgets::{
-    Button, ClickHandler, Seg, SegButton, empty_state, labelled, pane_head, static_text,
+    Button, ClickHandler, MeasuredWidth, Seg, SegButton, empty_state, labelled, pane_head,
+    static_text,
 };
 use gitaverse_ui_theme::{
     Icon, IconName, StatusBadge, Theme, css_color, fonts, palette, path_label, theme,
@@ -49,6 +50,7 @@ use crate::rows::{
     compare_label, diff_note, diff_rows, history_toast, hunk_buttons, hunk_is_staged, hunks_of,
     lines_selected_label, longest_line, measure_row, offers_full_diff, region_label, step_cursor,
 };
+use crate::sizes as head_sizes;
 use gitaverse_ui_model::FileVersions;
 use gitaverse_ui_model::imagination::DrawingRenderer;
 
@@ -148,6 +150,8 @@ pub struct DiffView {
     pictures: Option<(String, Arc<FileVersions>, Option<Pictures>)>,
     /// Makes the pictures in the background.
     picture_task: Option<gpui::Task<()>>,
+    /// The header's own width, which its words follow.
+    width: MeasuredWidth,
 }
 
 impl DiffView {
@@ -168,6 +172,7 @@ impl DiffView {
             show_raw: false,
             pictures: None,
             picture_task: None,
+            width: MeasuredWidth::default(),
         }
     }
 
@@ -459,7 +464,8 @@ impl Render for DiffView {
         self.build_frame(&f, window, cx);
         self.reveal(&s, &f);
         let store = self.app_store(cx);
-        let narrow = window.viewport_size().width <= layout::NARROW_WINDOW;
+        let width = self.width.get();
+        let narrow = width < head_sizes::DIFF_WORDS_FROM;
         let hunk_count = self.frame.rows.iter().filter(|r| !r.is_line()).count();
         let note = diff_note(&s, hunk_count);
         let line_sel = s.sel_lines.len();
@@ -500,6 +506,9 @@ impl Render for DiffView {
 
         let head = pane_head(&t)
             .id("diff-head")
+            .relative()
+            .child(self.width.probe(cx))
+            .when(narrow, |d| d.gap(space::PX6))
             .child(StatusBadge::for_status(f.p.clone(), f.s))
             .child(
                 labelled("diff-path", f.p.clone())
@@ -541,6 +550,9 @@ impl Render for DiffView {
             .when(pictured.is_some(), |d| {
                 d.child(
                     Chip::new("diff-raw", "Raw diff")
+                        .when(width < head_sizes::RAW_WORDS_FROM, |c| {
+                            c.icon(IconName::Description).show_label(false)
+                        })
                         .pressed(self.show_raw)
                         .title("Show the raw diff instead of the pictures")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -780,14 +792,14 @@ fn hunk_head(
         .when(cursor.ring, |d| d.shadow(cursor_shadows(t)))
         .child(
             div()
-                .flex_none()
+                .flex_1()
+                .min_w_0()
+                .truncate()
                 .text_color(t.muted)
                 .text_size(font::SMALL)
-                .whitespace_nowrap()
                 .font_family(fonts::MONO)
                 .child(header.to_owned()),
         )
-        .child(div().flex_1())
         .when_some(discard, |d, discard| {
             let discard_store = Arc::clone(store);
             let stage_store = Arc::clone(store);

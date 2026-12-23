@@ -9,23 +9,25 @@
 //! |---|---|
 //! | `src/components/graph/Universe.tsx` `Universe` | [`Universe`] ([`universe`] module) |
 //! | `Universe.tsx` `tooltipPosition`, the tooltip JSX | [`tooltip::tooltip_position`], [`tooltip::tip_content`] |
-//! | `Universe.tsx` render (layers, stars, labels, pills, halo, ticks, WIP node) | [`plan::plan_frame`] (pure), painted by the private `paint` module |
-//! | (new) the visible-range index the 100k-commit graph needs | [`index::GraphIndex`] |
+//! | `Universe.tsx` render (stars, halo, working-changes ring) | [`plan::plan_frame`] (pure), painted by the private `paint` module |
+//! | (new) what a frame asks of the history besides where things stand | [`index::GraphIndex`] |
+//! | (new) how the names of a row share their room | [`names::fit`] |
 //!
-//! Only what is on screen is planned, painted and laid out: [`index::GraphIndex`] answers
-//! "which commits, edges and ticks cross these columns" without walking the history, so a
-//! frame of a 100,000-commit history costs what a frame of the demo costs (the
+//! Time runs from top to bottom, one row per commit
+//! ([`gitaverse_ui_model::history`]). Only what is on screen is planned, painted and laid out,
+//! so a frame of a 100,000-commit history costs what a frame of the demo costs (the
 //! `a_frame_of_a_hundred_thousand_commits_plans_only_the_viewport` unit test and the
 //! `only_the_visible_part_of_a_hundred_thousand_commits_is_built` view test).
 
 pub mod index;
 mod mailbox;
 pub mod metrics;
+pub mod names;
 mod paint;
 pub mod plan;
 pub mod tooltip;
 pub mod universe;
 
-pub use crate::universe::Universe;
 pub use crate::universe::header::{loaded_suffix, zoom_label};
-pub use crate::universe::lanes::LaneDrag;
+pub use crate::universe::pills::LaneDrag;
+pub use crate::universe::{Universe, least_height};
