@@ -379,6 +379,28 @@ pub trait StatusPort: Send + Sync {
             ),
         ))))
     }
+
+    /// The folders that the index records as repositories of their own (mode `160000`), whether
+    /// `.gitmodules` names them or not, relative to the worktree. Rust addition (F-066): git
+    /// removes a worktree with one of them only by force.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a bare repository and from adapters that cannot tell (the default).
+    fn submodule_paths<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let _ = (repo, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.status.submodulePaths",
+                "This engine cannot list the submodules of the index.",
+            ),
+        ))))
+    }
 }
 
 /// Two-phase diffs: a cheap summary of files, then hunks per file on demand (byte-capped by

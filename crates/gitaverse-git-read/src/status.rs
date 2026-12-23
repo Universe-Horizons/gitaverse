@@ -360,6 +360,38 @@ impl StatusCli {
     }
 }
 
+impl StatusCli {
+    /// `git ls-files --stage -z`, the entries with the mode of a submodule. A conflicted one has
+    /// an entry for each side.
+    async fn submodule_paths_impl(
+        &self,
+        repo: &RepositoryInfo,
+        opts: &CallOptions,
+    ) -> Result<Vec<String>> {
+        aborted_result(opts)?;
+        if repo.is_bare || repo.worktree.is_none() {
+            return Err(read_engine_error!(
+                ErrorCode::Unsupported,
+                "status.bare",
+                "A bare repository has no working tree status."
+            ));
+        }
+        let b = read_command(&self.ctx, Some(repo))
+            .sub("ls-files")
+            .flag("--stage")
+            .flag("-z");
+        let run = run_git(&self.ctx, &b, opts).await?;
+        let mut paths: Vec<String> = run
+            .stdout
+            .split(|b| *b == 0)
+            .filter_map(|record| record.strip_prefix(b"160000 "))
+            .filter_map(|rest| Some(decode_text(rest).split_once('\t')?.1.to_owned()))
+            .collect();
+        paths.dedup();
+        Ok(paths)
+    }
+}
+
 impl StatusPort for StatusCli {
     fn status<'a>(
         &'a self,
@@ -401,5 +433,13 @@ impl StatusPort for StatusCli {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Vec<String>>> {
         Box::pin(self.unwatched_changes_impl(repo, opts))
+    }
+
+    fn submodule_paths<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(self.submodule_paths_impl(repo, opts))
     }
 }

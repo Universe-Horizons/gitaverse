@@ -1134,3 +1134,23 @@ fn changes_of_files_git_was_told_not_to_look_at_are_found() {
     // `plain.txt` is a change that every status names.
     assert_eq!(read(), ["assumed ñ.txt", "skipped.txt"]);
 }
+
+#[test]
+fn the_repositories_that_the_index_records_are_listed_without_gitmodules() {
+    let env = IsolatedGitEnv::new();
+    let repo = build(&env, |b| {
+        b.commit("a", CommitOptions::with_files([("a.txt", "a\n")]))
+    });
+    let (engine, info) = engine_for(&env, &repo, IntEngineOptions::default());
+    let read = || ok(smol::block_on(engine.status.submodule_paths(&info, &o())));
+    assert!(read().is_empty());
+    for inner in ["inner ñ", "libs/two"] {
+        let at = repo.path().join(inner);
+        let at = at.to_str().unwrap();
+        repo.git(&["init", "-q", at]).unwrap();
+        repo.git(&["-C", at, "commit", "-q", "--allow-empty", "-m", "own"])
+            .unwrap();
+        repo.git(&["add", inner]).unwrap();
+    }
+    assert_eq!(read(), ["inner ñ", "libs/two"]);
+}
