@@ -46,8 +46,8 @@ use crate::pictures::{
     OpenHandler, Pictures, is_pictured, make_pictures, pictures_panel, side_names,
 };
 use crate::rows::{
-    self, DiffRow, EMPTY_HINT, EMPTY_TEXT, MELD_TOAST, RowOptions, SHOW_FULL_DIFF, SplitCell,
-    compare_label, diff_note, diff_rows, history_toast, hunk_buttons, hunk_is_staged, hunks_of,
+    self, DiffRow, EMPTY_TEXT, MELD_TOAST, RowOptions, SHOW_FULL_DIFF, SplitCell, compare_label,
+    diff_note, diff_rows, empty_hint, history_toast, hunk_buttons, hunk_is_staged, hunks_of,
     lines_selected_label, longest_line, measure_row, offers_full_diff, region_label, step_cursor,
 };
 use crate::sizes as head_sizes;
@@ -699,7 +699,7 @@ fn empty(t: &Theme) -> impl IntoElement {
         )
         .child(static_text("diff-empty-text", EMPTY_TEXT))
         .child(
-            static_text("diff-empty-hint", EMPTY_HINT)
+            static_text("diff-empty-hint", empty_hint())
                 .font_family(fonts::MONO)
                 .text_size(font::LABEL)
                 .text_color(t.faint),

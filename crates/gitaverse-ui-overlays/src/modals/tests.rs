@@ -153,7 +153,7 @@ fn the_shortcut_sheet_lists_every_group() {
             "Imagination"
         ]
     );
-    assert_eq!(KEY_GROUPS.iter().map(|g| g.1.len()).sum::<usize>(), 48);
+    assert_eq!(KEY_GROUPS.iter().map(|g| g.1.len()).sum::<usize>(), 49);
     assert_eq!(KEY_GROUPS[4].1[2], ("Ctrl L", "Toggle bottom pane"));
     assert_eq!(KEY_GROUPS[4].1[4], ("Ctrl /", "This sheet"));
     // Rust addition (F-197): Architecture, with the side-panel keys.
