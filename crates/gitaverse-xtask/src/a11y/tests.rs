@@ -107,24 +107,19 @@ fn repository() -> Value {
                 "graph",
                 node(
                     &json!({ "role": "List", "label": "Commit graph", "size_of_set": 40 }),
-                    &["c1", "c2", "wip"],
+                    &["wip", "c2", "c1"],
                 ),
             ),
+            ("wip", item("Working changes, 3 files · 1 staged", 0, false)),
+            (
+                "c2",
+                item("Add tests, Ana, 1 day ago, lane develop", 38, true),
+            ),
+            ("pill", button("develop, HEAD, 2 ahead")),
             (
                 "c1",
-                item("Fix login, Ana, 2 days ago, lane main", 38, false),
+                item("Fix login, Ana, 2 days ago, lane main", 39, false),
             ),
-            ("c2", item("Add tests, Ana, 1 day ago, lane main", 39, true)),
-            ("wip", button("Working changes")),
-            (
-                "lanes",
-                node(
-                    &json!({ "role": "List", "label": "Branch lanes", "size_of_set": 2 }),
-                    &["l0", "l1"],
-                ),
-            ),
-            ("l0", item("main", 0, false)),
-            ("l1", item("develop", 1, true)),
             (
                 "u",
                 node(&json!({ "role": "Heading", "label": "Unstaged 5" }), &[]),
@@ -141,27 +136,17 @@ fn repository() -> Value {
                 ),
             ),
         ],
-        &["graph", "lanes", "u", "s"],
+        &["graph", "pill", "u", "s"],
         Some("graph"),
     )
 }
 
-/// "Show merged work": the branch bar with the merged branch's row.
+/// "Show merged work": the pill of the merged branch.
 fn merged_lanes() -> Value {
     tree(
-        &[
-            (
-                "lanes",
-                node(
-                    &json!({ "role": "List", "label": "Branch lanes", "size_of_set": 2 }),
-                    &["l0", "l1"],
-                ),
-            ),
-            ("l0", item("develop", 0, true)),
-            ("l1", item("feature/word-diff", 1, false)),
-        ],
-        &["lanes"],
-        Some("l0"),
+        &[("pill", button("feature/word-diff, merged"))],
+        &["pill"],
+        None,
     )
 }
 
@@ -1289,11 +1274,9 @@ fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let graph = &tree.nodes["graph"];
     assert_eq!(graph.role, "List");
     assert_eq!(graph.size_of_set, Some(40));
-    assert_eq!(graph.children, ["c1", "c2", "wip"]);
-    let lanes = &tree.nodes["lanes"];
-    assert_eq!(lanes.size_of_set, Some(2));
+    assert_eq!(graph.children, ["wip", "c2", "c1"]);
     let c2 = &tree.nodes["c2"];
-    assert_eq!(c2.position_in_set, Some(39));
+    assert_eq!(c2.position_in_set, Some(38));
     assert_eq!(c2.selected, Some(true));
     assert!(c2.clickable);
     assert!(!tree.nodes["u"].clickable);
@@ -1373,8 +1356,8 @@ fn the_commit_list_must_report_its_size_and_each_item_its_own_position() {
     });
     assert!(f[0].contains("reports no size of set"), "{f:?}");
 
-    let f = check_with(&|t| t["nodes"]["c1"]["aria"]["position_in_set"] = json!(39));
-    assert!(f.iter().any(|m| m.contains("repeats position 39")), "{f:?}");
+    let f = check_with(&|t| t["nodes"]["c1"]["aria"]["position_in_set"] = json!(38));
+    assert!(f.iter().any(|m| m.contains("repeats position 38")), "{f:?}");
 
     let f = check_with(&|t| t["nodes"]["c1"]["aria"]["position_in_set"] = json!(40));
     assert!(
@@ -1402,11 +1385,11 @@ fn the_commit_list_must_report_its_size_and_each_item_its_own_position() {
     let f = check_with(&|t| t["nodes"]["graph"]["aria"]["size_of_set"] = json!(1));
     assert!(
         f.iter()
-            .any(|m| m.contains("has 2 items but a size of set of 1")),
+            .any(|m| m.contains("has 3 items but a size of set of 1")),
         "{f:?}"
     );
 
-    let f = check_with(&|t| t["nodes"]["graph"]["children"] = json!(["wip"]));
+    let f = check_with(&|t| t["nodes"]["graph"]["children"] = json!([]));
     assert!(f.iter().any(|m| m.contains("has no items")), "{f:?}");
 
     let f = check_with(&|t| t["nodes"]["graph"]["aria"]["label"] = json!("Graph"));
@@ -1624,7 +1607,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 45 screens, 370 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 45 screens, 366 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -2341,34 +2324,39 @@ fn the_whats_new_dialog_needs_its_title_groups_items_and_close_buttons() {
 }
 
 #[test]
-fn the_branch_bar_is_a_list_of_rows_named_after_their_branches() {
+fn a_branchs_pill_is_named_after_its_branch() {
     let mut t = repository();
-    t["nodes"]["lanes"]["aria"]["label"] = json!("Lanes");
+    t["nodes"]["pill"]["aria"]["label"] = json!("lane 2");
     let f = messages(&findings(&with_tree(passing(), "repository", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
     assert!(
-        f.iter()
-            .any(|m| m.contains("no List named \"Branch lanes\"")),
+        f[0].contains("no Button named StartsWith(\"develop, HEAD, \")"),
         "{f:?}"
     );
-    let mut t = repository();
-    t["nodes"]["l1"]["aria"]["label"] = json!("lane 2");
-    let f = messages(&findings(&with_tree(passing(), "repository", t)));
-    assert_eq!(f.len(), 1, "{f:?}");
-    assert!(f[0].contains("no ListItem named Is(\"develop\")"), "{f:?}");
     let mut t = merged_lanes();
-    t["nodes"]["l1"]["aria"]["label"] = json!("merged");
+    t["nodes"]["pill"]["aria"]["label"] = json!("merged");
     let f = messages(&findings(&with_tree(passing(), "merged-lanes", t)));
     assert_eq!(f.len(), 1, "{f:?}");
+}
+
+/// The working changes are the first item of the history, not a control beside it.
+#[test]
+fn the_working_changes_are_an_item_of_the_history() {
+    let mut t = repository();
+    t["nodes"]["wip"]["aria"]["label"] = json!("Changes");
+    let f = messages(&findings(&with_tree(passing(), "repository", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("Working changes, "), "{f:?}");
 }
 
 #[test]
 fn no_node_may_be_called_deleted_branch() {
     let mut t = merged_lanes();
-    t["nodes"]["l1"]["aria"]["label"] = json!("deleted branch");
+    t["nodes"]["pill"]["aria"]["label"] = json!("deleted branch");
     let f = messages(&findings(&with_tree(passing(), "merged-lanes", t)));
     assert!(
         f.iter().any(
-            |m| m.starts_with("merged-lanes: ListItem \"deleted branch\" (node l1)")
+            |m| m.starts_with("merged-lanes: Button \"deleted branch\" (node pill)")
                 && m.contains("is named Contains(\"deleted branch\")")
         ),
         "{f:?}"
@@ -2387,8 +2375,8 @@ fn no_node_may_be_called_deleted_branch() {
         &mut gaps,
     );
     assert_eq!(clean_problems, Vec::<String>::new());
-    let named_main = check_tree(tree, Expect::NoNode(Name::Is("main")), &mut gaps);
-    assert_eq!(named_main.len(), 1, "{named_main:?}");
+    let named = check_tree(tree, Expect::NoNode(Name::Is("Status")), &mut gaps);
+    assert_eq!(named.len(), 1, "{named:?}");
 }
 
 #[test]

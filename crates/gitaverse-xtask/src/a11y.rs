@@ -221,13 +221,13 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         screens: Screens::Named("repository"),
-        expect: Expect::VirtualList("Branch lanes"),
-        why: "the lane column is a list that reports its size, positions and the selected lane",
+        expect: Expect::Node(&["ListItem"], Name::StartsWith("Working changes, ")),
+        why: "the first item of the history is the working changes with their number of files",
     },
     Rule {
         screens: Screens::Named("repository"),
-        expect: Expect::Node(&["ListItem"], Name::Is("develop")),
-        why: "a lane row is named after its branch",
+        expect: Expect::Node(&["Button"], Name::StartsWith("develop, HEAD, ")),
+        why: "a branch's pill says its name, that it is checked out and how it stands",
     },
     Rule {
         screens: Screens::Named("repository"),
@@ -297,8 +297,8 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         screens: Screens::Named("merged-lanes"),
-        expect: Expect::Node(&["ListItem"], Name::Is("feature/word-diff")),
-        why: "with merged work shown, its lane row is named after the merged branch",
+        expect: Expect::Node(&["Button"], Name::StartsWith("feature/word-diff")),
+        why: "with merged work shown, its pill is named after the merged branch",
     },
     Rule {
         screens: Screens::Named("merged-lanes"),
