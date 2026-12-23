@@ -14,7 +14,7 @@
 
 <br>
 
-![Gitaverse with its own repository open: the commit graph at the top, a commit's diff below it, and the commit's changed files grouped by crate on the right](.github/assets/screenshot-universe.png)
+![Gitaverse with its own repository open: worktrees and branches on the left, one row per commit with its summary and the lines of the branches beside it, the picked commit's diff below, and its changed files grouped by crate on the right](.github/assets/screenshot-universe.png)
 
 Gitaverse draws your history as a universe: time runs from top to bottom, every commit has a row with its summary, and beside it the branches are lines on which each commit is a star sized by how much it changed. Around the graph you stage, commit, branch, merge, rebase, stash, pull and push. Every git operation runs through the git you already have installed.
 
