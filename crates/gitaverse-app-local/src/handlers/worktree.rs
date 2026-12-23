@@ -680,12 +680,10 @@ impl WorktreeRemoveHandler {
             )
             .await?;
         if loss.fingerprint != agreed {
-            return Err(local_error(
-                ErrorCode::Stale,
-                "local.worktree.changedSince",
+            return Err(changed_since(
                 "The folder changed after you were asked, so it was not removed.",
-            )
-            .with_detail("path", wt.path.as_str()));
+                wt.path.as_str(),
+            ));
         }
         ctx.engine
             .worktree
@@ -1143,8 +1141,39 @@ impl CommandHandler for WorktreeUnlockHandler {
     }
 }
 
+fn changed_since(what: &'static str, path: &str) -> AppError {
+    local_error(ErrorCode::Stale, "local.worktree.changedSince", what).with_detail("path", path)
+}
+
+fn back_again(path: &str) -> AppError {
+    changed_since(
+        "A worktree is no longer missing, so it was not forgotten.",
+        path,
+    )
+}
+
+/// A worktree that git may forget: it can't be used and nobody keeps it.
+fn is_forgettable(wt: &Worktree) -> bool {
+    !wt.is_main && wt.prunable.is_some() && wt.locked.is_none()
+}
+
+/// Refuses while a worktree that `agreed` does not name could be forgotten too.
+fn expect_no_others(listed: &[Worktree], agreed: &[String]) -> Result<()> {
+    let named = |wt: &Worktree| agreed.iter().any(|p| same_path(wt.path.as_str(), p));
+    match listed.iter().find(|wt| is_forgettable(wt) && !named(wt)) {
+        None => Ok(()),
+        Some(other) => Err(changed_since(
+            "Another worktree went missing after you were asked, so none was forgotten.",
+            other.path.as_str(),
+        )),
+    }
+}
+
 /// `worktree.prune`: not undoable (the administrative data of missing worktrees is gone).
-pub(crate) struct WorktreePruneHandler;
+pub(crate) struct WorktreePruneHandler {
+    /// Looks at the folders.
+    pub(crate) fs: Arc<dyn FileSystemPort>,
+}
 
 impl CommandHandler for WorktreePruneHandler {
     type Params = WorktreePruneParams;
@@ -1154,6 +1183,15 @@ impl CommandHandler for WorktreePruneHandler {
 
     fn allow_during_operation(&self) -> AllowDuringOperation {
         AllowDuringOperation::Any
+    }
+
+    fn validate(&self, p: &WorktreePruneParams) -> Vec<ParamIssue> {
+        let mut i = Issues::new();
+        i.check(!p.paths.is_empty(), "paths", "a list of a valid length");
+        for (n, path) in p.paths.iter().enumerate() {
+            i.abs_path(path, &format!("paths.{n}"));
+        }
+        i.into_vec()
     }
 
     fn describe(&self, _p: &WorktreePruneParams) -> Message {
@@ -1180,13 +1218,42 @@ impl CommandHandler for WorktreePruneHandler {
     fn execute<'a>(
         &'a self,
         ctx: &'a CommandContext,
-        _p: &'a WorktreePruneParams,
+        p: &'a WorktreePruneParams,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            ctx.engine
-                .worktree
-                .prune(ctx.info(), &ctx.call_options())
-                .await
+            let o = ctx.call_options();
+            let listed = list(ctx).await?;
+            let mut gone = Vec::new();
+            let mut unlinked = false;
+            // One that git does not know any more is forgotten already.
+            for wt in p.paths.iter().filter_map(|path| at(&listed, path)) {
+                let path = wt.path.as_str();
+                if !is_forgettable(wt) {
+                    return Err(back_again(path));
+                }
+                if self.fs.stat(Path::new(path), &o).await?.is_some() {
+                    unlinked = true;
+                } else {
+                    gone.push(&wt.path);
+                }
+            }
+            if unlinked {
+                expect_no_others(&listed, &p.paths)?;
+            }
+            for path in gone {
+                if let Err(e) = ctx.engine.worktree.forget(ctx.info(), path, &o).await {
+                    let there = self.fs.stat(Path::new(path.as_str()), &o).await?.is_some();
+                    return Err(if there { back_again(path.as_str()) } else { e });
+                }
+            }
+            if unlinked {
+                // Git forgets one by one only when the folder isn't there; for a folder without
+                // its `.git` file there is only the command that forgets all of them. This is
+                // the last look before it.
+                expect_no_others(&list(ctx).await?, &p.paths)?;
+                ctx.engine.worktree.prune(ctx.info(), &o).await?;
+            }
+            Ok(())
         })
     }
 }
@@ -1198,7 +1265,7 @@ pub(crate) fn handlers(fs: &Arc<dyn FileSystemPort>) -> Vec<Arc<dyn AnyCommandHa
         Arc::new(WorktreeRemoveHandler { fs: Arc::clone(fs) }),
         Arc::new(WorktreeLockHandler),
         Arc::new(WorktreeUnlockHandler),
-        Arc::new(WorktreePruneHandler),
+        Arc::new(WorktreePruneHandler { fs: Arc::clone(fs) }),
     ]
 }
 

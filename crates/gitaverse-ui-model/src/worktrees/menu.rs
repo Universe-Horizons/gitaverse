@@ -1,7 +1,7 @@
 //! What can be done with a worktree of the list: its menu, each entry with the reason why it is
 //! off, and the words that describe a row.
 
-use super::{LOCK_MAIN, Missing, OPEN_MISSING, Worktree};
+use super::{LOCK_MAIN, Missing, OPEN_MISSING, TAB_REMOVED, Worktree, Worktrees};
 use crate::folder_repos::{MENU_COPY_PATH, MENU_OPEN, MENU_REVEAL, MENU_TERMINAL};
 
 /// Why "Open" is off for the worktree of the tab in front.
@@ -55,6 +55,14 @@ impl WorktreeAction {
             Self::CleanUp => "Clean up…",
         }
     }
+
+    /// Git does it, in the repository of the tab in front.
+    fn needs_git(self) -> bool {
+        matches!(
+            self,
+            Self::Lock | Self::Unlock | Self::Remove | Self::CleanUp
+        )
+    }
 }
 
 /// An entry of a worktree's menu.
@@ -64,6 +72,20 @@ pub struct WorktreeEntry {
     pub action: WorktreeAction,
     /// Why it is off, or `None` when it can be used.
     pub off: Option<&'static str>,
+}
+
+impl Worktrees {
+    /// The menu of the worktree in the folder `path`, in groups with a line between them. From a
+    /// tab whose own folder was removed git can't be asked for anything.
+    pub fn menu(&self, path: &str) -> Vec<Vec<WorktreeEntry>> {
+        let mut menu = self.at(path).map(Worktree::menu).unwrap_or_default();
+        if self.removed.is_some() {
+            for e in menu.iter_mut().flatten().filter(|e| e.action.needs_git()) {
+                e.off = Some(TAB_REMOVED);
+            }
+        }
+        menu
+    }
 }
 
 impl Worktree {

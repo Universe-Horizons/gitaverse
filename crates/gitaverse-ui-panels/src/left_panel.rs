@@ -129,8 +129,7 @@ impl LeftPanel {
         self.filter.update(cx, |input, cx| input.focus(window, cx));
     }
 
-    /// Scrolls to the row of the worktree that was just made, once the tab in front lists it. Its
-    /// own tab may still be opening; that one's list counts.
+    /// Scrolls to the row of the worktree that was just made, once the tab in front lists it.
     fn reveal_worktree(
         &self,
         s: &AppState,
@@ -138,7 +137,7 @@ impl LeftPanel {
         store: &Arc<AppStore>,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(path) = s.reveal_worktree.as_ref().filter(|_| s.opening.is_none()) else {
+        let Some(path) = s.worktree_to_reveal() else {
             return;
         };
         let key = worktree_key(path);

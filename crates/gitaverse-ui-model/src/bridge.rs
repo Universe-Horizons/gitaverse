@@ -587,8 +587,11 @@ pub enum RepoOp {
         /// Its folder.
         path: String,
     },
-    /// Makes git forget the worktrees whose folder isn't there.
-    WorktreePrune,
+    /// Makes git forget missing worktrees.
+    WorktreePrune {
+        /// Their folders: no other one is forgotten.
+        paths: Vec<String>,
+    },
 }
 
 impl RepoOp {
@@ -600,7 +603,7 @@ impl RepoOp {
                 | Self::WorktreeRemove { .. }
                 | Self::WorktreeLock { .. }
                 | Self::WorktreeUnlock { .. }
-                | Self::WorktreePrune
+                | Self::WorktreePrune { .. }
                 | Self::Undo
                 | Self::Redo
         )
@@ -1055,6 +1058,12 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<WorktreeLoss>> {
         let _ = (repo_id, path, opts);
         Box::pin(std::future::ready(Err(worktrees_unsupported())))
+    }
+    /// Whether the worktree in the folder `path` is gone for sure: the folder isn't there, or no
+    /// longer connected to a repository. `false` when that can't be told (Rust addition, F-066).
+    fn worktree_gone(&self, path: String, opts: CallOptions) -> BoxFuture<'static, bool> {
+        let _ = (path, opts);
+        Box::pin(std::future::ready(false))
     }
     /// `path` when nothing is there and it is not one of `taken`, else the first of `path-2`,
     /// `path-3`, ... that is free (Rust addition, F-066).

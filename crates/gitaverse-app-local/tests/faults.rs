@@ -458,6 +458,10 @@ impl WorktreePort for Permissive {
         ready(vec![
             self.wt("/repo", true, false),
             self.wt("/wt/one", false, true),
+            Worktree {
+                prunable: Some(WorktreeFlag::default()),
+                ..self.wt("/wt/gone", false, false)
+            },
         ])
     }
     fn add<'a>(
@@ -888,7 +892,7 @@ fn cases(head: &str) -> Vec<(&'static str, Value)> {
         ),
         ("worktree.lock", json!({ "path": "/wt/one", "reason": "r" })),
         ("worktree.unlock", json!({ "path": "/wt/one" })),
-        ("worktree.prune", json!({})),
+        ("worktree.prune", json!({ "paths": ["/wt/gone"] })),
         (
             "submodule.add",
             json!({ "url": "u", "path": "vendor/lib", "name": "lib", "branch": "main" }),

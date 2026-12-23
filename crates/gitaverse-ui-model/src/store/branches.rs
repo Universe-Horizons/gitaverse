@@ -189,6 +189,7 @@ impl AppStore {
             body: format!(
                 "The local branch {name} is deleted; its remote branch stays. Undo (Ctrl+Z) restores it."
             ),
+            lost: Vec::new(),
             label: "Delete branch".to_owned(),
             danger: true,
             undoable: true,
@@ -738,6 +739,7 @@ impl AppStore {
                 s.lane_name(s.head),
                 sha(id, 40)
             ),
+            lost: Vec::new(),
             label: "Revert".to_owned(),
             danger: false,
             undoable: true,
@@ -784,6 +786,7 @@ impl AppStore {
             body: format!(
                 "\"{msg}\" will be removed from {lane_name} and later commits replayed. Undo (Ctrl+Z) restores it."
             ),
+            lost: Vec::new(),
             label: "Drop commit".to_owned(),
             danger: true,
             undoable: true,
@@ -953,6 +956,7 @@ impl AppStore {
         self.confirm(Confirm {
             title: "Merge PR #42 with a failing check?".to_owned(),
             body: "\"test · unit\" is failing (3 tests in auth/keychain.spec.ts). Lena Fischer requested changes. You can still squash-merge into develop.".to_owned(),
+            lost: Vec::new(),
             label: "Squash and merge".to_owned(),
             danger: true,
             undoable: true,

@@ -1653,9 +1653,13 @@ impl RepoService {
                     path: path.clone(),
                 }
             ),
-            RepoOp::WorktreePrune => {
-                local!(WorktreePrune, WorktreePruneParams { repo_id: repo() })
-            }
+            RepoOp::WorktreePrune { paths } => local!(
+                WorktreePrune,
+                WorktreePruneParams {
+                    repo_id: repo(),
+                    paths: paths.clone(),
+                }
+            ),
         }
     }
 

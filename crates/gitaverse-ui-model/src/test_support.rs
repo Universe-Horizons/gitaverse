@@ -711,6 +711,10 @@ pub struct FakeWorktrees {
     pub losses_held: Vec<Gate>,
     /// The folders `free_folder` finds something at.
     pub occupied: Vec<String>,
+    /// The folders that `worktree_gone` finds gone.
+    pub gone: Vec<String>,
+    /// `worktree_gone` calls: the folders.
+    pub gone_calls: Vec<String>,
 }
 
 /// The summary a [`FakeBridge`] answers for a repository without a scripted one: on branch
@@ -1833,6 +1837,14 @@ impl GitBridge for FakeBridge {
         };
         let next = next.unwrap_or_else(|| Ok(WorktreeLoss::default()));
         answer(w.hold_losses, &mut w.losses_held, next)
+    }
+
+    fn worktree_gone(&self, path: String, opts: CallOptions) -> BoxFuture<'static, bool> {
+        let mut s = self.lock();
+        s.token("worktree_gone", &opts);
+        let gone = s.worktrees.gone.contains(&path);
+        s.worktrees.gone_calls.push(path);
+        ready(gone)
     }
 
     fn free_folder(

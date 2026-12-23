@@ -693,8 +693,8 @@ pub fn local_methods(deps: LocalDeps) -> MethodGroup {
     b = mutation::<WorktreeUnlock, _, _, _>(b, &state, |st, s, p, o| async move {
         st.services.worktree.unlock(&s, &p.path, &o).await
     });
-    b = mutation::<WorktreePrune, _, _, _>(b, &state, |st, s, _p, o| async move {
-        st.services.worktree.prune(&s, &o).await
+    b = mutation::<WorktreePrune, _, _, _>(b, &state, |st, s, p, o| async move {
+        st.services.worktree.prune(&s, &p.paths, &o).await
     });
 
     // --- submodule ------------------------------------------------------------------------

@@ -73,6 +73,7 @@ impl AppStore {
                 store.confirm(Confirm {
                     title: title.to_owned(),
                     body: WHOLE_FOLDER_BODY.to_owned(),
+                    lost: Vec::new(),
                     label: "Open folder".to_owned(),
                     danger: false,
                     undoable: false,

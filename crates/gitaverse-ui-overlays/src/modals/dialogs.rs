@@ -18,6 +18,7 @@ use gpui::{
     linear_gradient, px, relative,
 };
 
+use super::worktrees::lost_box;
 use super::{Modals, sync_input};
 use gpui_component::scroll::ScrollableElement as _;
 
@@ -144,7 +145,14 @@ impl Modals {
         });
         modal_body(dialog::CONFIRM)
             .child(modal_title(cf.title.clone()))
-            .child(modal_text("confirm-text", cf.body.clone(), &t).child(cf.body.clone()))
+            .child(
+                modal_text("confirm-text", cf.body.clone(), &t)
+                    .debug_selector(|| "confirm-text".to_owned())
+                    .child(cf.body.clone()),
+            )
+            .when(!cf.lost.is_empty(), |d| {
+                d.child(lost_box("confirm-lost", cf.lost.clone(), &t))
+            })
             .when(cf.undoable, |d| {
                 d.child(undo_hint("Undoable with Ctrl+Z", &t))
             })

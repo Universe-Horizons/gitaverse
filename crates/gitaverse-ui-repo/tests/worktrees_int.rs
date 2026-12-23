@@ -150,6 +150,11 @@ impl Window {
         .await;
     }
 
+    /// Long enough for a refresh and its second try to fail.
+    async fn a_moment(&self) {
+        smol::Timer::after(std::time::Duration::from_millis(1500)).await;
+    }
+
     fn lost(&self) -> Vec<String> {
         self.st().remove_worktree.as_ref().unwrap().lost()
     }
@@ -737,6 +742,27 @@ fn files_that_change_while_the_question_is_open_are_asked_about() {
     });
 }
 
+#[test]
+fn a_named_file_that_somebody_went_on_writing_is_asked_about_again() {
+    let shop = Shop::new();
+    let login = shop.add("shop-login", Some("feature/login"));
+    let cart = login.join("cart.txt");
+    std::fs::write(&cart, "two\n").unwrap();
+    with_shop(shop, |shop, w| async move {
+        w.open(&shop.main).await;
+        w.ask(&login).await;
+        assert_eq!(w.lost(), ["1 changed file: cart.txt"]);
+        std::fs::write(&cart, "two\nhours of work\n").unwrap();
+        w.store.confirm_remove_worktree();
+        w.until(|s| s.remove_worktree.as_ref().is_some_and(|q| q.again))
+            .await;
+        assert_eq!(w.lost(), ["1 changed file: cart.txt"]);
+        assert!(cart.exists());
+        w.remove().await;
+        assert!(!login.exists());
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn a_folder_that_git_could_only_partly_delete_is_said_so() {
@@ -800,10 +826,11 @@ fn the_commits_of_a_missing_worktree_are_named_and_can_be_kept() {
     with_shop(shop, |shop, w| async move {
         w.open(&shop.main).await;
         w.store.ask_clean_up_worktrees();
-        let body = w.st().confirm.clone().unwrap().body;
+        let lost = w.st().confirm.clone().unwrap().lost;
+        assert_eq!(lost.len(), 1);
         assert!(
-            body.contains("2 commits of gone are on no branch"),
-            "{body}"
+            lost[0].starts_with("2 commits of gone that are on no branch"),
+            "{lost:?}"
         );
         w.store.run_confirm_alternative();
         w.until(|s| s.active_worktrees().is_some_and(|l| l.list.len() == 1))
@@ -830,6 +857,89 @@ fn clean_up_forgets_the_missing_ones_and_keeps_locked_ones() {
             .await;
         assert_eq!(w.names(), ["shop", "away"]);
         assert!(shop.branch_exists("feature/login"));
+    });
+}
+
+#[test]
+fn clean_up_leaves_what_went_missing_after_the_question() {
+    let shop = Shop::new();
+    let gone = shop.add("gone", Some("feature/login"));
+    let later = shop.add("later", None);
+    std::fs::remove_dir_all(&gone).unwrap();
+    with_shop(shop, |shop, w| async move {
+        w.open(&shop.main).await;
+        // As the command is given after its question, whatever the window knows by then.
+        std::fs::remove_dir_all(&later).unwrap();
+        let id = w.st().active_tab().unwrap().repo_id.clone().unwrap();
+        let named = RepoOp::WorktreePrune {
+            paths: vec![text(&gone)],
+        };
+        ok(w.bridge.run(id, named, o()).await);
+        w.until(|s| s.active_worktrees().is_some_and(|l| l.list.len() == 2))
+            .await;
+        assert_eq!(w.names(), ["shop", "later"]);
+    });
+}
+
+// ---------------------------------------------------------------------- the tab's own is gone
+
+#[test]
+fn a_worktree_that_a_terminal_removes_from_under_its_tab_is_said_once() {
+    let shop = Shop::new();
+    let login = shop.add("shop-login", Some("feature/login"));
+    with_shop(shop, |shop, w| async move {
+        w.open(&login).await;
+        w.store.set_window_active(true);
+        w.store.update(|s| {
+            s.summary = "Half a message".to_owned();
+            true
+        });
+        shop.git(&["worktree", "remove", &text(&login)]);
+        let removed = |s: &AppState| s.active_worktrees().is_some_and(|l| l.removed.is_some());
+        eventually(|| {
+            // What the poll of a minute does.
+            w.store.set_window_active(false);
+            w.store.set_window_active(true);
+            let gone = removed(&w.st());
+            async move { gone }
+        })
+        .await;
+        w.a_moment().await;
+        let s = w.st();
+        assert!(s.toasts.is_empty(), "{:?}", s.toasts);
+        assert_eq!(s.summary, "Half a message");
+        assert_eq!(w.names(), ["shop"]);
+        assert_eq!(s.commits.len(), 1, "what was read before stays");
+
+        // With the message still typed the tab stays beside the main folder's.
+        w.store.open_worktree(&text(&shop.main));
+        w.until(|s| s.tabs.len() == 2 && s.opening.is_none()).await;
+        assert_eq!(w.tabs(), ["shop-login", "shop"]);
+
+        // The folder is back: the tab reads it again.
+        shop.git(&["worktree", "add", "-q", &text(&login), "feature/login"]);
+        shop.commit_in(&login, "new.txt");
+        w.store.activate_tab(0);
+        w.until(|s| s.commits.len() == 2 && !removed(s)).await;
+        assert!(w.row(&login).unwrap().is_current);
+        assert_eq!(w.st().summary, "Half a message");
+
+        std::fs::remove_dir_all(&login).unwrap();
+        w.store.update(|s| {
+            s.summary = String::new();
+            true
+        });
+        w.store.set_window_active(false);
+        w.store.set_window_active(true);
+        w.until(removed).await;
+        w.store.open_worktree(&text(&shop.main));
+        w.until(|s| s.tabs.len() == 1).await;
+        assert_eq!(w.tabs(), ["shop"]);
+        let said: Vec<String> = w.st().toasts.iter().map(|t| t.msg.clone()).collect();
+        assert_eq!(
+            said,
+            ["The worktree shop-login was removed, so its tab is closed"]
+        );
     });
 }
 
@@ -933,5 +1043,32 @@ fn a_worktree_under_tmp_is_one_folder_with_its_private_name() {
         w.remove().await;
         assert!(!path.exists());
         assert_eq!(w.tabs(), ["shop"]);
+    });
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_new_worktree_is_found_in_the_list_when_its_folder_was_typed_differently() {
+    with_window(|shop, w| async move {
+        let tmp = tempfile::Builder::new()
+            .prefix("gitaverse-worktrees-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        for (folder, name) in [
+            (tmp.path().join("one"), "one"),
+            (shop.at("shop").join("..").join("two"), "two"),
+        ] {
+            w.open(&shop.main).await;
+            create(&w, |st| {
+                st.open_new_worktree();
+                st.set_worktree_name(name);
+                st.set_worktree_folder(text(&folder));
+            })
+            .await;
+            w.until(|s| s.worktree_to_reveal().is_some()).await;
+            let real = std::fs::canonicalize(&folder).unwrap();
+            assert_ne!(real, folder);
+            assert_eq!(w.st().worktree_to_reveal(), Some(text(&real).as_str()));
+        }
     });
 }

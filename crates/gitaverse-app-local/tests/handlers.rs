@@ -201,7 +201,15 @@ fn samples(kind: &str) -> (Value, Vec<Value>) {
             vec![json!({ "path": "/tmp/wt", "reason": "a\u{0}" })],
         ),
         "worktree.unlock" => (json!({ "path": "C:\\wt" }), vec![json!({})]),
-        "worktree.prune" => (json!({}), vec![json!({ "extra": true })]),
+        "worktree.prune" => (
+            json!({ "paths": ["/tmp/wt"] }),
+            vec![
+                json!({}),
+                json!({ "paths": [] }),
+                json!({ "paths": ["wt"] }),
+                json!({ "paths": ["/tmp/wt"], "extra": true }),
+            ],
+        ),
         "submodule.add" => (
             json!({ "url": "https://example.com/r.git", "path": "vendor/r" }),
             vec![

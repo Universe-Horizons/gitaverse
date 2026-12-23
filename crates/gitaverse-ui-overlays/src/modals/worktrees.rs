@@ -638,28 +638,31 @@ fn lost_lines(q: &RemoveWorktree, t: &Theme) -> Option<Div> {
             )
         });
     }
+    Some(lost_box("remove-lost", lost, t))
+}
+
+/// The box "This is lost:" with a red dot before each line; `id` names its parts.
+pub(super) fn lost_box(id: &str, lost: Vec<String>, t: &Theme) -> Div {
     let lines = lost
         .into_iter()
         .enumerate()
-        .map(|(i, line)| dotted_line(format!("remove-lost-{i}"), line, t.del));
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap(space::PX6)
-            .px(space::PX12)
-            .py(space::PX10)
-            .rounded(radius::FIELD)
-            .border_1()
-            .border_color(t.line)
-            .bg(t.panel)
-            .child(
-                static_text("remove-lost-head", "This is lost:")
-                    .text_size(font::SMALL)
-                    .text_color(t.muted),
-            )
-            .children(lines),
-    )
+        .map(|(i, line)| dotted_line(format!("{id}-{i}"), line, t.del));
+    div()
+        .flex()
+        .flex_col()
+        .gap(space::PX6)
+        .px(space::PX12)
+        .py(space::PX10)
+        .rounded(radius::FIELD)
+        .border_1()
+        .border_color(t.line)
+        .bg(t.panel)
+        .child(
+            static_text(SharedString::from(format!("{id}-head")), "This is lost:")
+                .text_size(font::SMALL)
+                .text_color(t.muted),
+        )
+        .children(lines)
 }
 
 /// A line of the question after its dot.

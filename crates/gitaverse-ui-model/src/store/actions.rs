@@ -313,6 +313,7 @@ impl AppStore {
         self.confirm(Confirm {
             title: format!("Discard changes to {name}?"),
             body,
+            lost: Vec::new(),
             label: "Discard changes".to_owned(),
             danger: true,
             undoable: true,
@@ -352,6 +353,7 @@ impl AppStore {
                 "The change is removed from {}. Undo (Ctrl+Z) brings it back.",
                 f.p
             ),
+            lost: Vec::new(),
             label: "Discard hunk".to_owned(),
             danger: true,
             undoable: true,
@@ -1131,6 +1133,7 @@ impl AppStore {
                 "\"{}\" will be deleted. Undo (Ctrl+Z) brings it back.",
                 st.msg
             ),
+            lost: Vec::new(),
             label: "Drop stash".to_owned(),
             danger: true,
             undoable: true,

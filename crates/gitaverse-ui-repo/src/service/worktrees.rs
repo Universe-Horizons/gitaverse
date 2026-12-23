@@ -17,7 +17,8 @@ use gitaverse_domain::RepositoryOperationState;
 use gitaverse_kernel::CallOptions;
 use gitaverse_ports::FileSystemPort;
 use gitaverse_ui_model::{
-    BridgeError, BridgeResult, Missing, OperationKind, Worktree, WorktreeLoss, WorktreeSource,
+    BridgeError, BridgeResult, LostFile, Missing, OperationKind, Worktree, WorktreeLoss,
+    WorktreeSource,
 };
 
 use super::{RepoService, bridge_error, lock, warnings};
@@ -114,6 +115,15 @@ fn to_loss(l: WorktreeLossDto) -> WorktreeLoss {
         worktrees: l.worktrees,
         has_submodules: l.has_submodules,
         submodule_data: l.submodule_data,
+        written: l
+            .written
+            .into_iter()
+            .map(|f| LostFile {
+                path: f.path,
+                size: f.size,
+                modified: f.modified,
+            })
+            .collect(),
         fingerprint: l.fingerprint,
     }
 }

@@ -791,7 +791,7 @@ fn adds_lists_locks_unlocks_and_removes_a_worktree() {
         );
         let after = must(repo_call::<WorktreeListResult>(&rig, "worktree.list", json!({})).await);
         assert_eq!(after.worktrees.len(), 1);
-        must(cmd(&rig, "worktree.prune", json!({})).await);
+        must(cmd(&rig, "worktree.prune", json!({ "paths": [path] })).await);
         rig.dispose().await;
     });
 }

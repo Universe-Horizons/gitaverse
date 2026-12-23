@@ -323,7 +323,12 @@ fn rows() -> Vec<Row> {
             "worktree.unlock",
             json!({ "path": "/wt/new" }),
         ),
-        row("worktree.prune", json!({}), "worktree.prune", json!({})),
+        row(
+            "worktree.prune",
+            json!({ "paths": ["/wt/gone"] }),
+            "worktree.prune",
+            json!({ "paths": ["/wt/gone"] }),
+        ),
         row(
             "submodule.add",
             json!({ "url": "https://example.com/lib.git", "path": "vendor/lib", "branch": "main" }),
@@ -551,7 +556,7 @@ fn refuses_a_repository_that_is_not_open() {
             .call::<CommandsRun>(
                 CommandsRunParams {
                     repo_id: "cli:/elsewhere".to_owned(),
-                    spec: spec("worktree.prune", json!({})),
+                    spec: spec("worktree.prune", json!({ "paths": ["/wt/gone"] })),
                 },
                 &o(),
             )
@@ -763,6 +768,7 @@ fn forwards_op_started_op_output_op_progress_and_op_finished_with_the_op_id_in_o
                 .call::<WorktreePrune>(
                     gitaverse_api_local::WorktreePruneParams {
                         repo_id: rig.repo_id.clone(),
+                        paths: vec!["/wt/gone".to_owned()],
                     },
                     &with_correlation("ev-1"),
                 )
@@ -815,6 +821,7 @@ fn events_of_a_repository_reach_only_the_connections_that_opened_it() {
                 .call::<WorktreePrune>(
                     gitaverse_api_local::WorktreePruneParams {
                         repo_id: rig.repo_id.clone(),
+                        paths: vec!["/wt/gone".to_owned()],
                     },
                     &o(),
                 )
@@ -850,6 +857,7 @@ fn a_second_connection_that_opens_the_repository_receives_the_events_too() {
                 .call::<WorktreePrune>(
                     gitaverse_api_local::WorktreePruneParams {
                         repo_id: rig.repo_id.clone(),
+                        paths: vec!["/wt/gone".to_owned()],
                     },
                     &o(),
                 )

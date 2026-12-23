@@ -122,13 +122,31 @@ impl AppState {
         Some(rows)
     }
 
+    /// The row of the worktree that was just made ([`AppState::reveal_worktree`]), once the tab
+    /// in front lists it. Its own tab may still be opening; that one's list counts. A tab keeps
+    /// the spelling its folder was typed with (`/tmp/x`), while the list has the real path
+    /// (`/private/tmp/x`).
+    pub fn worktree_to_reveal(&self) -> Option<&str> {
+        let made = self
+            .reveal_worktree
+            .as_ref()
+            .filter(|_| self.opening.is_none())?;
+        let own = self.active_tab()?.path.as_ref() == Some(made);
+        let rows = &self.active_worktrees()?.list;
+        rows.iter()
+            .find(|w| w.path == *made || (own && w.is_current))
+            .map(|w| w.path.as_str())
+    }
+
     /// The name of the repository when the tab at `index` shows one of its linked worktrees,
     /// that is a folder other than the main one.
     pub fn worktree_tab_of(&self, index: usize) -> Option<&str> {
         let tab = self.tabs.get(index).filter(|t| t.kind == TabKind::Repo)?;
         let own = tab.repo_id.as_ref().and_then(|id| self.worktrees.get(id));
         let linked = match own {
-            Some(list) => list.list.iter().any(|w| w.is_current && !w.is_main),
+            Some(list) => {
+                list.removed.is_some() || list.list.iter().any(|w| w.is_current && !w.is_main)
+            }
             None => false,
         };
         if linked {

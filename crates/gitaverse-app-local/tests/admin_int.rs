@@ -370,7 +370,12 @@ fn prunes_missing_worktrees_not_undoable() {
                 .await,
         );
         gitaverse_git_fixtures::remove_with_retry(&dir).unwrap();
-        let r = expect_ok(s.services.worktree.prune(&s.session, &ro()).await);
+        let r = expect_ok(
+            s.services
+                .worktree
+                .prune(&s.session, &[path_str(&dir)], &ro())
+                .await,
+        );
         assert_eq!(r.journal_entry_id, None);
         assert_eq!(worktree_paths(&s), 1);
         s.dispose().await;

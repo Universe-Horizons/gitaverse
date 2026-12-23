@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use common::{Fixture, bounds, click, press, settle, shown, tab};
 use gitaverse_ui_model::demo::lane;
-use gitaverse_ui_model::test_support::{FakeBridge, snapshot};
+use gitaverse_ui_model::test_support::{FakeBridge, bridge_error, snapshot};
 use gitaverse_ui_model::worktrees::WORKTREES_SECTION;
 use gitaverse_ui_model::{Modal, RepoSnapshot, ThemeKind, Worktree};
 use gitaverse_ui_panels::LeftPanel;
@@ -251,6 +251,76 @@ fn the_row_of_a_new_worktree_is_scrolled_into_view(cx: &mut TestAppContext) {
     let tree = bounds(window, "left-tree").unwrap();
     assert!(row.top() >= tree.top() && row.bottom() <= tree.bottom());
     assert!(f.state().reveal_worktree.is_none());
+}
+
+/// The folder was typed as `/tmp/x`; git lists `/private/tmp/x`.
+#[gpui::test]
+fn the_row_of_a_new_worktree_is_found_by_its_tab(cx: &mut TestAppContext) {
+    let many: Vec<Worktree> = std::iter::once(row(SHOP, "main"))
+        .chain((0..60).map(|n| row(&format!("/home/ana/code/shop-{n:02}"), &format!("b{n}"))))
+        .chain([row(LOGIN, "feature/login")])
+        .collect();
+    let (f, window) = shop(cx, &many);
+    window.simulate_resize(size(px(1200.0), px(600.0)));
+    f.ex.run(f.store.open_repository(LOGIN));
+    settle(window, &f);
+    f.store.update(|s| {
+        let typed = "/link/shop-login";
+        let own = s.active;
+        s.tabs[own].path = Some(typed.to_owned());
+        s.reveal_worktree = Some(typed.to_owned());
+        true
+    });
+    window.run_until_parked();
+    let row = bounds(window, &login_row()).expect("the row is there");
+    let tree = bounds(window, "left-tree").unwrap();
+    assert!(row.top() >= tree.top() && row.bottom() <= tree.bottom());
+    assert!(f.state().reveal_worktree.is_none());
+}
+
+#[gpui::test]
+fn a_removed_worktree_says_so_and_opens_the_main_folder(cx: &mut TestAppContext) {
+    let (f, window) = shop(cx, &two());
+    click(window, &login_row());
+    settle(window, &f);
+    assert!(!shown(window, "banner"));
+    {
+        let bridge = f.bridge();
+        let mut b = bridge.lock();
+        b.worktrees.gone.push(LOGIN.to_owned());
+        let gone = || bridge_error("Io", "Working directory not found");
+        b.worktrees.lists.insert("r2".to_owned(), Err(gone()));
+        b.next_refreshes = [Err(gone()), Err(gone())].into();
+    }
+    f.bridge().emit_changed("r2");
+    settle(window, &f);
+    assert!(shown(window, "banner"));
+    assert_eq!(f.state().toasts.len(), 0);
+    assert!(shown(
+        window,
+        "banner-detail:What you see is how it was before. This tab closes when you go to another one."
+    ));
+    assert!(!shown(window, &login_row()));
+    f.store.update(|s| {
+        s.summary = "Half a message".to_owned();
+        true
+    });
+    window.run_until_parked();
+    assert!(shown(
+        window,
+        "banner-detail:What you see is how it was before. Your commit message is still here: copy it \
+         before you close this tab."
+    ));
+    f.store.update(|s| {
+        s.summary = String::new();
+        true
+    });
+    click(window, "button-banner-open-main");
+    settle(window, &f);
+    let s = f.state();
+    assert_eq!(s.active_tab().unwrap().name, "shop");
+    assert_eq!(s.tabs.len(), 1);
+    assert!(!shown(window, "banner"));
 }
 
 #[gpui::test]

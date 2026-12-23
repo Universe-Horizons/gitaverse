@@ -439,10 +439,44 @@ pub enum BannerModel {
     },
     /// A real repository's operation.
     Operation(OperationBanner),
+    /// The folder of the tab's worktree was removed by another program (F-066).
+    Removed(RemovedBanner),
 }
 
-/// The banner of `s`: a real repository's operation, the demo's rebase, or nothing.
+/// The banner of a tab whose worktree was removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedBanner {
+    /// "The worktree shop-login was removed".
+    pub title: String,
+    /// What can still be done in the tab.
+    pub detail: &'static str,
+    /// The name and the path of the main folder, when it can be opened.
+    pub main: Option<(String, String)>,
+}
+
+fn removed_banner(s: &AppState) -> Option<RemovedBanner> {
+    let list = s.active_worktrees()?;
+    let typed = !s.summary.trim().is_empty() || !s.desc.trim().is_empty();
+    Some(RemovedBanner {
+        title: list.removed.as_ref()?.removed_words(),
+        detail: if typed {
+            "What you see is how it was before. Your commit message is still here: copy it before you \
+             close this tab."
+        } else {
+            "What you see is how it was before. This tab closes when you go to another one."
+        },
+        main: list
+            .main_to_open()
+            .map(|w| (w.name().to_owned(), w.path.clone())),
+    })
+}
+
+/// The banner of `s`: a removed worktree, a real repository's operation, the demo's rebase, or
+/// nothing.
 pub fn banner_model(s: &AppState) -> BannerModel {
+    if let Some(removed) = removed_banner(s) {
+        return BannerModel::Removed(removed);
+    }
     let tab = s.active_tab();
     if tab.is_some_and(|t| t.repo_id.is_some()) {
         let Some(repo) = &s.repo else {

@@ -1,6 +1,7 @@
 //! The in-progress banner (TS `components/RebaseBanner.tsx`): the demo's scripted rebase
 //! (`RebaseBanner`) or a real repository's merge, rebase, cherry-pick or revert
-//! (`OperationBanner`), with Skip, Abort and Continue.
+//! (`OperationBanner`), with Skip, Abort and Continue. In a tab whose worktree was removed by
+//! another program it says so and opens the main folder (Rust addition, F-066).
 
 use gitaverse_ui_model::{BottomPane, Selection, ToastOptions};
 use gitaverse_ui_theme::metrics::{font, icon, space};
@@ -86,6 +87,27 @@ impl Render for RebaseBanner {
         let t = *theme(cx);
         match banner_model(&s) {
             BannerModel::Hidden => div().into_any_element(),
+            BannerModel::Removed(removed) => {
+                let title = div()
+                    .font_weight(font::SEMIBOLD)
+                    .text_size(font::BODY)
+                    .child(removed.title.clone())
+                    .into_any_element();
+                let open = removed.main.map(|(name, path)| {
+                    Button::new("banner-open-main", format!("Open {name}"))
+                        .medium()
+                        .on_click(move |_, _, _| store.open_worktree(&path))
+                });
+                banner(
+                    &t,
+                    IconName::Warning,
+                    format!("{}. {}", removed.title, removed.detail),
+                    title,
+                    removed.detail.to_owned(),
+                )
+                .children(open)
+                .into_any_element()
+            }
             BannerModel::Operation(op) => {
                 let ready = op.ready();
                 let heading = format!("{} {}{}", op.verb(), op.head_name, op.step);

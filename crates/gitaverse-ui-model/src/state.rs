@@ -455,6 +455,8 @@ pub struct Confirm {
     pub title: String,
     /// Body text.
     pub body: String,
+    /// What is lost for good, on lines of their own after the body (Rust addition, F-066).
+    pub lost: Vec<String>,
     /// Button label.
     pub label: String,
     /// Destructive styling.

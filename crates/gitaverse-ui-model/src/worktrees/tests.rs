@@ -320,6 +320,11 @@ type Change = fn(&mut WorktreeLoss);
 #[test]
 fn a_yes_covers_only_what_the_question_named() {
     let named = WorktreeLoss {
+        written: vec![LostFile {
+            path: "one".to_owned(),
+            size: 3,
+            modified: 1,
+        }],
         head: Some("a".to_owned()),
         branch: Some("fix".to_owned()),
         unstaged: files(&["one"]),
@@ -344,7 +349,7 @@ fn a_yes_covers_only_what_the_question_named() {
         change(&mut now);
         now
     };
-    let new: [(&str, Change); 13] = [
+    let new: [(&str, Change); 14] = [
         ("a new file", |l| l.untracked = files(&["two"])),
         ("a conflict", |l| l.conflicted = files(&["two"])),
         ("settings", |l| l.settings = files(&[".env"])),
@@ -364,6 +369,9 @@ fn a_yes_covers_only_what_the_question_named() {
         ("a commit", |l| l.head = Some("b".to_owned())),
         ("submodules", |l| l.has_submodules = true),
         ("the folder came back", |l| l.missing = true),
+        ("a named file that was written since", |l| {
+            l.written[0].size += 1;
+        }),
     ];
     for (what, change) in new {
         assert!(!named.covers(&more(change), false), "{what}");
@@ -372,6 +380,9 @@ fn a_yes_covers_only_what_the_question_named() {
         named.covers(&more(|l| l.build = files(&["target/"])), false),
         "build output is made again"
     );
+    let mut deleted_since = named.clone();
+    deleted_since.written.clear();
+    assert!(named.covers(&deleted_since, false));
     // The branch matters only when it goes too.
     let mut other_branch = named.clone();
     other_branch.commits = 0;
@@ -592,22 +603,22 @@ fn cleaning_up_names_the_commits_that_would_be_lost() {
         ..row(path, "")
     };
     let none = [missing("/wt/a", Some(0))];
-    assert!(!clean_up_text(&none).contains("commit"));
+    assert!(clean_up_lost(&none).is_empty());
     assert_eq!(with_loose_commits(&none).count(), 0);
-    let text = clean_up_text(&[missing("/wt/a", Some(1))]);
-    assert!(
-        text.contains("1 commit of a is on no branch and is lost: 0123456."),
-        "{text}"
+    let one = [missing("/wt/a", Some(1))];
+    assert_eq!(
+        clean_up_lost(&one),
+        ["1 commit of a that is on no branch: 0123456"]
     );
+    // They have lines of their own, not a place in the text.
+    assert!(!clean_up_text(&one).contains("commit"));
     let some = [missing("/wt/b", Some(3)), missing("/wt/c", None)];
-    let text = clean_up_text(&some);
-    assert!(
-        text.contains("3 commits of b are on no branch and are lost, the last one is 0123456."),
-        "{text}"
-    );
-    assert!(
-        text.contains("c stands on the commit 0123456; whether a branch has it can't be read."),
-        "{text}"
+    assert_eq!(
+        clean_up_lost(&some),
+        [
+            "3 commits of b that are on no branch, the last one is 0123456",
+            "Perhaps commits of c: whether a branch has 0123456 can't be read",
+        ]
     );
     assert_eq!(with_loose_commits(&some).count(), 2);
     assert_eq!(kept_branch_name(&some[0], &[]), "kept-b");
@@ -643,6 +654,30 @@ fn a_folder_that_is_a_link_or_lost_its_connection_says_so() {
         menu(&w)[5],
         "Remove… (This folder is a link to another worktree)"
     );
+}
+
+#[test]
+fn from_a_removed_folder_the_others_can_only_be_looked_at() {
+    let mut w = list(&["/code/shop-cart", "/code/shop-login"]);
+    assert!(w.without_own().is_none(), "the main folder is the project");
+    w.list[0].is_current = false;
+    w.list[1].is_current = true;
+    let own = w.list[1].path.clone();
+    let gone = w.without_own().unwrap();
+    assert_eq!(gone.own_path(), Some(own.as_str()));
+    assert!(gone.at(&own).is_none());
+    let off: Vec<&str> = gone
+        .menu("/code/shop-login")
+        .into_iter()
+        .flatten()
+        .filter(|e| e.off == Some(TAB_REMOVED))
+        .map(|e| e.action.label())
+        .collect();
+    assert_eq!(off, ["Lock", "Remove…"]);
+    assert_eq!(gone.main_to_open().unwrap().path, w.list[0].path);
+    let mut bare = gone;
+    bare.list[0].is_bare = true;
+    assert!(bare.main_to_open().is_none());
 }
 
 #[test]

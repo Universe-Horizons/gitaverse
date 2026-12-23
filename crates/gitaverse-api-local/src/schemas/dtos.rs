@@ -413,6 +413,17 @@ pub struct WorktreeChangesResult {
     pub changed: u32,
 }
 
+/// A file that goes with a worktree, as it was when it was named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LostFileDto {
+    /// Where it is, relative to the worktree.
+    pub path: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// When it was last written, in milliseconds since the Unix epoch.
+    pub modified: i64,
+}
+
 /// `worktree.loss` result: what goes with the folder of a worktree. Paths are relative to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -460,6 +471,8 @@ pub struct WorktreeLossDto {
     pub has_submodules: bool,
     /// The repositories of its submodules are stored with it and go too.
     pub submodule_data: bool,
+    /// The files that are named above, as they were then.
+    pub written: Vec<LostFileDto>,
     /// A short mark of all of it, build output apart: `agreed` of `worktree.remove`.
     pub fingerprint: String,
 }

@@ -100,11 +100,13 @@ impl AppStore {
         if let Some(repo_id) = next.repo_id {
             self.refresh_pending(&repo_id);
             self.load_worktrees_once(&repo_id);
+            self.look_for_removed(&repo_id);
         } else if next.kind == TabKind::Folder {
             // A folder that became a repository meanwhile (`git init` in a terminal) turns
             // into its repository's tab.
             self.spawn(self.refresh_folder_home());
         }
+        self.close_removed_tabs();
     }
 
     /// Adds a tab (or replaces the active start tab) and shows it with `slice` (TS `showTab`).
@@ -135,6 +137,7 @@ impl AppStore {
             clear_pointer_state(s);
             true
         });
+        self.close_removed_tabs();
     }
 
     /// Puts `tab` with `slice` in the place of the tab with id `old` and shows it (a folder tab
@@ -165,6 +168,7 @@ impl AppStore {
         if let Some((tab, slice)) = pending {
             self.show_tab(tab, slice);
         }
+        self.close_removed_tabs();
     }
 
     /// Shows the demo repository: switches to its tab, or opens it (TS `openDemo`).
@@ -604,6 +608,10 @@ impl AppStore {
         let Some(bridge) = self.deps.bridge.clone() else {
             return ready(());
         };
+        if self.is_removed(&real.repo_id) {
+            self.look_for_removed(&real.repo_id);
+            return ready(());
+        }
         let asked = self.begin_load(&real.repo_id);
         let pending = bridge.refresh(real.repo_id.clone(), limit, self.call_options());
         self.load_worktrees(&real.repo_id, Counts::New);
@@ -665,6 +673,20 @@ impl AppStore {
                 }
                 Err(e) => {
                     let cancelled = e.code == "Cancelled";
+                    let removed = if cancelled {
+                        ready(false)
+                    } else {
+                        store.notice_removed(&repo_id)
+                    };
+                    drop(store);
+                    let removed = removed.await;
+                    let Some(store) = me.upgrade() else {
+                        return;
+                    };
+                    if removed {
+                        store.end_load(&repo_id, asked, asked, None, changed);
+                        return;
+                    }
                     let retry = background && !cancelled && store.note_failure(&repo_id, changed);
                     store.end_load(&repo_id, asked, asked, None, changed);
                     if retry || cancelled {
@@ -760,7 +782,7 @@ impl AppStore {
             .active_tab()
             .and_then(|t| t.repo_id)
             .is_some_and(|r| r == repo_id);
-        if !active {
+        if !active || self.is_removed(repo_id) {
             return;
         }
         {

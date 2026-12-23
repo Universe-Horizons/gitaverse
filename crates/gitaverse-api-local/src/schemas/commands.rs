@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::rules::{
-    self, MAX_NAMES, Native, PathRule, Relative, abs_path, path_array, path_list, ref_text,
-    ref_texts, short_text, short_text_min1, stash_index, text_min1,
+    self, MAX_NAMES, Native, PathRule, Relative, abs_path, abs_paths, path_array, path_list,
+    ref_text, ref_texts, short_text, short_text_min1, stash_index, text_min1,
 };
 
 /// A parameter object that names its repository (the convenience methods).
@@ -742,8 +742,13 @@ command_shapes! {
         i.field("path", |i| abs_path(i, &s.path));
     }
 
-    "worktree.prune" => WorktreePruneCommand / WorktreePruneParams {}
-    validate(i, s, P) {}
+    "worktree.prune" => WorktreePruneCommand / WorktreePruneParams {
+        /// The missing worktrees to forget (absolute host paths, 1 to 10 000).
+        paths: Vec<String>,
+    }
+    validate(i, s, P) {
+        i.field("paths", |i| abs_paths(i, &s.paths));
+    }
 
     "submodule.add" => SubmoduleAddCommand / SubmoduleAddParams {
         /// The submodule's URL (1 to 4096 characters).

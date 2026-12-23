@@ -14,6 +14,7 @@ fn confirm(title: &str) -> Confirm {
     Confirm {
         title: title.to_owned(),
         body: String::new(),
+        lost: Vec::new(),
         label: "OK".to_owned(),
         danger: false,
         undoable: true,

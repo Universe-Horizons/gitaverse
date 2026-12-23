@@ -340,6 +340,135 @@ fn the_tab_of_a_worktree_removed_elsewhere_closes_unless_it_holds_a_message() {
     );
 }
 
+// ---------------------------------------------------------------------- the tab's own is gone
+
+/// `shop-login` in front, then removed by a terminal: nothing in it can be read any more.
+fn removed_in_front() -> Shop {
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    assert_eq!(s.active(), "shop-login");
+    remove_login(&s);
+    s.bridge.emit_changed("r2");
+    s.ex.settle();
+    s
+}
+
+fn remove_login(s: &Shop) {
+    s.list(&[row(SHOP, "main"), row(CART, "feature/cart")]);
+    let mut b = s.bridge.lock();
+    b.worktrees.gone.push(LOGIN.to_owned());
+    let gone = || bridge_error("Io", "Working directory not found");
+    b.worktrees.lists.insert("r2".to_owned(), Err(gone()));
+    b.next_refreshes = std::iter::repeat_with(|| Err(gone())).take(8).collect();
+}
+
+/// How often git was asked about the repository of the removed folder.
+fn asked(s: &Shop) -> (usize, usize) {
+    let b = s.bridge.lock();
+    let lists = b.worktrees.list_calls.iter().filter(|r| *r == "r2").count();
+    (b.refreshes.len() + b.status_refreshes.len(), lists)
+}
+
+#[test]
+fn the_tab_in_front_says_once_that_its_worktree_was_removed() {
+    let s = removed_in_front();
+    assert!(s.st().toasts.is_empty(), "{:?}", s.st().toasts);
+    assert_eq!(s.tabs(), ["shop", "shop-login"]);
+    // The other folders stay listed.
+    assert_eq!(s.names(), ["shop", "shop-cart"]);
+    let list = s.st().active_worktrees().cloned().unwrap();
+    assert_eq!(
+        list.removed.unwrap().removed_words(),
+        "The worktree shop-login was removed"
+    );
+    // It is still the tab of a worktree, with what was read before.
+    assert_eq!(s.st().worktree_tab_of(1), Some("shop"));
+    assert!(s.st().repo.is_some());
+
+    // Nothing is tried again: not on a change, not by hand, not when the window is used.
+    let before = asked(&s);
+    s.bridge.emit_changed("r2");
+    s.act(|st| st.set_window_active(true));
+    s.ex.run(s.store.refresh(None));
+    s.ex.settle();
+    assert_eq!(asked(&s), before);
+    assert!(s.st().toasts.is_empty());
+}
+
+#[test]
+fn opening_the_main_folder_closes_the_tab_of_the_removed_worktree() {
+    let s = removed_in_front();
+    let main = s.st().active_worktrees().unwrap().main_to_open().cloned();
+    s.act(|st| st.open_worktree(&main.unwrap().path));
+    assert_eq!(s.tabs(), ["shop"]);
+    assert_eq!(
+        s.last_toast().msg,
+        "The worktree shop-login was removed, so its tab is closed"
+    );
+    assert!(!s.st().worktrees.contains_key("r2"));
+}
+
+#[test]
+fn a_typed_message_outlives_the_removed_worktree() {
+    let s = removed_in_front();
+    s.store.update(|s| {
+        s.summary = "Half a message".to_owned();
+        true
+    });
+    s.act(|st| st.activate_tab(0));
+    assert_eq!(s.tabs(), ["shop", "shop-login"]);
+    s.act(|st| st.activate_tab(1));
+    assert_eq!(s.st().summary, "Half a message");
+    assert!(s.st().active_worktrees().unwrap().removed.is_some());
+    // Copied and cleared, it goes with the tab.
+    s.store.update(|s| {
+        s.summary = String::new();
+        true
+    });
+    s.act(|st| st.activate_tab(0));
+    assert_eq!(s.tabs(), ["shop"]);
+}
+
+#[test]
+fn an_action_in_a_removed_worktree_says_why_it_fails() {
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    remove_login(&s);
+    s.bridge.lock().next_run = Some(Err(bridge_error("Io", "Working directory not found")));
+    s.act(|st| st.lock_worktree(CART, None));
+    let said: Vec<String> = s.st().toasts.iter().map(|t| t.msg.clone()).collect();
+    assert_eq!(said, ["The worktree shop-login was removed"]);
+}
+
+#[test]
+fn a_removed_worktree_that_is_back_is_read_again() {
+    let s = removed_in_front();
+    s.list(&three());
+    {
+        let mut b = s.bridge.lock();
+        b.worktrees.gone.clear();
+        b.next_refreshes.clear();
+    }
+    s.act(|st| st.set_window_active(true));
+    assert_eq!(s.names(), ["shop", "shop-cart", "shop-login"]);
+    let list = s.st().active_worktrees().cloned().unwrap();
+    assert!(list.removed.is_none());
+    assert!(list.at(LOGIN).unwrap().is_current);
+    assert!(s.st().toasts.is_empty());
+}
+
+#[test]
+fn a_folder_that_is_still_there_keeps_its_ordinary_errors() {
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    remove_login(&s);
+    s.bridge.lock().worktrees.gone.clear();
+    s.bridge.emit_changed("r2");
+    s.ex.settle();
+    assert_eq!(s.last_toast().msg, "Could not refresh the repository");
+    assert_eq!(s.st().toasts.len(), 1);
+}
+
 // ---------------------------------------------------------------------- a branch in use
 
 #[test]
@@ -766,6 +895,38 @@ fn the_filter_chooses_among_what_it_shows_and_names_the_folder() {
     assert!(form.folder.ends_with(last), "{}", form.folder);
 }
 
+/// `/tmp/fix` is `/private/tmp/fix` for git, and its tab may carry either.
+#[test]
+fn a_new_worktree_is_found_in_the_list_whatever_the_spelling_of_its_folder() {
+    let real = "/private/tmp/fix";
+    for (typed, shown) in [
+        ("/tmp/fix", "/tmp/fix"),
+        ("/tmp/fix", real),
+        ("/tmp/other/../fix", real),
+    ] {
+        let s = shop();
+        {
+            let mut b = s.bridge.lock();
+            let list = [row(SHOP, "main"), row(real, "fix")];
+            let lists = &mut b.worktrees.lists;
+            lists.insert("r4".to_owned(), Ok(rows(real, &list)));
+            let snap = RepoSnapshot {
+                repo_id: "r4".to_owned(),
+                path: shown.to_owned(),
+                name: "fix".to_owned(),
+                ..snapshot()
+            };
+            b.open_by_path.insert(typed.to_owned(), Ok(snap));
+        }
+        s.act(AppStore::open_new_worktree);
+        s.act(|st| st.set_worktree_name("fix"));
+        s.act(|st| st.set_worktree_folder(typed));
+        s.act(AppStore::submit_new_worktree);
+        assert_eq!(s.active(), "fix");
+        assert_eq!(s.st().worktree_to_reveal(), Some(real), "{typed}");
+    }
+}
+
 #[test]
 fn a_new_worktree_opens_the_section() {
     let s = shop();
@@ -904,6 +1065,32 @@ fn locking_takes_an_optional_reason() {
     );
 }
 
+fn prune(paths: &[&str]) -> RepoOp {
+    RepoOp::WorktreePrune {
+        paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+    }
+}
+
+/// Between the last look and the clean up itself: git says so, not the list.
+#[test]
+fn a_clean_up_that_git_stops_asks_again() {
+    let mut list = three();
+    list[1].missing = Some(Missing::Unlinked);
+    let s = shop_with(&list);
+    s.act(AppStore::ask_clean_up_worktrees);
+    s.bridge.lock().next_run = Some(Err(bridge_error("Stale", "Another one is missing too.")));
+    s.act(AppStore::run_confirm);
+    assert_eq!(s.bridge.ops(), [prune(&[LOGIN])]);
+    let confirm = s.st().confirm.clone().expect("asked again");
+    assert!(confirm.body.contains(LOGIN));
+    assert!(s.st().toasts.is_empty());
+
+    s.bridge.lock().next_run = Some(Err(bridge_error("Io", "no space")));
+    s.act(AppStore::run_confirm);
+    assert_eq!(s.last_toast().msg, "no space");
+    assert!(s.st().confirm.is_none());
+}
+
 #[test]
 fn clean_up_asks_again_when_another_one_is_missing_by_then() {
     let mut list = three();
@@ -917,7 +1104,7 @@ fn clean_up_asks_again_when_another_one_is_missing_by_then() {
     let body = s.st().confirm.clone().unwrap().body;
     assert!(body.contains(LOGIN) && body.contains(CART));
     s.act(AppStore::run_confirm);
-    assert_eq!(s.bridge.ops(), [RepoOp::WorktreePrune]);
+    assert_eq!(s.bridge.ops(), [prune(&[CART, LOGIN])]);
     assert_eq!(s.last_toast().msg, "Git forgot 2 worktrees");
 }
 
@@ -1109,10 +1296,7 @@ fn the_commits_of_a_missing_worktree_can_be_kept_on_a_branch() {
     assert_eq!(s.bridge.ops(), std::slice::from_ref(&branch));
     s.act(AppStore::ask_clean_up_worktrees);
     s.act(AppStore::run_confirm_alternative);
-    assert_eq!(
-        s.bridge.ops(),
-        [branch.clone(), branch, RepoOp::WorktreePrune]
-    );
+    assert_eq!(s.bridge.ops(), [branch.clone(), branch, prune(&[LOGIN])]);
     assert_eq!(
         s.last_toast().msg,
         "Git forgot the worktree shop-login. The commits are on kept-shop-login"

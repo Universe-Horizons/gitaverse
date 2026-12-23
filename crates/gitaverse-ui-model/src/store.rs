@@ -1029,7 +1029,16 @@ impl AppStore {
         let pending = bridge.run(repo_id.clone(), op, self.call_options());
         let me = self.me.clone();
         Box::pin(async move {
-            let result = pending.await;
+            let mut result = pending.await;
+            if let Err(e) = &mut result {
+                let removed = me.upgrade()?.notice_removed(&repo_id);
+                if removed.await {
+                    let list = me.upgrade()?.state().worktrees.get(&repo_id).cloned();
+                    if let Some(w) = list.and_then(|l| l.removed.clone()) {
+                        e.message = w.removed_words();
+                    }
+                }
+            }
             let store = me.upgrade()?;
             let outcome = store.finish_run(&repo_id, asked, result, o);
             if worktrees {

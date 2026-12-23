@@ -335,7 +335,11 @@ fn cleaning_up_starts_on_cancel(cx: &mut TestAppContext) {
     assert!(w.st().confirm.as_ref().unwrap().body.contains(GONE));
     assert!(cancel_has_focus(&mut w));
     w.click("button-confirm-run");
-    assert!(ops(&w).iter().any(|op| matches!(op, RepoOp::WorktreePrune)));
+    assert!(!w.has("confirm-lost-0"));
+    let named = [RepoOp::WorktreePrune {
+        paths: vec![GONE.to_owned()],
+    }];
+    assert_eq!(ops(&w), named);
 }
 
 #[gpui::test]
@@ -400,12 +404,23 @@ fn commits_of_a_missing_worktree_are_kept_with_a_second_button(cx: &mut TestAppC
     w.store.ask_clean_up_worktrees();
     w.settle();
     assert!(cancel_has_focus(&mut w));
+    // What is lost stands on its own line after the text, as in the question about a removal.
+    let line = "1 commit of shop-old that is on no branch: 0123456";
+    let confirm = w.st().confirm.clone().unwrap();
+    assert_eq!(confirm.lost, [line]);
+    assert!(!confirm.body.contains("commit"));
+    let (text, lost) = (w.bounds("confirm-text"), w.bounds("confirm-lost-0"));
+    assert!(lost.top() >= text.bottom(), "{lost:?} {text:?}");
     // The three buttons fit side by side in the dialog.
     let dialog = w.bounds("dialog-confirm");
     let first = w.bounds("button-dialog-cancel");
     assert!(first.left() >= dialog.left(), "{first:?} {dialog:?}");
     w.click("button-confirm-other");
-    let [RepoOp::CreateBranch { name, .. }, RepoOp::WorktreePrune] = &ops(&w)[..] else {
+    let [
+        RepoOp::CreateBranch { name, .. },
+        RepoOp::WorktreePrune { .. },
+    ] = &ops(&w)[..]
+    else {
         panic!("{:?}", ops(&w));
     };
     assert_eq!(name, "kept-shop-old");

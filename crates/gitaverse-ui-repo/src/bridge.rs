@@ -778,6 +778,19 @@ impl GitBridge for RepoBridge {
         self.with_service(move |s| async move { s.worktree_loss(&repo_id, &path, &opts).await })
     }
 
+    fn worktree_gone(&self, path: String, opts: CallOptions) -> BoxFuture<'static, bool> {
+        let files = lock(&self.inner.files).clone();
+        Box::pin(async move {
+            // Without its `.git` file a folder is no worktree; one that is being deleted loses
+            // it before it is gone.
+            let dot_git = std::path::Path::new(&path).join(".git");
+            match files {
+                Some(files) => matches!(files.stat(&dot_git, &opts).await, Ok(None)),
+                None => false,
+            }
+        })
+    }
+
     fn free_folder(
         &self,
         path: String,

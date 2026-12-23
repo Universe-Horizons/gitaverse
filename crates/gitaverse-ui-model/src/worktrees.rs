@@ -11,7 +11,7 @@
 mod choose;
 mod menu;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 pub(crate) use self::choose::checked_out;
 pub use self::choose::{StartChoice, chosen_after_filter, matching_branches, step_branch};
@@ -48,6 +48,9 @@ pub const OPEN_LINK: &str = "This folder is a link to another worktree";
 pub const OPEN_BARE: &str = "This folder holds only the history, no files";
 /// What every question about a removal says about Undo.
 pub const UNDO_COMMITTED: &str = "Undo brings back only the committed files.";
+/// Why the other worktrees can't be changed from a tab whose own folder was removed.
+pub const TAB_REMOVED: &str =
+    "The folder of this tab was removed. Do this in the tab of another folder";
 /// What the question says when it is asked again.
 pub const CHANGED_MEANWHILE: &str =
     "The folder changed while this question was open. Look again at what is lost.";
@@ -117,6 +120,11 @@ pub struct Worktree {
 }
 
 impl Worktree {
+    /// What its tab says once another program removed the folder.
+    pub fn removed_words(&self) -> String {
+        format!("The worktree {} was removed", self.name())
+    }
+
     /// The name of its folder.
     pub fn name(&self) -> &str {
         folder_name(&self.path)
@@ -204,13 +212,40 @@ impl Worktree {
 pub struct Worktrees {
     /// The rows.
     pub list: Vec<Worktree>,
+    /// The worktree that the tab shows, once its folder was removed by another program. The rows
+    /// are the other ones as they were before: nothing can be read from here any more.
+    pub removed: Option<Worktree>,
 }
 
 impl Worktrees {
     /// `list` in the order it is shown.
     pub fn new(mut list: Vec<Worktree>) -> Self {
         list.sort_by_cached_key(|w| (!w.is_main, w.name().to_lowercase(), w.path.clone()));
-        Self { list }
+        Self {
+            list,
+            removed: None,
+        }
+    }
+
+    /// This list once the folder of the tab's own worktree is gone; `None` in the tab of the
+    /// main folder.
+    pub(crate) fn without_own(&self) -> Option<Self> {
+        let mut list = self.list.clone();
+        let own = list.iter().position(|w| w.is_current && !w.is_main)?;
+        let removed = Some(list.remove(own));
+        Some(Self { list, removed })
+    }
+
+    /// The real path of the folder that the tab shows or showed.
+    pub(crate) fn own_path(&self) -> Option<&str> {
+        let own = self.list.iter().find(|w| w.is_current);
+        own.or(self.removed.as_ref()).map(|w| w.path.as_str())
+    }
+
+    /// The main folder, when it can be opened.
+    pub fn main_to_open(&self) -> Option<&Worktree> {
+        let main = self.list.iter().find(|w| w.is_main)?;
+        main.why_not_open().is_none().then_some(main)
     }
 
     /// The worktree in the folder `path`.
@@ -307,8 +342,22 @@ pub struct WorktreeLoss {
     pub has_submodules: bool,
     /// The repositories of its submodules are stored with it and go too.
     pub submodule_data: bool,
+    /// The files that are named above, as they were then.
+    pub written: Vec<LostFile>,
     /// The core's mark of all of it: the removal goes on only while it stays the same.
     pub fingerprint: String,
+}
+
+/// A file that goes with a worktree: its size and the time tell whether somebody went on writing
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LostFile {
+    /// Where it is, relative to the worktree.
+    pub path: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// When it was last written, in milliseconds since the Unix epoch.
+    pub modified: i64,
 }
 
 impl Default for WorktreeLoss {
@@ -334,6 +383,7 @@ impl Default for WorktreeLoss {
             worktrees: Vec::new(),
             has_submodules: false,
             submodule_data: false,
+            written: Vec::new(),
             fingerprint: String::new(),
         }
     }
@@ -363,8 +413,8 @@ impl WorktreeLoss {
     }
 
     /// Everything `now` would lose was already named by the question that showed this one, and
-    /// answered with yes; `with_branch` when its branch goes too. Build output is not lost: it
-    /// is made again.
+    /// answered with yes; `with_branch` when its branch goes too. A file that was written since
+    /// is not what was named. Build output is not lost: it is made again.
     pub fn covers(&self, now: &Self, with_branch: bool) -> bool {
         let named = |before: &[String], after: &[String]| after.iter().all(|p| before.contains(p));
         let files: Vec<&String> = self.files().collect();
@@ -373,7 +423,9 @@ impl WorktreeLoss {
                 && (now.branch_commits == 0
                     || (self.head == now.head && now.branch_commits <= self.branch_commits)));
         let commits = now.commits == 0 || (self.head == now.head && now.commits <= self.commits);
+        let written: HashSet<&LostFile> = self.written.iter().collect();
         now.files().all(|p| files.contains(&p))
+            && now.written.iter().all(|f| written.contains(f))
             && named(&self.settings, &now.settings)
             && named(&self.nested, &now.nested)
             && named(&self.ignored, &now.ignored)
@@ -652,8 +704,8 @@ pub fn clean_up_title(missing: &[Worktree]) -> &'static str {
     }
 }
 
-/// The body of the question about cleaning up: the folders on a line each, what stays, what is
-/// lost, and what to do instead when a folder is only somewhere else.
+/// The body of the question about cleaning up: the folders on a line each, what stays, and what
+/// to do instead when a folder is only somewhere else.
 pub fn clean_up_text(missing: &[Worktree]) -> String {
     let one = missing.len() == 1;
     let mut out = String::from(if one {
@@ -671,21 +723,6 @@ pub fn clean_up_text(missing: &[Worktree]) -> String {
         1 => out.push_str("The branch stays. "),
         _ => out.push_str("The branches stay. "),
     }
-    for w in missing.iter().filter(|w| w.branch.is_none()) {
-        let head = w.head.as_deref().map(short_sha).unwrap_or_default();
-        let name = w.name();
-        let line = match w.loose_commits {
-            Some(0) => continue,
-            Some(1) => format!("1 commit of {name} is on no branch and is lost: {head}. "),
-            Some(n) => format!(
-                "{n} commits of {name} are on no branch and are lost, the last one is {head}. "
-            ),
-            None => format!(
-                "{name} stands on the commit {head}; whether a branch has it can't be read. "
-            ),
-        };
-        out.push_str(&line);
-    }
     out.push_str(if one {
         "If its disk isn't connected, connect it first. If you moved the folder, run “git \
          worktree repair” in it instead. This can't be undone."
@@ -694,6 +731,25 @@ pub fn clean_up_text(missing: &[Worktree]) -> String {
          run “git worktree repair” in it instead. This can't be undone."
     });
     out
+}
+
+/// What is lost when git forgets `missing`, a line each: the commits that only they hold.
+pub fn clean_up_lost(missing: &[Worktree]) -> Vec<String> {
+    with_loose_commits(missing)
+        .map(|w| {
+            let head = w.head.as_deref().map(short_sha).unwrap_or_default();
+            let name = w.name();
+            match w.loose_commits {
+                Some(1) => format!("1 commit of {name} that is on no branch: {head}"),
+                Some(n) => {
+                    format!("{n} commits of {name} that are on no branch, the last one is {head}")
+                }
+                None => {
+                    format!("Perhaps commits of {name}: whether a branch has {head} can't be read")
+                }
+            }
+        })
+        .collect()
 }
 
 /// The missing worktrees whose commits may be lost when git forgets them.

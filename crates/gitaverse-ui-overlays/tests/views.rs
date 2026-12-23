@@ -428,6 +428,7 @@ fn a_question_promises_undo_only_when_it_is_true(cx: &mut TestAppContext) {
             s.confirm = Some(Confirm {
                 title: "Clean up missing worktrees?".to_owned(),
                 body: "Git forgets these worktrees.\n/code/shop-login".to_owned(),
+                lost: Vec::new(),
                 label: "Clean up".to_owned(),
                 danger: false,
                 undoable,

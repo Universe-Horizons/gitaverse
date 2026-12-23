@@ -17,7 +17,7 @@ use gitaverse_ui_model::demo::{lane, short_sha};
 use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::{
     AppState, AppStore, BranchMenu, Callback, CheckoutPolicy, Confirm, LaneKind, ToastOptions,
-    Worktree, WorktreeAction, folder_name,
+    WorktreeAction, folder_name,
 };
 use gitaverse_ui_theme::metrics::{font, radius};
 use gitaverse_ui_theme::widgets::{
@@ -300,7 +300,7 @@ pub fn branch_row_menu(s: &AppState, branch: &BranchMenu) -> Vec<MenuEntry> {
 pub fn worktree_menu(s: &AppState, path: &str) -> Vec<MenuEntry> {
     let groups = s
         .worktree_rows()
-        .and_then(|rows| rows.at(path).map(Worktree::menu))
+        .map(|rows| rows.menu(path))
         .unwrap_or_default();
     let mut entries = Vec::new();
     for group in groups {
@@ -743,6 +743,7 @@ pub fn run_menu_action(store: &Arc<AppStore>, action: &MenuAction) {
             store.confirm(Confirm {
                 title: format!("Delete {name}?"),
                 body: "Choose where to delete it. Its commits stay reachable through Undo (Ctrl+Z) for this session.".to_owned(),
+                lost: Vec::new(),
                 label: "Delete local and remote".to_owned(),
                 danger: true,
                 undoable: true,

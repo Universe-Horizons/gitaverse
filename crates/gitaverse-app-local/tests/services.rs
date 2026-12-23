@@ -650,7 +650,7 @@ fn stash_worktree_submodule_ignore_hooks() {
         let _ = x.worktree.lock(s, "/wt", None, &ro()).await;
         let _ = x.worktree.lock(s, "/wt", Some("why"), &ro()).await;
         let _ = x.worktree.unlock(s, "/wt", &ro()).await;
-        let _ = x.worktree.prune(s, &ro()).await;
+        let _ = x.worktree.prune(s, &["/wt".to_owned()], &ro()).await;
         let _ = x
             .submodule
             .add(
@@ -732,7 +732,7 @@ fn stash_worktree_submodule_ignore_hooks() {
                     json!({ "path": "/wt", "reason": "why" })
                 ),
                 ("worktree.unlock".to_owned(), json!({ "path": "/wt" })),
-                ("worktree.prune".to_owned(), json!({})),
+                ("worktree.prune".to_owned(), json!({ "paths": ["/wt"] })),
                 (
                     "submodule.add".to_owned(),
                     json!({ "url": "u", "path": "lib", "name": "n", "branch": "b" })

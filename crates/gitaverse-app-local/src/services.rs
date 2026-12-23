@@ -1357,7 +1357,7 @@ impl WorktreeService {
         self.facade.run(session, "worktree.unlock", &p, o).await
     }
 
-    /// Prunes administrative data of missing worktrees (not undoable).
+    /// Makes git forget the missing worktrees `paths`, and no other one (not undoable).
     ///
     /// # Errors
     ///
@@ -1365,11 +1365,13 @@ impl WorktreeService {
     pub async fn prune(
         &self,
         session: &Arc<RepositorySession>,
+        paths: &[String],
         o: &RunOptions,
     ) -> Result<CommandResult<()>> {
-        self.facade
-            .run(session, "worktree.prune", &WorktreePruneParams {}, o)
-            .await
+        let p = WorktreePruneParams {
+            paths: paths.to_vec(),
+        };
+        self.facade.run(session, "worktree.prune", &p, o).await
     }
 }
 

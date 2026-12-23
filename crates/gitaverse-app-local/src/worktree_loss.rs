@@ -4,7 +4,7 @@
 //! it asks, the removal reads it once more right before it deletes the folder, and undo and redo
 //! read it before they remove one again. Rust addition.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
@@ -19,7 +19,7 @@ use gitaverse_ports::{
 
 use crate::handlers::worktree::same_path;
 use crate::support::local_error;
-use crate::types::{WorktreeChanges, WorktreeLockInfo, WorktreeLoss};
+use crate::types::{LostFile, WorktreeChanges, WorktreeLockInfo, WorktreeLoss};
 
 /// Entries of ignored folders that are looked at, so that a folder of photos can't hold up the
 /// question: a folder that is not read to its end is told as such.
@@ -58,6 +58,19 @@ const BUILD_FOLDERS: [&str; 30] = [
     "target",
     "venv",
 ];
+
+/// Those of [`BUILD_FOLDERS`] with a name so general that people keep files of their own in them
+/// too. The others belong to one tool: a package manager, a cache.
+const SHARED_FOLDERS: [&str; 7] = [
+    "build", "coverage", "dist", "obj", "out", ".output", "target",
+];
+
+/// Folders inside build output that packages and tools fill, with test keys and databases that
+/// are nobody's settings.
+const PACKAGE_FOLDERS: [&str; 3] = ["_deps", "site-packages", "xcbuilddata"];
+
+/// How many folders deep build output is searched for settings.
+const BUILD_LEVELS: usize = 3;
 
 /// The ports a worktree is read with. They belong to the repository; `info` below is the
 /// worktree's own.
@@ -133,6 +146,7 @@ impl WorktreeReader<'_> {
         o: &CallOptions,
     ) -> Result<WorktreeLoss> {
         let mut loss = self.read_loss(fs, info, listed, wt, o).await?;
+        loss.written = written(fs, &loss, o).await?;
         loss.fingerprint = loss.mark();
         Ok(loss)
     }
@@ -251,6 +265,7 @@ impl WorktreeLoss {
             worktrees: Vec::new(),
             has_submodules: false,
             submodule_data: false,
+            written: Vec::new(),
             fingerprint: String::new(),
         }
     }
@@ -298,6 +313,7 @@ impl WorktreeLoss {
             self.head.hash(&mut h);
         }
         (self.has_submodules, self.submodule_data).hash(&mut h);
+        self.written.hash(&mut h);
         format!("{:016x}", h.finish())
     }
 
@@ -320,6 +336,37 @@ impl WorktreeLoss {
             }
         }
     }
+}
+
+/// The files that `loss` names, as they are now: one that somebody goes on writing keeps its
+/// name. A file that is deleted has no state.
+async fn written(
+    fs: &dyn FileSystemPort,
+    loss: &WorktreeLoss,
+    o: &CallOptions,
+) -> Result<Vec<LostFile>> {
+    let named: BTreeSet<&String> = loss
+        .files()
+        .chain(&loss.settings)
+        .chain(&loss.ignored)
+        .collect();
+    let root = Path::new(&loss.path);
+    let mut out = Vec::new();
+    for path in named {
+        match fs.stat(&root.join(path), o).await {
+            Ok(Some(now)) if now.kind == FileKind::File => out.push(LostFile {
+                path: path.clone(),
+                size: now.size,
+                modified: now.mtime_ms,
+            }),
+            Err(e) if matches!(e.code(), ErrorCode::Cancelled | ErrorCode::Timeout) => {
+                return Err(e);
+            }
+            // A folder, or a file that is not there.
+            _ => {}
+        }
+    }
+    Ok(out)
 }
 
 /// The folder `inner` is inside `outer`.
@@ -350,13 +397,40 @@ struct Visit {
     top: String,
     /// Its path, relative to the worktree.
     path: String,
-    /// Build output: only the folders right below it are looked at (a folder of clones).
-    build: bool,
+    /// For build output, how many folders deeper it is searched for settings.
+    build: Option<usize>,
+}
+
+impl Visit {
+    /// The ignored folder `top` (`build/`) itself.
+    fn of(top: &str, build: bool) -> Option<Self> {
+        let path = top.strip_suffix('/')?;
+        let shared = !path.split('/').any(is_brought);
+        Some(Self {
+            top: top.to_owned(),
+            path: path.to_owned(),
+            build: build.then_some(if shared { BUILD_LEVELS } else { 0 }),
+        })
+    }
+
+    fn is_top(&self) -> bool {
+        self.top.len() == self.path.len() + 1
+    }
+
+    /// The folder `path` inside this one.
+    fn below(&self, path: String) -> Self {
+        Self {
+            top: self.top.clone(),
+            path,
+            build: self.build.map(|levels| levels.saturating_sub(1)),
+        }
+    }
 }
 
 /// Looks for what git does not name: repositories below new and ignored folders, and settings
 /// files below ignored ones. The folders are read level by level, [`LOOKED_AT`] entries in all;
-/// one that is not read to its end goes to `unread`.
+/// one that is not read to its end goes to `unread`. The folders inside build output come last
+/// and are never `unread`: nobody expects work of their own there.
 async fn look_inside(
     fs: &dyn FileSystemPort,
     root: &str,
@@ -372,20 +446,12 @@ async fn look_inside(
             loss.nested.push(path.clone());
         }
     }
-    let folders = |list: &[String], build: bool| -> Vec<Visit> {
-        list.iter()
-            .filter_map(|p| p.strip_suffix('/'))
-            .map(|p| Visit {
-                top: format!("{p}/"),
-                path: p.to_owned(),
-                build,
-            })
-            .collect()
-    };
-    let mut queue = VecDeque::from(folders(&loss.ignored, false));
-    queue.extend(folders(&loss.build, true));
+    let ignored = loss.ignored.iter().filter_map(|p| Visit::of(p, false));
+    let build = loss.build.iter().filter_map(|p| Visit::of(p, true));
+    let mut queue: VecDeque<Visit> = ignored.chain(build).collect();
+    let mut in_build = VecDeque::new();
     let mut left = LOOKED_AT;
-    while let Some(visit) = queue.pop_front() {
+    while let Some(visit) = queue.pop_front().or_else(|| in_build.pop_front()) {
         if loss.unread.contains(&visit.top) {
             continue;
         }
@@ -397,8 +463,7 @@ async fn look_inside(
             // It went away since git named it.
             Err(e) if e.code() == ErrorCode::NotFound => continue,
             Ok(_) | Err(_) => {
-                // Nobody expects work of their own in build output.
-                if !visit.build {
+                if visit.build.is_none() {
                     loss.unread.push(visit.top);
                 }
                 continue;
@@ -406,27 +471,33 @@ async fn look_inside(
         };
         left -= entries.len();
         if entries.iter().any(|e| e.name == ".git") {
-            if !is_worktree(&visit.path) {
+            // Deep in build output it is a package that a tool fetched.
+            if !is_worktree(&visit.path) && (visit.build.is_none() || visit.is_top()) {
                 loss.nested.push(visit.path);
             }
             continue;
         }
         for entry in entries {
-            let path = format!("{}/{}", visit.path, entry.name.to_string_lossy());
+            let name = entry.name.to_string_lossy();
+            let path = format!("{}/{name}", visit.path);
             if entry.kind != FileKind::Directory {
                 if looks_like_local_settings(&path) {
                     loss.settings.push(path);
                 }
-            } else if visit.build {
-                if !is_worktree(&path) && fs.exists(&root.join(&path).join(".git"), o).await {
-                    loss.nested.push(path);
+                continue;
+            }
+            match visit.build {
+                None if !is_build_folder(&name) => queue.push_back(visit.below(path)),
+                // A folder of clones.
+                Some(_) if visit.is_top() && fs.exists(&root.join(&path).join(".git"), o).await => {
+                    if !is_worktree(&path) {
+                        loss.nested.push(path);
+                    }
                 }
-            } else if !is_build_folder(&entry.name.to_string_lossy()) {
-                queue.push_back(Visit {
-                    top: visit.top.clone(),
-                    path,
-                    build: false,
-                });
+                Some(levels) if levels > 0 && !is_brought(&name) => {
+                    in_build.push_back(visit.below(path));
+                }
+                None | Some(_) => {}
             }
         }
     }
@@ -435,6 +506,14 @@ async fn look_inside(
 
 fn is_build_folder(name: &str) -> bool {
     BUILD_FOLDERS.contains(&name.to_lowercase().as_str())
+}
+
+/// The folder `name` is filled by a tool or by packages alone.
+fn is_brought(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let name = name.as_str();
+    PACKAGE_FOLDERS.contains(&name)
+        || (BUILD_FOLDERS.contains(&name) && !SHARED_FOLDERS.contains(&name))
 }
 
 /// Whether an ignored entry is what a build, a package manager or the system can make again: it

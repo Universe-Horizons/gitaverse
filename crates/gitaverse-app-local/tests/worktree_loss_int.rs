@@ -563,6 +563,37 @@ fn a_removal_that_waited_does_not_delete_what_came_meanwhile() {
     });
 }
 
+/// Its name was in the question; what was written since was not.
+#[test]
+fn an_agreed_removal_stops_for_a_file_that_somebody_went_on_writing() {
+    block(async {
+        let (s, dir) = open().await;
+        let wt = dir.join("agent");
+        add_branch(&s, &wt, "agent").await;
+        for (file, more) in [
+            ("README.md", "hello and more\n"),
+            ("new.txt", "2\n"),
+            (".env", "KEY=2\n"),
+        ] {
+            std::fs::write(wt.join(file), "1\n").unwrap();
+            let seen = loss(&s, &wt).await;
+            assert_eq!(loss(&s, &wt).await.fingerprint, seen.fingerprint);
+            // The same size a moment later is told by the time.
+            smol::Timer::after(std::time::Duration::from_millis(20)).await;
+            std::fs::write(wt.join(file), more).unwrap();
+            expect_err(
+                s.services
+                    .worktree
+                    .remove(&s.session, &agreed(&wt, &seen), &ro())
+                    .await,
+                ErrorCode::Stale,
+            );
+            assert_eq!(std::fs::read_to_string(wt.join(file)).unwrap(), more);
+        }
+        s.dispose().await;
+    });
+}
+
 #[test]
 fn an_agreed_removal_never_opens_a_lock() {
     block(async {
@@ -639,6 +670,48 @@ fn ignored_folders_are_looked_into() {
         assert_eq!(l.ignored, [".claude/", "vendor/", "zz/"]);
         assert_eq!(l.build, ["target/"]);
         assert!(l.unread.is_empty());
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn settings_deeper_in_build_output_are_named_and_those_of_packages_are_not() {
+    block(async {
+        let (s, dir) = open().await;
+        std::fs::write(
+            s.repo.path().join(".gitignore"),
+            "build/\nnode_modules/\ntarget/\n",
+        )
+        .unwrap();
+        s.git(&["commit", "-qam", "ignore"]);
+        let wt = dir.join("deep");
+        add_branch(&s, &wt, "deep").await;
+        for file in [
+            "build/local/.env",
+            "build/a/b/c/server.pem",
+            "build/a/b/c/d/too-deep.pem",
+            "build/web/node_modules/tls/test/fixtures/server.key",
+            "build/lib/site-packages/certifi/cacert.pem",
+            "build/_deps/json-src/.env",
+            "build/fetched/lib/.git/HEAD",
+            "build/fetched/lib/dev.sqlite",
+            "node_modules/tls/test/server.key",
+            "target/debug/app",
+        ] {
+            let file = wt.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x\n").unwrap();
+        }
+        let l = loss(&s, &wt).await;
+        assert_eq!(l.settings, ["build/local/.env", "build/a/b/c/server.pem"]);
+        assert!(l.nested.is_empty() && l.unread.is_empty() && l.ignored.is_empty());
+
+        let said = why(undo(&s).await);
+        assert!(
+            said.contains("holds build/local/.env, which Git ignores"),
+            "{said}"
+        );
+        assert!(wt.join("build/local/.env").exists());
         s.dispose().await;
     });
 }
@@ -1111,6 +1184,57 @@ fn commits_that_a_missing_worktree_alone_holds_are_counted() {
         std::fs::remove_dir_all(dir.join("gone")).unwrap();
         std::fs::remove_file(dir.join("unlinked/.git")).unwrap();
         assert_eq!(counts().await, [None, Some(1), Some(1)]);
+        s.dispose().await;
+    });
+}
+
+/// The folders that git still has a worktree at, by name.
+fn known(s: &Stack) -> Vec<String> {
+    let mut out: Vec<String> = s
+        .git(&["worktree", "list", "--porcelain"])
+        .lines()
+        .filter_map(|l| l.strip_prefix("worktree "))
+        .map(|p| p.rsplit('/').next().unwrap().to_owned())
+        .skip(1)
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn cleaning_up_forgets_only_the_named_worktrees() {
+    block(async {
+        let (s, dir) = open().await;
+        let paths = ["agreed", "pulled out", "cut", "back"].map(|name| dir.join(name));
+        for path in &paths {
+            add_detached(&s, path).await;
+        }
+        let [agreed, pulled_out, cut, back] = &paths;
+        let prune = |named: &[&PathBuf]| {
+            let named: Vec<String> = named.iter().map(|p| text(p)).collect();
+            let s = &s;
+            async move { s.services.worktree.prune(&s.session, &named, &ro()).await }
+        };
+        std::fs::remove_dir_all(agreed).unwrap();
+        // Went missing after the question.
+        let away = dir.join("away");
+        std::fs::rename(pulled_out, &away).unwrap();
+        expect_ok(prune(&[agreed]).await);
+        assert_eq!(known(&s), ["back", "cut", "pulled out"]);
+
+        // Git can only forget a folder without its `.git` file together with all the others.
+        std::fs::remove_file(cut.join(".git")).unwrap();
+        expect_err(prune(&[cut]).await, ErrorCode::Stale);
+        assert_eq!(known(&s), ["back", "cut", "pulled out"]);
+        expect_err(prune(&[pulled_out, back]).await, ErrorCode::Stale);
+        assert_eq!(known(&s), ["back", "cut", "pulled out"]);
+
+        std::fs::rename(&away, pulled_out).unwrap();
+        expect_ok(prune(&[cut]).await);
+        assert_eq!(known(&s), ["back", "pulled out"]);
+        for kept in [pulled_out, cut, back] {
+            assert!(kept.join("README.md").exists());
+        }
         s.dispose().await;
     });
 }

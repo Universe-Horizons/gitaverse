@@ -873,9 +873,23 @@ pub struct WorktreeLoss {
     pub has_submodules: bool,
     /// The repositories of its submodules are stored with it: their own commits go too.
     pub submodule_data: bool,
+    /// The files that are named above, as they were then, by path.
+    pub written: Vec<LostFile>,
     /// A short mark of all of it, build output apart: what
     /// [`agreed`](WorktreeRemoveParams::agreed) is compared with.
     pub fingerprint: String,
+}
+
+/// A file that goes with a worktree: its size and the time tell whether somebody went on writing
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LostFile {
+    /// Where it is, relative to the worktree.
+    pub path: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// When it was last written, in milliseconds since the Unix epoch.
+    pub modified: i64,
 }
 
 /// `worktree.lock`.
@@ -908,11 +922,14 @@ pub struct WorktreeLockResult {
     pub previous_reason: Option<String>,
 }
 
-/// `worktree.prune` (not undoable: administrative data is gone). No parameters; unknown keys are
-/// rejected (zod `.strict()`).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// `worktree.prune` (not undoable: administrative data is gone). Unknown keys are rejected (zod
+/// `.strict()`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct WorktreePruneParams {}
+pub struct WorktreePruneParams {
+    /// The worktrees to forget, those that somebody agreed to: no other one goes with them.
+    pub paths: Vec<String>,
+}
 
 /// `submodule.add`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1117,7 +1134,12 @@ mod tests {
             serde_json::to_value(&u).unwrap(),
             json!({ "branch": "m", "upstream": null })
         );
-        assert!(serde_json::from_value::<WorktreePruneParams>(json!({ "extra": true })).is_err());
+        assert!(
+            serde_json::from_value::<WorktreePruneParams>(
+                json!({ "paths": ["/wt"], "extra": true })
+            )
+            .is_err()
+        );
         let push = StashPushResult {
             oid: None,
             message: None,

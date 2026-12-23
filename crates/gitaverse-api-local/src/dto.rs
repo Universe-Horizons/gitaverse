@@ -19,9 +19,9 @@ use serde_json::Value;
 
 use crate::schemas::{
     AllowedSignerDto, CommandResultDto, GpgAvailabilityDto, GpgKeyDto, HookInfoDto, HooksViewDto,
-    JournalEntryDto, SignatureStatusDto, SigningProblemDto, SigningStatusDto, SshKeyDto,
-    SshKeyFileCheckDto, SshKeyFileKindDto, SshKeyFilesDto, StashEntryDto, SubmoduleDto, WarningDto,
-    WorktreeDto, WorktreeFlagDto, WorktreeLossDto,
+    JournalEntryDto, LostFileDto, SignatureStatusDto, SigningProblemDto, SigningStatusDto,
+    SshKeyDto, SshKeyFileCheckDto, SshKeyFileKindDto, SshKeyFilesDto, StashEntryDto, SubmoduleDto,
+    WarningDto, WorktreeDto, WorktreeFlagDto, WorktreeLossDto,
 };
 
 /// Deepest nesting [`to_json`] keeps; deeper containers become `"[Truncated]"` (TS
@@ -413,6 +413,15 @@ pub fn worktree_loss(l: WorktreeLoss) -> WorktreeLossDto {
         worktrees: l.worktrees,
         has_submodules: l.has_submodules,
         submodule_data: l.submodule_data,
+        written: l
+            .written
+            .into_iter()
+            .map(|f| LostFileDto {
+                path: f.path,
+                size: f.size,
+                modified: f.modified,
+            })
+            .collect(),
         fingerprint: l.fingerprint,
     }
 }
