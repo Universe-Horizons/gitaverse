@@ -24,6 +24,7 @@ pub mod titles;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gitaverse_kernel::Release;
@@ -39,24 +40,25 @@ use gitaverse_ui_theme::widgets::{DelayedShow, GRAPH_TIP_DELAY, MeasuredWidth};
 use gitaverse_ui_theme::{Avatar, Icon, StoreHandle, Theme, css_color, fonts, palette, theme};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context,
-    DragMoveEvent, ElementId, Entity, FocusHandle, Focusable, Font, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, ClickEvent,
+    ClipboardItem, Context, DragMoveEvent, ElementId, Entity, FocusHandle, Focusable, Font,
+    FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, Role, ScrollWheelEvent,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun,
-    WeakEntity, Window, anchored, canvas, deferred, div, point, px, relative,
+    WeakEntity, Window, anchored, canvas, deferred, div, linear_color_stop, linear_gradient, point,
+    px, relative,
 };
 use gpui_component::input::{InputEvent, InputState};
 
 use self::pills::LaneDrag;
-use self::scroll::{Thumb, centred, edge_speed, still_in_view};
+use self::scroll::{Thumb, centred, edge_speed, nearest, still_in_view};
 use crate::index::GraphIndex;
 use crate::mailbox::{HookRequest, Mailbox};
 use crate::metrics::{rows as rm, tip as tm};
-use crate::names::TextRole;
+use crate::names::{NameKind, TextRole};
 use crate::paint::{Thumbs, paint_frame, pxf};
 use crate::plan::{
-    FramePlan, PlanInput, View, layout_of, now_for, plan_frame, row_count, standing_title,
+    FramePlan, PlanInput, RowKind, View, layout_of, line_title, now_for, plan_frame, row_count,
 };
 use crate::tooltip::{TipAnchor, TipChurn, TipContent, TipOf, tip_content, tooltip_position};
 
@@ -86,6 +88,12 @@ const MIN_TARGET: f64 = 16.0;
 const LINE_REACH: f64 = 5.0;
 /// While a pill is dragged near an edge, the list moves once per this time.
 const EDGE_TICK: Duration = Duration::from_millis(16);
+/// The lanes shown beyond a star that was brought into view sideways.
+const LANES_BEYOND: f64 = 2.0;
+/// How much of the starry background the ground behind the text covers.
+const TEXT_GROUND_ALPHA: f32 = 0.85;
+/// Where that ground starts to fade out, of its width.
+const TEXT_GROUND_FADE: f32 = 0.8;
 
 /// Minutes east of UTC at a time in milliseconds since the Unix epoch.
 type OffsetMinutes = Rc<dyn Fn(i64) -> i64>;
@@ -96,6 +104,51 @@ struct Pan {
     start: gpui::Point<Pixels>,
     scroll: Scroll,
     moved: bool,
+}
+
+/// What to bring into view in the next frame.
+#[derive(Debug, Clone, PartialEq)]
+struct Reveal {
+    target: Selection,
+    /// Also its row, else only its star, sideways.
+    row: bool,
+}
+
+/// Where the pointer rests to light a branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LaneSpot {
+    /// The pill of a lane.
+    Pill(usize),
+    /// The mark over a lane.
+    Mark {
+        /// The lane.
+        lane: usize,
+        /// The mark's column.
+        column: usize,
+    },
+}
+
+impl LaneSpot {
+    fn lane(self) -> usize {
+        let (Self::Pill(lane) | Self::Mark { lane, .. }) = self;
+        lane
+    }
+
+    /// Whether the spot is on screen.
+    fn is_in(self, plan: &FramePlan) -> bool {
+        match self {
+            Self::Pill(lane) => plan.rows.iter().any(|row| {
+                row.names
+                    .shown
+                    .iter()
+                    .any(|n| matches!(n.name.kind, NameKind::Own { lane: li, .. } if li == lane))
+            }),
+            Self::Mark { lane, column } => plan
+                .marks
+                .iter()
+                .any(|m| (m.lane, m.column) == (lane, column)),
+        }
+    }
 }
 
 /// Which scrollbar is dragged.
@@ -187,8 +240,14 @@ pub struct Universe {
     scroll: Scroll,
     /// The tab the rows of the last frame belong to: another one starts at its top.
     tab: Option<String>,
-    /// What to bring into view in the next frame.
-    reveal: Option<Selection>,
+    reveal: Option<Reveal>,
+    /// Set while a click on a row picks: the list then stays where it is.
+    picking: Arc<AtomicBool>,
+    /// The branch whose pill had the last click.
+    clicked: Option<String>,
+    /// The pill or the mark under the pointer, and the short pause before it lights its branch.
+    lane_spot: Option<LaneSpot>,
+    lane_pause: Option<Task<()>>,
     /// The columns of the last frame, and the height of its rows' area once it was measured.
     layout: Option<HistoryLayout>,
     height: Option<f64>,
@@ -322,13 +381,20 @@ impl Universe {
         });
 
         let mailbox = Arc::new(Mailbox::default());
+        let picking = Arc::new(AtomicBool::new(false));
         let hooks = {
             let scroll = Arc::clone(&mailbox);
+            let picking = Arc::clone(&picking);
             let focus = Arc::clone(&mailbox);
             let copy = Arc::clone(&mailbox);
             ViewHooks {
                 scroll_to: Some(Arc::new(move |target| {
-                    scroll.send(HookRequest::ScrollTo(target.clone()));
+                    let target = target.clone();
+                    scroll.send(if picking.load(Ordering::Relaxed) {
+                        HookRequest::ShowStar(target)
+                    } else {
+                        HookRequest::ScrollTo(target)
+                    });
                 })),
                 focus_search: Some(Arc::new(move || focus.send(HookRequest::FocusSearch))),
                 copy_text: Some(Arc::new(move |text| {
@@ -360,6 +426,10 @@ impl Universe {
             offset: Rc::new(|_| 0),
             scroll: Scroll::default(),
             reveal: None,
+            picking,
+            clicked: None,
+            lane_spot: None,
+            lane_pause: None,
             layout: None,
             height: None,
             canvas_bounds: Rc::new(Cell::new(None)),
@@ -498,7 +568,11 @@ impl Universe {
         for request in requests {
             match request {
                 HookRequest::ScrollTo(target) => {
-                    self.reveal = Some(target);
+                    self.reveal = Some(Reveal { target, row: true });
+                    cx.notify();
+                }
+                HookRequest::ShowStar(target) => {
+                    self.reveal = Some(Reveal { target, row: false });
                     cx.notify();
                 }
                 HookRequest::FocusSearch => {
@@ -526,7 +600,10 @@ impl Universe {
         if self.tab != tab {
             self.tab = tab;
             self.scroll = Scroll::default();
-            self.reveal = Some(s.sel.clone());
+            self.reveal = Some(Reveal {
+                target: s.sel.clone(),
+                row: true,
+            });
         } else if let Some(before) = self.layout {
             self.keep_rows(s, &history, before.row);
             if (before.row - layout.row).abs() > f64::EPSILON {
@@ -554,12 +631,14 @@ impl Universe {
             let top = layout.row_y(place.row, 0.0) - layout.row / 2.0;
             self.scroll.rows = still_in_view(self.scroll.rows, top, layout.row, before, height);
         }
-        if measured && let Some(target) = self.reveal.take() {
+        if measured && let Some(Reveal { target, row }) = self.reveal.take() {
             let place = match &target {
-                // The working changes are at the top, and so is a repository that has just been
-                // opened, also with HEAD's branch hidden.
                 Selection::Wip => {
-                    self.scroll.rows = 0.0;
+                    // The working changes are at the top, and so is a repository that has just been
+                    // opened, also with HEAD's branch hidden.
+                    if row {
+                        self.scroll.rows = 0.0;
+                    }
                     history.wip_place()
                 }
                 Selection::Commit(id) => self
@@ -569,12 +648,19 @@ impl Universe {
                     .and_then(|pos| history.place(pos)),
             };
             if let Some(place) = place {
-                let top = layout.row_y(place.row, 0.0) - layout.row / 2.0;
-                self.scroll.rows = centred(self.scroll.rows, top, layout.row, height);
+                if row {
+                    let top = layout.row_y(place.row, 0.0) - layout.row / 2.0;
+                    self.scroll.rows = centred(self.scroll.rows, top, layout.row, height);
+                }
+                // The eye follows the lines: they move no further than it takes.
                 let x = layout.column_x(place.column, 0.0) - layout.lanes.x;
-                let half = layout.star / 2.0;
-                self.scroll.lanes =
-                    centred(self.scroll.lanes, x - half, layout.star, layout.lanes.width);
+                self.scroll.lanes = nearest(
+                    self.scroll.lanes,
+                    x - layout.star / 2.0,
+                    layout.star,
+                    layout.lanes.width,
+                    LANES_BEYOND * layout.gap,
+                );
             }
         }
         let count = row_count(s, &self.cache.history);
@@ -624,6 +710,20 @@ impl Universe {
         }
     }
 
+    /// Lets go of what the pointer rested on when the frame no longer has it: an element that is
+    /// gone does not say that the pointer left it, and the rest of the graph would stay dimmed.
+    fn forget_unseen(&mut self, s: &AppState, plan: &FramePlan, cx: &App) {
+        if let Some(id) = &s.hover_node
+            && !plan.stars.iter().any(|star| star.id == *id)
+        {
+            self.tip.hide();
+            self.app(cx).update(|s| s.hover_node.take().is_some());
+        }
+        if self.lane_spot.is_some_and(|spot| !spot.is_in(plan)) {
+            self.leave_lane(cx);
+        }
+    }
+
     fn on_wheel(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
         // The tooltip is pinned to where the star was; moving the view hides it.
         self.hide_tip(cx);
@@ -658,6 +758,7 @@ impl Universe {
             moved: false,
         });
         self.suppress_click = false;
+        self.clicked = None;
         cx.notify();
     }
 
@@ -829,7 +930,7 @@ impl Universe {
         #[expect(clippy::cast_possible_truncation, reason = "a few pixels")]
         let reach = LINE_REACH as f32;
         let anchor = TipAnchor {
-            of: TipOf::Line(standing_title(&s, &at, l)),
+            of: TipOf::Line(line_title(&s, &at, l)),
             left: x - reach,
             right: x + reach,
             top: y,
@@ -907,6 +1008,74 @@ impl Universe {
         }
     }
 
+    /// The pointer comes to a pill or to a mark over a lane, or leaves it. When it rests there, the
+    /// branch is lit and the others are dimmed; a pointer that only passes changes nothing.
+    pub(crate) fn on_lane_hover(
+        &mut self,
+        spot: LaneSpot,
+        hovered: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !hovered {
+            if self.lane_spot == Some(spot) {
+                self.leave_lane(cx);
+            }
+            return;
+        }
+        self.leave_lane(cx);
+        self.lane_spot = Some(spot);
+        self.lane_pause = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(GRAPH_TIP_DELAY).await;
+            let _ = this.update(cx, |this, cx| {
+                this.app(cx).update(|s| {
+                    s.hover_lane = Some(spot.lane());
+                    true
+                });
+            });
+        }));
+    }
+
+    fn leave_lane(&mut self, cx: &App) {
+        self.lane_pause = None;
+        if let Some(spot) = self.lane_spot.take() {
+            // The left panel lights lanes too.
+            self.app(cx)
+                .update(|s| s.hover_lane.take_if(|li| *li == spot.lane()).is_some());
+        }
+    }
+
+    /// Runs a pick that a click on a row, a star or a pill makes. The rows stay where they are: a
+    /// list that moved would put another pill under the second click of a double-click.
+    fn pick(&self, cx: &App, act: impl FnOnce(&AppStore)) {
+        self.picking.store(true, Ordering::Relaxed);
+        act(&self.app(cx));
+        self.picking.store(false, Ordering::Relaxed);
+    }
+
+    /// Picks what a row shows.
+    fn pick_row(&self, row: &RowKind, cx: &App) {
+        self.pick(cx, |app| match row {
+            RowKind::Wip => app.select_wip(),
+            RowKind::Commit(id) => app.go_to_commit(id),
+            RowKind::Stash(_) => {}
+        });
+    }
+
+    /// Whether `ev` is the second click of a double-click on the pill of `branch`. The first one
+    /// must have been on the same pill, whatever moved in between.
+    fn is_second_click(&mut self, branch: &str, ev: &ClickEvent) -> bool {
+        let first = self.clicked.take();
+        // The keyboard checks a branch out from the left panel.
+        if ev.is_keyboard() {
+            return false;
+        }
+        if ev.click_count() >= 2 && first.as_deref() == Some(branch) {
+            return true;
+        }
+        self.clicked = Some(branch.to_owned());
+        false
+    }
+
     /// Whether a click that ends now ended a pan: it picks nothing.
     fn click_was_pan(&self) -> bool {
         self.suppress_click || self.panning()
@@ -974,6 +1143,7 @@ impl Render for Universe {
             },
             view,
         );
+        self.forget_unseen(&s, &plan, cx);
 
         let hint = header::search_hint(self.width.get());
         if self.search_hint != hint {
@@ -1039,7 +1209,7 @@ impl Universe {
             .collect();
         let over = Self::lanes_view(s.zoom, &plan, tokens, cx);
 
-        let view = plan.view;
+        let (view, layout) = (plan.view, plan.layout);
         let inset = f64::from(f32::from(scrollbar::THUMB_INSET));
         let bar = lanes_bar(&plan.layout);
         let rows_thumb = Thumb::new(
@@ -1115,6 +1285,7 @@ impl Universe {
         .left_0()
         .size_full();
 
+        let ground = text_ground(&layout, tokens);
         let grabbing = self.panning();
         // Only the rows on screen have an element (§15.3); the list reports the whole loaded
         // history as its size and each item its place in it (§15.5), as virtualised lists do.
@@ -1146,6 +1317,7 @@ impl Universe {
             }))
             .on_drag_move::<LaneDrag>(cx.listener(Self::on_drag_move))
             .on_key_down(cx.listener(Self::on_key))
+            .children(ground)
             .children(rows)
             .child(painter)
             .child(over)
@@ -1352,6 +1524,29 @@ impl Universe {
                 .into_any_element(),
         )
     }
+}
+
+/// A ground behind the text that covers the dots of the starry background, which look like
+/// punctuation between words. It fades out towards the lanes, where the stars belong.
+fn text_ground(layout: &HistoryLayout, t: &Theme) -> Option<gpui::Div> {
+    let stop = |alpha: f32, at: f32| {
+        let a = t.bg.a * alpha;
+        linear_color_stop(gpui::Rgba { a, ..t.bg }, at)
+    };
+    // Only the dark theme has dots.
+    (t.star.a > 0.0).then(|| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .h_full()
+            .w(pxf(layout.lanes.x))
+            .bg(linear_gradient(
+                90.0,
+                stop(TEXT_GROUND_ALPHA, TEXT_GROUND_FADE),
+                stop(0.0, 1.0),
+            ))
+    })
 }
 
 #[expect(clippy::cast_precision_loss, reason = "rows are far below 2^52")]

@@ -22,7 +22,7 @@ enum Base {
     /// This commit.
     Commit(usize),
     /// A commit on a hidden lane, which would stand below this row.
-    Hidden(usize),
+    Hidden { pos: usize, above: usize },
     /// A commit that is not loaded.
     NotLoaded,
 }
@@ -44,9 +44,11 @@ pub(super) struct Builder<'a> {
     spans: Vec<(usize, usize)>,
     bases: Vec<Base>,
     stash_rows: Vec<Option<usize>>,
-    /// Per stash: the commit it was made on.
+    /// Per stash: the commit it stands on.
     stash_bases: Vec<Option<usize>>,
     merges: Vec<MergeIn>,
+    /// The row of the highest merge that brings in the newest commit of a strand.
+    brought_in: HashMap<usize, usize>,
     /// Per column: its spans by their top.
     columns: Vec<BTreeMap<usize, Span>>,
 }
@@ -65,10 +67,19 @@ impl<'a> Builder<'a> {
             .enumerate()
             .map(|(pos, c)| (c.id.clone(), pos))
             .collect();
+        // A stash made on folded work stands above the merge that holds it.
+        let merge_of: HashMap<&str, &str> = input
+            .folds
+            .iter()
+            .flat_map(|f| f.commits.iter().map(|c| (c.id.as_str(), f.merge.as_str())))
+            .collect();
         let stash_bases = input
             .stashes
             .iter()
-            .map(|s| ids.get(&s.base).copied())
+            .map(|s| {
+                let merge = || ids.get(*merge_of.get(s.base.as_str())?);
+                ids.get(&s.base).or_else(merge).copied()
+            })
             .collect();
         Self {
             input,
@@ -82,6 +93,7 @@ impl<'a> Builder<'a> {
             stash_rows: vec![None; input.stashes.len()],
             stash_bases,
             merges: Vec::new(),
+            brought_in: HashMap::new(),
             columns: Vec::new(),
         }
     }
@@ -187,6 +199,7 @@ impl<'a> Builder<'a> {
                     lane: self.input.commits.get(tip).map_or(0, |c| c.lane),
                     members,
                     column: None,
+                    hidden_base: None,
                 });
             }
         }
@@ -236,7 +249,10 @@ impl<'a> Builder<'a> {
     fn base_at(&self, pos: usize) -> Base {
         match self.out.row_of.get(pos) {
             Some(Ok(_)) => Base::Commit(pos),
-            Some(Err(row)) => Base::Hidden(row.saturating_sub(1)),
+            Some(Err(row)) => Base::Hidden {
+                pos,
+                above: row.saturating_sub(1),
+            },
             None => Base::None,
         }
     }
@@ -276,6 +292,7 @@ impl<'a> Builder<'a> {
             lane,
             members: end..end,
             column: None,
+            hidden_base: None,
         });
         self.bases.push(base);
     }
@@ -292,7 +309,7 @@ impl<'a> Builder<'a> {
             };
             let bottom = match self.bases.get(i) {
                 Some(Base::Commit(pos)) => row(Some(pos)),
-                Some(Base::Hidden(row)) => *row,
+                Some(Base::Hidden { above, .. }) => *above,
                 Some(Base::NotLoaded) => OPEN,
                 Some(Base::None) | None => row(members.last()),
             };
@@ -305,6 +322,8 @@ impl<'a> Builder<'a> {
             if let Some((top, _)) = spans.get_mut(merge.strand) {
                 *top = (*top).min(merge.row + 1);
             }
+            let highest = self.brought_in.entry(merge.strand).or_insert(merge.row);
+            *highest = merge.row.min(*highest);
         }
         self.spans = spans;
     }
@@ -416,8 +435,13 @@ impl<'a> Builder<'a> {
             lane: strand.lane,
             holds: Holder::Strand(i),
         });
+        let hidden_base = match self.bases.get(i) {
+            Some(Base::Hidden { pos, .. }) => Some(*pos),
+            _ => None,
+        };
         if let Some(strand) = self.out.strands.get_mut(i) {
             strand.column = Some(column);
+            strand.hidden_base = hidden_base;
         }
     }
 
@@ -551,8 +575,8 @@ impl<'a> Builder<'a> {
             let lane = strand.lane;
             let members = self.out.commits_of(strand);
             let base = self.bases.get(i).copied().unwrap_or(Base::None);
-            let bottom = if let Base::Hidden(row) = base {
-                row
+            let bottom = if let Base::Hidden { above, .. } = base {
+                above
             } else {
                 end
             };
@@ -578,7 +602,9 @@ impl<'a> Builder<'a> {
                     (Some(&pos), _) | (None, Base::Commit(pos)) => {
                         add(LinkKind::Wip, None, Some(pos));
                     }
-                    (None, Base::Hidden(_) | Base::NotLoaded) => add(LinkKind::Wip, None, None),
+                    (None, Base::Hidden { .. } | Base::NotLoaded) => {
+                        add(LinkKind::Wip, None, None);
+                    }
                     (None, Base::None) => {}
                 }
             }
@@ -588,7 +614,8 @@ impl<'a> Builder<'a> {
             if let Some(&oldest) = members.last() {
                 match base {
                     Base::Commit(pos) => add(LinkKind::Start, Some(oldest), Some(pos)),
-                    Base::Hidden(_) | Base::NotLoaded => add(LinkKind::Open, Some(oldest), None),
+                    Base::Hidden { .. } => add(LinkKind::Hidden, Some(oldest), None),
+                    Base::NotLoaded => add(LinkKind::Open, Some(oldest), None),
                     Base::None => {}
                 }
             }
@@ -602,8 +629,9 @@ impl<'a> Builder<'a> {
             let (from, to) = (self.out.place(merge.child)?, self.out.place(merge.parent)?);
             let below = merge.row + 1;
             // The highest merge above a branch draws the way down to its newest commit; the
-            // others meet a line that is there.
-            let highest = self.spans.get(merge.strand)?.0 == below;
+            // others meet a line that is there. The dashed line of the working changes is no such
+            // line: what is merged is drawn over it.
+            let highest = self.brought_in.get(&merge.strand) == Some(&merge.row);
             let joins = match merge.detour {
                 Some(_) => to.row,
                 None if highest => merge.tip_row.max(below),

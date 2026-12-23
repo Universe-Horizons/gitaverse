@@ -90,9 +90,8 @@ pub(crate) fn row(
             }
             this.hide_tip(cx);
             match &click {
-                RowKind::Wip => this.app(cx).select_wip(),
                 RowKind::Stash(i) => this.offer_stash(*i, stash.clone(), cx),
-                RowKind::Commit(id) => this.app(cx).select(id),
+                row => this.pick_row(row, cx),
             }
         }))
         .when_some(
