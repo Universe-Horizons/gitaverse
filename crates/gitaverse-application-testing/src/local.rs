@@ -798,6 +798,22 @@ impl WorktreePort for ScriptedWorktree {
         )
     }
 
+    fn forget<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        path: &'a RepoPath,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.script.invoke(
+            "forget",
+            args(vec![
+                ScriptedArg::new(repo.clone()),
+                ScriptedArg::new(path.clone()),
+                ScriptedArg::new(opts.clone()),
+            ]),
+        )
+    }
+
     fn prune<'a>(
         &'a self,
         repo: &'a RepositoryInfo,

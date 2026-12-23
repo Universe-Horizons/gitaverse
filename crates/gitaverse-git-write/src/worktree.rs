@@ -327,6 +327,25 @@ impl WorktreeCli {
             .await
     }
 
+    /// `git worktree remove <path>` for a folder that isn't there, which forgets that worktree
+    /// alone. The folder may come back in the last moment (a disk that is connected again), and
+    /// git would delete it then: before it does, it asks `git status` whether the folder is
+    /// clean, and a value that only `status` reads makes that fail. So nothing is ever deleted.
+    async fn forget_impl(
+        &self,
+        repo: &RepositoryInfo,
+        path: &RepoPath,
+        opts: &CallOptions,
+    ) -> Result<()> {
+        let p = self.check_path(path)?;
+        let b = self
+            .ctx
+            .git(repo)
+            .config("status.showUntrackedFiles", "never-delete")
+            .sub("worktree remove");
+        self.exec(b.arg(p), opts).await
+    }
+
     /// `git worktree prune`.
     async fn prune_impl(&self, repo: &RepositoryInfo, opts: &CallOptions) -> Result<()> {
         self.ctx
@@ -380,6 +399,15 @@ impl WorktreePort for WorktreeCli {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.unlock_impl(repo, path, opts))
+    }
+
+    fn forget<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        path: &'a RepoPath,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(self.forget_impl(repo, path, opts))
     }
 
     fn prune<'a>(

@@ -969,6 +969,19 @@ pub trait WorktreePort: Send + Sync {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<()>>;
 
+    /// Forgets the worktree at `path`, whose folder isn't there: git keeps no data of it. Unlike
+    /// [`remove`](Self::remove) it never deletes a file: with something at `path` it fails.
+    ///
+    /// # Errors
+    ///
+    /// `GitFailed` when the folder is there, `PreconditionFailed` when the worktree is locked.
+    fn forget<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        path: &'a RepoPath,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>>;
+
     /// Removes administrative data of worktrees that no longer exist.
     ///
     /// # Errors

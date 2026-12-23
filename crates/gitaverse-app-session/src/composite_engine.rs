@@ -477,6 +477,7 @@ routed_port!(RoutedWorktree: WorktreePort {
     async fn remove(&self, repo: &'a RepositoryInfo, path: &'a RepoPath, remove: &'a WorktreeRemoveOptions) -> ();
     async fn lock(&self, repo: &'a RepositoryInfo, path: &'a RepoPath, reason: Option<&'a str>) -> ();
     async fn unlock(&self, repo: &'a RepositoryInfo, path: &'a RepoPath) -> ();
+    async fn forget(&self, repo: &'a RepositoryInfo, path: &'a RepoPath) -> ();
     async fn prune(&self, repo: &'a RepositoryInfo) -> ();
 });
 

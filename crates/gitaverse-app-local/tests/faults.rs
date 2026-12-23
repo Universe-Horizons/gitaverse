@@ -494,6 +494,14 @@ impl WorktreePort for Permissive {
     ) -> BoxFuture<'a, Result<()>> {
         ready(())
     }
+    fn forget<'a>(
+        &'a self,
+        _: &'a RepositoryInfo,
+        _: &'a RepoPath,
+        _: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        ready(())
+    }
     fn prune<'a>(&'a self, _: &'a RepositoryInfo, _: &'a CallOptions) -> BoxFuture<'a, Result<()>> {
         ready(())
     }

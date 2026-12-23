@@ -324,6 +324,50 @@ pub async fn prunes_administrative_data_of_deleted_worktrees(make: &Make) {
     assert!(!git(repo, &["worktree", "list", "--porcelain"]).contains("gone"));
 }
 
+/// A folder that is there, whatever is in it, is refused and stays whole: the caller took it
+/// for missing.
+pub async fn forgets_one_missing_worktree_and_never_deletes_a_folder(make: &Make) {
+    let s = make.make(S::Basic).await;
+    let repo = &s.repo.repo;
+    let dir = parent_dir();
+    let disk = dir.path.join("disk");
+    let places = [
+        disk.join("on it"),
+        dir.path.join("gone"),
+        dir.path.join("other"),
+        dir.path.join("back"),
+        dir.path.join("kept"),
+    ];
+    for native in &places {
+        let detached = WorktreeAddOptions {
+            detach: true,
+            ..add(native)
+        };
+        unwrap(s.port.add(&s.info, &detached, &o()).await);
+    }
+    let [on_disk, gone, other, back, kept] = &places;
+    // The folder it was in is gone too, as when a disk is pulled out.
+    std::fs::remove_dir_all(&disk).expect("remove the disk");
+    for native in [gone, other, kept] {
+        std::fs::remove_dir_all(native).expect("remove the worktree directory");
+    }
+    unwrap(s.port.lock(&s.info, &p(kept), None, &o()).await);
+    for native in [on_disk, gone] {
+        unwrap(s.port.forget(&s.info, &p(native), &o()).await);
+    }
+    let left = || git(repo, &["worktree", "list", "--porcelain"]);
+    assert!(!left().contains("on it") && !left().contains("gone"));
+    assert!(left().contains("/other"));
+
+    // Nothing in it is new or changed, so that git alone would delete it.
+    let refused = s.port.forget(&s.info, &p(back), &o()).await;
+    expect_err(refused, ErrorCode::GitFailed);
+    assert!(back.join("README.md").exists() && left().contains("/back"));
+    let refused = s.port.forget(&s.info, &p(kept), &o()).await;
+    expect_err(refused, ErrorCode::PreconditionFailed);
+    assert!(left().contains("/kept"));
+}
+
 /// Binds the suite: one `#[test]` per case.
 macro_rules! worktree_contract {
     ($(#[$attr:meta])* $label:ident, $make:expr) => {
@@ -337,6 +381,7 @@ macro_rules! worktree_contract {
             refuses_to_remove_a_dirty_worktree_unless_force,
             removes_a_clean_worktree_not_found_for_an_unknown_path_main_cannot_be_removed,
             prunes_administrative_data_of_deleted_worktrees,
+            forgets_one_missing_worktree_and_never_deletes_a_folder,
         );
     };
 }

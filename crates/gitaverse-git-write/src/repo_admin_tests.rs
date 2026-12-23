@@ -321,7 +321,7 @@ fn refuses_relative_paths_and_contradictory_options_before_spawning() {
 }
 
 #[test]
-fn removes_locks_unlocks_and_prunes() {
+fn removes_locks_unlocks_forgets_and_prunes() {
     let s = FakeStack::new();
     s.spawner.on(["worktree"]).exit(0).persist();
     let w = &s.engine.worktree;
@@ -336,6 +336,7 @@ fn removes_locks_unlocks_and_prunes() {
     let _ = run(w.lock(&s.repo, &path, Some("usb ✓"), &o()));
     let _ = run(w.lock(&s.repo, &path, Some(""), &o()));
     let _ = run(w.unlock(&s.repo, &path, &o()));
+    let _ = run(w.forget(&s.repo, &path, &o()));
     let _ = run(w.prune(&s.repo, &o()));
     assert_eq!(
         s.argvs(),
@@ -378,6 +379,15 @@ fn removes_locks_unlocks_and_prunes() {
                 "--literal-pathspecs",
                 "worktree",
                 "unlock",
+                "--end-of-options",
+                "/w/a b"
+            ]),
+            argv(&[
+                "--literal-pathspecs",
+                "-c",
+                "status.showUntrackedFiles=never-delete",
+                "worktree",
+                "remove",
                 "--end-of-options",
                 "/w/a b"
             ]),

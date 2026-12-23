@@ -1041,6 +1041,7 @@ record_write_port!(WorktreePort, "worktree", {
     fn remove = "remove"(path: &'a RepoPath, remove: &'a WorktreeRemoveOptions) -> ();
     fn lock = "lock"(path: &'a RepoPath, reason: Option<&'a str>) -> ();
     fn unlock = "unlock"(path: &'a RepoPath) -> ();
+    fn forget = "forget"(path: &'a RepoPath) -> ();
     fn prune = "prune"() -> ();
 });
 

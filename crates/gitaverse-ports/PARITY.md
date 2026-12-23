@@ -72,6 +72,7 @@ Deviations of the consolidated ports:
 - **`SecretStorePort`** (`os/secret_store.rs`): `get`, `set`, `delete`, `backend` (`SecretBackend::Keychain { name }` or `Unavailable { reason }`); never a plain-text fallback.
 - **`StatusPort::ignored_paths`** (defaulted, `Unsupported`): which paths the ignore rules match, tracked or not; forwarded by the composite engine and the recorder.
 - **`StatusPort::ignored_entries`**, **`StatusPort::unwatched_changes`** and **`CommitLogPort::count_unreferenced`** (F-066; defaulted, `Unsupported`): the ignored files and folders, the changed files that git was told not to look at, and the commits no branch, tag or remote holds: what is lost with a worktree. Forwarded by the composite engine and the recorder.
+- **`WorktreePort::forget`** (F-066): makes git forget one worktree whose folder isn't there, and never deletes a file. `prune` forgets all of them.
 - **`WorktreeAddOptions::track`** (F-066): `--track` or `--no-track` for the new branch; unset leaves it to `branch.autoSetupMerge`.
 - **`DocumentStorePort::remove`** (defaulted, `Unsupported`): deletes a document (bounded caches).
 - **`FileSystemPort::write_file_atomic_private`** (defaulted to `write_file_atomic`): a `0600` file on Unix, used by the document store.
