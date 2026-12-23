@@ -68,7 +68,7 @@ fn replays_a_lane_onto_another_commit_at_the_end_of_the_timeline() {
     assert_eq!(moved[0].parents, ["c24"]);
     assert_eq!(moved[1].parents, ["c15"]);
     assert_eq!(
-        moved.iter().map(|c| c.col).collect::<Vec<_>>(),
+        moved.iter().map(|c| c.seq).collect::<Vec<_>>(),
         [27, 28, 29]
     );
     // Committed now, authored when they were.

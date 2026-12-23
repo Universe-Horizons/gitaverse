@@ -134,7 +134,7 @@ fn every_commit_has_a_row_and_the_newest_is_on_top() {
         })
         .collect();
     let mut expected: Vec<&Commit> = s.commits.iter().collect();
-    expected.sort_by_key(|c| std::cmp::Reverse(c.col));
+    expected.sort_by_key(|c| std::cmp::Reverse(c.seq));
     assert_eq!(
         commits,
         expected.iter().map(|c| c.id.as_str()).collect::<Vec<_>>()
@@ -245,7 +245,7 @@ fn merges_are_muted_and_real_commits_still_loading_are_blank() {
     s.commits.push(Commit {
         id: id.clone(),
         lane: 1,
-        col: 99,
+        seq: 99,
         msg: "Loading".to_owned(),
         ..Commit::default()
     });
@@ -523,8 +523,8 @@ fn a_stash_has_the_row_above_the_commit_it_was_made_on() {
     assert_eq!(dashed.count(), s.stashes.len());
 }
 
-/// The pill has all the branch bar had, and beside it stand the other names, in the order of
-/// their importance.
+/// The pill says how its branch stands, and beside it are the other names, in the order of their
+/// importance.
 #[test]
 fn the_newest_commit_of_a_branch_has_its_pill_and_the_other_names() {
     let mut s = demo();
@@ -728,7 +728,7 @@ fn crowded(lanes: usize) -> AppState {
                 "{} with a summary that goes on for a while and then some",
                 c.msg
             ),
-            tags: if c.col % 7 == 0 {
+            tags: if c.seq % 7 == 0 {
                 vec!["v2026.12.1-rc.1".to_owned()]
             } else {
                 Vec::new()

@@ -189,7 +189,7 @@ pub struct Commit {
     /// Author key (into the authors map).
     pub author: String,
     /// Its place in time: the oldest loaded commit is 0.
-    pub col: u32,
+    pub seq: u32,
     /// Author time, milliseconds since the Unix epoch (TS `ts`).
     pub ts: i64,
     /// Committer time, milliseconds since the Unix epoch, where the core reports it
@@ -251,7 +251,7 @@ pub enum LaneKind {
     Detached,
     /// `merged`: merged branches and history no branch reaches.
     Merged,
-    /// `overflow`: branches beyond the lane budget sharing a row.
+    /// `overflow`: branches beyond the lane budget sharing a lane.
     Overflow,
 }
 
@@ -281,22 +281,22 @@ pub struct Lane {
     pub ref_name: Option<String>,
     /// Real repositories: what the lane is.
     pub kind: Option<LaneKind>,
-    /// Every name on a shared row (merged or overflow), oldest first; empty for a lane of one
+    /// Every name on a shared lane (merged or overflow), oldest first; empty for a lane of one
     /// branch. The tooltip, the accessible description and Go to branch read it.
     pub names: Vec<String>,
-    /// A row of merged history: the newest commit of each name in [`names`](Self::names), in
+    /// A lane of merged history: the newest commit of each name in [`names`](Self::names), in
     /// the same order (Go to branch goes there); empty for any other lane.
     pub tips: Vec<String>,
-    /// A row of merged history with several names: each commit's index into
+    /// A lane of merged history with several names: each commit's index into
     /// [`names`](Self::names), so a commit is named after its own chain (the details header,
     /// the star's accessible name); empty otherwise.
     pub chain_of: BTreeMap<String, usize>,
-    /// What the row's second line says in place of ahead/behind (`merged`, `not on a
+    /// What a pill's tooltip says in place of ahead/behind (`merged`, `not on a
     /// branch`, `3 more remote branches`).
     pub note: Option<String>,
     /// The branch's newest commit was not among the commits a repository opens with. A main line
     /// that turns up later stands where any branch would
-    /// ([`History`](crate::history::History)): at the far left it would push every column aside.
+    /// ([`History`](crate::history::History)): at the far left it would push every other lane aside.
     pub past_first_page: bool,
 }
 

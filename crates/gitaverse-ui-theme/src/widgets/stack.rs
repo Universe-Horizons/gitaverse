@@ -1,5 +1,5 @@
 //! The graph above the bottom pane (`.main` with `.graph-area { max-height: 62% }`): the graph
-//! is as tall as its branches up to a share of the column and the pane takes the rest, until
+//! is as tall as its rows up to a share of the column and the pane takes the rest, until
 //! someone drags the divider between them (Rust addition). Without a pane the graph takes the
 //! whole column.
 

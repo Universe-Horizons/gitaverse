@@ -7,7 +7,7 @@ use super::slice::{restore_snapshot, snapshot_of};
 use super::{AppStore, RunOptions, file_name};
 use crate::bridge::{HunkSelection, PathSet, PullStrategy, RepoOp, SetUpstream};
 use crate::demo::{diff_for, files_for};
-use crate::graph::{head_of, lane_commits, next_col};
+use crate::graph::{head_of, lane_commits, next_seq};
 use crate::state::{
     BottomPane, Confirm, FileArea, FileSource, HistoryEntry, HookState, Modal, PullMode,
     RightPanelMode, SelectedFile, Selection, ToastAction, ToastOptions,
@@ -615,7 +615,7 @@ impl AppStore {
                     msg: msg.clone(),
                     body: s.desc.clone(),
                     author: "AR".to_owned(),
-                    col: next_col(&s.commits),
+                    seq: next_seq(&s.commits),
                     ts: now,
                     committed: None,
                     tags: Vec::new(),
@@ -773,17 +773,17 @@ impl AppStore {
                     };
                     let local: Vec<Commit> = lane_commits(&s.commits, li)
                         .into_iter()
-                        .filter(|c| c.col > rem.col)
+                        .filter(|c| c.seq > rem.seq)
                         .cloned()
                         .collect();
-                    let mut mx = next_col(&s.commits);
+                    let mut mx = next_seq(&s.commits);
                     let up = Commit {
                         id: id.clone(),
                         lane: li,
                         parents: vec![rem.id.clone()],
                         msg: "Palette: recent commands section".to_owned(),
                         author: "PN".to_owned(),
-                        col: mx,
+                        seq: mx,
                         ts,
                         ..Commit::default()
                     };
@@ -794,7 +794,7 @@ impl AppStore {
                             mx += 1;
                             let n = Commit {
                                 parents: vec![prev.clone()],
-                                col: mx,
+                                seq: mx,
                                 committed: Some(ts),
                                 ..c.clone()
                             };

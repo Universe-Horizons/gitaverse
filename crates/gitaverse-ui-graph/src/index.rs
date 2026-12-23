@@ -32,7 +32,7 @@ impl GraphIndex {
         let mut newest: HashMap<usize, usize> = HashMap::new();
         for (i, c) in commits.iter().enumerate() {
             let top = newest.entry(c.lane).or_insert(i);
-            if commits[*top].col < c.col {
+            if commits[*top].seq < c.seq {
                 *top = i;
             }
             for p in c.parents.iter().filter_map(|id| ids.get(id).copied()) {

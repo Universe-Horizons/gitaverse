@@ -45,7 +45,7 @@ fn right_click_commit(w: &mut Win<'_>, msg: &str) {
     });
 }
 
-/// The graph's right click on a lane row.
+/// The graph's right click on a branch's pill.
 fn right_click_lane(w: &mut Win<'_>, li: usize) {
     w.set(|s| {
         s.ctx = Some(ContextMenu {

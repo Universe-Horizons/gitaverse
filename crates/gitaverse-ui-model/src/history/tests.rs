@@ -115,7 +115,7 @@ impl Repo {
                     id: id(i),
                     lane: lane_of[&i],
                     parents: self.parents[i].iter().map(|&p| id(p)).collect(),
-                    col: u32::try_from(i - first).unwrap(),
+                    seq: u32::try_from(i - first).unwrap(),
                     ..Commit::default()
                 })
                 .collect(),
@@ -599,10 +599,10 @@ fn a_repository_without_commits_shows_the_working_changes() {
 
 #[test]
 fn a_line_passes_folded_work_to_the_commit_below_it() {
-    let commit = |id: &str, lane, col, parents: &[&str]| Commit {
+    let commit = |id: &str, lane, seq, parents: &[&str]| Commit {
         id: id.to_owned(),
         lane,
-        col,
+        seq,
         parents: parents.iter().map(|p| (*p).to_owned()).collect(),
         ..Commit::default()
     };

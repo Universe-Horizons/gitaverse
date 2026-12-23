@@ -310,15 +310,15 @@ fn the_size_is_the_merges_or_the_sum_of_known_sizes() {
     );
 }
 
-/// A commit at column `col` on lane `lane`.
-fn c(id: &str, col: u32, lane: usize, parents: &[&str], msg: &str) -> Commit {
+/// Commit number `seq` in time, on lane `lane`.
+fn c(id: &str, seq: u32, lane: usize, parents: &[&str], msg: &str) -> Commit {
     Commit {
         id: id.to_owned(),
         lane,
-        col,
+        seq,
         parents: parents.iter().map(|p| (*p).to_owned()).collect(),
         msg: msg.to_owned(),
-        ts: i64::from(col) * 1000,
+        ts: i64::from(seq) * 1000,
         ..Commit::default()
     }
 }
@@ -371,12 +371,12 @@ fn ids(commits: &[Commit]) -> Vec<&str> {
 }
 
 #[test]
-fn folding_removes_merged_chains_and_compacts_the_columns() {
+fn folding_removes_merged_chains_and_numbers_the_others_again() {
     let (mut commits, mut lanes) = history();
     let folded = fold_merged(&mut commits, &mut lanes);
     assert_eq!(ids(&commits), ["m0", "m3", "m6", "t7", "m8"]);
     assert_eq!(
-        commits.iter().map(|c| c.col).collect::<Vec<_>>(),
+        commits.iter().map(|c| c.seq).collect::<Vec<_>>(),
         [0, 1, 2, 3, 4]
     );
     // The lane of the folded chains is gone; the tag-only chain keeps its lane, moved up.
@@ -388,11 +388,11 @@ fn folding_removes_merged_chains_and_compacts_the_columns() {
     assert_eq!(a.merge, "m3");
     assert_eq!(a.name, "feature/a");
     assert_eq!(ids(&a.commits), ["a2", "a1"]);
-    assert!(a.commits.iter().all(|c| c.col == 1 && c.lane == 0));
+    assert!(a.commits.iter().all(|c| c.seq == 1 && c.lane == 0));
     let b = &folded.folds[1];
     assert_eq!((b.merge.as_str(), b.name.as_str()), ("m6", "#9 fix/b"));
     assert_eq!(ids(&b.commits), ["b5", "b4"]);
-    assert!(b.commits.iter().all(|c| c.col == 2));
+    assert!(b.commits.iter().all(|c| c.seq == 2));
 }
 
 #[test]

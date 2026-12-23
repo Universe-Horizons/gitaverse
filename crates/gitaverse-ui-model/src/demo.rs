@@ -499,13 +499,13 @@ pub fn make_commits() -> Vec<Commit> {
     };
     (0_u32..)
         .zip(RAW.iter().zip(COMMITTED))
-        .map(|(col, ((id, lane, parents, msg, au), at))| Commit {
+        .map(|(seq, ((id, lane, parents, msg, au), at))| Commit {
             id: (*id).to_owned(),
             lane: *lane,
             parents: owned(parents),
             msg: (*msg).to_owned(),
             author: (*au).to_owned(),
-            col,
+            seq,
             ts: authored(id, at),
             committed: Some(moment(at)),
             tags: owned(tags_of(id)),
@@ -560,7 +560,7 @@ pub fn folds() -> Vec<Fold> {
                 parents: owned(parents),
                 msg: (*msg).to_owned(),
                 author: (*au).to_owned(),
-                col: 11,
+                seq: 11,
                 ts: moment(*at),
                 committed: Some(moment(*at)),
                 ..Commit::default()

@@ -326,7 +326,7 @@ fn gives_each_branch_a_lane_by_first_parents_oldest_commits_first() {
     );
     assert_eq!([3, 4].map(|n| lane_at(&snap, n)), [Some(1), Some(1)]);
     assert_eq!(
-        snap.commits.iter().map(|x| x.col).collect::<Vec<_>>(),
+        snap.commits.iter().map(|x| x.seq).collect::<Vec<_>>(),
         [0, 1, 2, 3, 4]
     );
     assert_eq!(snap.commits[0].ts, commits[4].author.time * 1000);
@@ -366,7 +366,7 @@ fn folds_merged_and_deleted_branches_into_their_merge_commits() {
     let snap = build(&commits, &refs, &clean_status());
     assert_eq!(lane_names(&snap), ["main"]);
     // The folded commits leave the graph; the columns close up.
-    let drawn: Vec<(String, u32)> = snap.commits.iter().map(|x| (x.id.clone(), x.col)).collect();
+    let drawn: Vec<(String, u32)> = snap.commits.iter().map(|x| (x.id.clone(), x.seq)).collect();
     assert_eq!(
         drawn,
         [
@@ -399,7 +399,7 @@ fn folds_merged_and_deleted_branches_into_their_merge_commits() {
     );
     // A folded commit sits at its merge: a jump to it scrolls there.
     assert_eq!(
-        (snap.folds[0].commits[0].col, snap.folds[0].commits[0].lane),
+        (snap.folds[0].commits[0].seq, snap.folds[0].commits[0].lane),
         (2, 0)
     );
     assert_eq!(snap.head, 0);
@@ -407,7 +407,7 @@ fn folds_merged_and_deleted_branches_into_their_merge_commits() {
 }
 
 #[test]
-fn with_merged_work_shown_deleted_branches_share_rows_named_after_them() {
+fn with_merged_work_shown_deleted_branches_share_lanes_named_after_them() {
     let (commits, refs) = two_merged_branches();
     let snap = build_shown(&commits, &refs);
     assert_eq!(lane_names(&snap), ["main", "feature/a, #5 fix/b"]);
@@ -416,13 +416,13 @@ fn with_merged_work_shown_deleted_branches_share_rows_named_after_them() {
     assert_eq!(snap.lanes[1].note.as_deref(), Some("merged · 2 branches"));
     assert!(snap.folds.is_empty());
     assert_eq!(snap.commits.len(), 7);
-    // Both side branches share one row: they do not overlap in time.
+    // Both side branches share one lane: they do not overlap in time.
     assert_eq!(lane_at(&snap, 3), Some(1));
     assert_eq!(lane_at(&snap, 6), Some(1));
 }
 
 #[test]
-fn history_no_merge_reaches_keeps_a_row_and_live_branches_stay() {
+fn history_no_merge_reaches_keeps_a_lane_and_live_branches_stay() {
     // 3 is only tagged (no merge brought it in); topic (5) is a live branch merged by 4.
     let commits = history(vec![
         c(1, &[]),
@@ -450,9 +450,9 @@ fn history_no_merge_reaches_keeps_a_row_and_live_branches_stay() {
 }
 
 #[test]
-fn caps_merged_rows_overlapping_chains_still_get_a_row() {
-    // MAX_MERGED_ROWS + 1 side branches that all overlap: 1 is the base, each i merges at the end.
-    let n = MAX_MERGED_ROWS as u64 + 1;
+fn caps_merged_lanes_overlapping_chains_still_get_a_lane() {
+    // MAX_MERGED_LANES + 1 side branches that all overlap: 1 is the base, each i merges at the end.
+    let n = MAX_MERGED_LANES as u64 + 1;
     let base = c(1, &[]);
     let sides: Vec<CommitSummaryDto> = (0..n).map(|i| c(10 + i, &[1])).collect();
     let mut merges = Vec::new();
@@ -475,13 +475,13 @@ fn caps_merged_rows_overlapping_chains_still_get_a_row() {
             .iter()
             .filter(|l| l.kind == Some(LaneKind::Merged))
             .count(),
-        MAX_MERGED_ROWS
+        MAX_MERGED_LANES
     );
     assert!(shown.commits.iter().all(|x| x.lane < shown.lanes.len()));
-    // Folded, every side branch goes into its merge and no row is left.
+    // Folded, every side branch goes into its merge and no lane is left.
     let folded = build(&history(all), &refs, &clean_status());
     assert_eq!(folded.lanes.len(), 1);
-    assert_eq!(folded.folds.len(), MAX_MERGED_ROWS + 1);
+    assert_eq!(folded.folds.len(), MAX_MERGED_LANES + 1);
     // Their messages name nothing: each is named after the lane it was merged into.
     assert!(
         folded
@@ -701,13 +701,13 @@ fn caps_branch_lanes_and_keeps_the_rest_as_pills() {
     );
     assert!(!snap.refs.is_empty());
     assert!(snap.commits.iter().all(|x| x.lane < snap.lanes.len()));
-    // The 14 branches past the budget share rows named after them; nothing is merged or folded.
+    // The 14 branches past the budget share lanes named after them; nothing is merged or folded.
     let over: Vec<&Lane> = snap
         .lanes
         .iter()
         .filter(|l| l.kind == Some(LaneKind::Overflow))
         .collect();
-    assert!(!over.is_empty() && over.len() <= MAX_OVERFLOW_ROWS);
+    assert!(!over.is_empty() && over.len() <= MAX_OVERFLOW_LANES);
     let names: Vec<&str> = over
         .iter()
         .flat_map(|l| l.names.iter().map(String::as_str))
@@ -725,7 +725,7 @@ fn caps_branch_lanes_and_keeps_the_rest_as_pills() {
 }
 
 #[test]
-fn remote_branches_beyond_the_budget_share_rows_named_after_them() {
+fn remote_branches_beyond_the_budget_share_lanes_named_after_them() {
     let count = u64::try_from(MAX_REMOTE_LANES).unwrap() + 3;
     let tips: Vec<CommitSummaryDto> = (0..count).map(|i| c(10 + i, &[1])).collect();
     let remote = (0..count)
@@ -753,25 +753,26 @@ fn remote_branches_beyond_the_budget_share_rows_named_after_them() {
         .iter()
         .filter(|l| l.kind == Some(LaneKind::Overflow))
         .collect();
-    // The three tips do not overlap in time: one row holds them.
+    // The three tips do not overlap in time: one lane holds them.
     assert_eq!(over.len(), 1);
-    let row = over[0];
-    assert_eq!(row.names.len(), 3);
-    assert_eq!(row.note.as_deref(), Some("3 more remote branches"));
-    assert_eq!(row.color, lane_color(&row.names[0]));
+    let shared = over[0];
+    assert_eq!(shared.names.len(), 3);
+    assert_eq!(shared.note.as_deref(), Some("3 more remote branches"));
+    assert_eq!(shared.color, lane_color(&shared.names[0]));
     // Named without the folder they share, so the bar shows what tells them apart.
     assert!(
-        row.names
+        shared
+            .names
             .iter()
             .all(|n| n.starts_with("origin/dependabot/pkg-"))
     );
-    let short: Vec<&str> = row
+    let short: Vec<&str> = shared
         .names
         .iter()
         .map(|n| n.trim_start_matches("origin/dependabot/"))
         .collect();
-    assert_eq!(row.name, short.join(", "));
-    assert_eq!(row.note.as_deref(), Some("3 more remote branches"));
+    assert_eq!(shared.name, short.join(", "));
+    assert_eq!(shared.note.as_deref(), Some("3 more remote branches"));
 }
 
 /// The size of a repository in daily use: 32 local and 18 remote branches, each with work of its
@@ -836,39 +837,39 @@ fn a_main_line_from_an_older_page_is_marked() {
 }
 
 #[test]
-fn an_overflow_row_drops_the_folder_its_branches_share() {
+fn an_overflow_lane_drops_the_folder_its_branches_share() {
     let names = |list: &[&str]| -> Vec<(String, LaneKind)> {
         list.iter()
             .map(|n| ((*n).to_owned(), LaneKind::Remote))
             .collect()
     };
-    let row = overflow_lane(&names(&[
+    let shared = overflow_lane(&names(&[
         "origin/dependabot/npm/pkg-1",
         "origin/dependabot/npm/pkg-2",
         "origin/dependabot/npm/pkg-3",
     ]));
-    assert_eq!(row.name, "pkg-1, pkg-2, pkg-3");
-    assert_eq!(row.names.len(), 3);
+    assert_eq!(shared.name, "pkg-1, pkg-2, pkg-3");
+    assert_eq!(shared.names.len(), 3);
     // Only whole folders are dropped; past three names the rest are counted.
-    let row = overflow_lane(&names(&[
+    let shared = overflow_lane(&names(&[
         "origin/feat-a",
         "origin/feat-b",
         "origin/fix/c",
         "origin/fix/d",
         "origin/e",
     ]));
-    assert_eq!(row.name, "feat-a, feat-b, fix/c +2");
-    assert_eq!(row.note.as_deref(), Some("5 more remote branches"));
+    assert_eq!(shared.name, "feat-a, feat-b, fix/c +2");
+    assert_eq!(shared.note.as_deref(), Some("5 more remote branches"));
     // One branch keeps its full name; a mix says "branches".
-    let row = overflow_lane(&[
+    let shared = overflow_lane(&[
         ("late".to_owned(), LaneKind::Local),
         ("origin/x".to_owned(), LaneKind::Remote),
     ]);
-    assert_eq!(row.name, "late, origin/x");
-    assert_eq!(row.note.as_deref(), Some("2 more branches"));
-    let row = overflow_lane(&[("a/b".to_owned(), LaneKind::Local)]);
-    assert_eq!(row.name, "a/b");
-    assert_eq!(row.note.as_deref(), Some("1 more local branch"));
+    assert_eq!(shared.name, "late, origin/x");
+    assert_eq!(shared.note.as_deref(), Some("2 more branches"));
+    let shared = overflow_lane(&[("a/b".to_owned(), LaneKind::Local)]);
+    assert_eq!(shared.name, "a/b");
+    assert_eq!(shared.note.as_deref(), Some("1 more local branch"));
 }
 
 #[test]
@@ -905,7 +906,7 @@ fn a_merged_branch_beyond_the_budget_is_not_folded() {
 }
 
 #[test]
-fn a_stash_on_a_deleted_branch_names_its_row() {
+fn a_stash_on_a_deleted_branch_names_its_lane() {
     // 3 is the tip of a deleted branch nothing merged; a stash was made on it.
     let commits = history(vec![c(1, &[]), c(2, &[1]), c(3, &[1]), c(50, &[3])]);
     let refs = RefsViewDto {

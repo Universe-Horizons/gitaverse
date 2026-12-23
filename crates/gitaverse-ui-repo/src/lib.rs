@@ -46,7 +46,7 @@ pub use crate::bridge::{NoWindow, RepoBridge, UNAVAILABLE, WindowHost, unavailab
 pub use crate::folders::folder_summary;
 pub use crate::imagination::PortImaginationFs;
 pub use crate::layout::{
-    LANE_COLORS, LayoutInput, MAX_LOCAL_LANES, MAX_MERGED_ROWS, MAX_REMOTE_LANES, author_key,
+    LANE_COLORS, LayoutInput, MAX_LOCAL_LANES, MAX_MERGED_LANES, MAX_REMOTE_LANES, author_key,
     build_snapshot, conflicted_paths, initials_of, lane_color, make_author, operation_of,
     short_ref, wip_files,
 };

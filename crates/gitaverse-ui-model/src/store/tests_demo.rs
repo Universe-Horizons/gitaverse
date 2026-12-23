@@ -8,7 +8,7 @@ use std::time::Duration;
 use gitaverse_testing::FakeClock;
 
 use crate::demo::{DEMO_NOW, lane, sha, short_sha};
-use crate::graph::{head_of, lane_commits, max_col};
+use crate::graph::{head_of, lane_commits, max_seq};
 use crate::merge::{ConflictSide, take_all};
 use crate::state::{
     AppState, ContextMenu, FileSource, Modal, PrForm, PullMode, RebaseState, SelectedFile,
@@ -475,7 +475,7 @@ fn pull_brings_in_the_remote_commit_and_replays_local_work() {
     let d = demo();
     let local = lane_commits(&d.st().commits, lane::DEVELOP)
         .into_iter()
-        .filter(|c| c.col > 17)
+        .filter(|c| c.seq > 17)
         .count();
     d.store.pull();
     d.advance(1400);
@@ -666,7 +666,7 @@ fn rebases_a_lane_onto_another() {
     let st = d.st();
     let lane = lane_commits(&st.commits, lane::MINIMAP);
     assert_eq!(lane[0].parents, ["c24"]);
-    assert!(lane[0].col > 26);
+    assert!(lane[0].seq > 26);
 }
 
 // ---------------------------------------------------------------- scripted conflict rebase
@@ -1019,7 +1019,7 @@ fn every_palette_command_runs_without_throwing() {
         d.advance(3000);
         d.store.close_all_overlays();
     }
-    assert!(max_col(&d.st().commits) >= 26);
+    assert!(max_seq(&d.st().commits) >= 26);
 }
 
 #[test]

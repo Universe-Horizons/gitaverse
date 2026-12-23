@@ -109,7 +109,7 @@ pub struct Standing {
 /// What [`History::new`] lays out.
 #[derive(Debug, Clone, Copy)]
 pub struct HistoryInput<'a> {
-    /// The loaded commits, in any order; [`Commit::col`] is their place in time.
+    /// The loaded commits, in any order; [`Commit::seq`] is their place in time.
     pub commits: &'a [Commit],
     /// Work folded into its merge commits.
     pub folds: &'a [Fold],

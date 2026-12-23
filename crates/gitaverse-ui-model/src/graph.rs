@@ -20,22 +20,21 @@ pub fn clamp_zoom(z: f64) -> f64 {
     z.clamp(MIN_ZOOM, MAX_ZOOM)
 }
 
-/// The highest column, -1 without commits (TS `maxCol`).
-pub fn max_col(commits: &[Commit]) -> i64 {
-    commits.iter().map(|c| i64::from(c.col)).max().unwrap_or(-1)
+/// The newest commit's place in time, -1 without commits (TS `maxCol`).
+pub fn max_seq(commits: &[Commit]) -> i64 {
+    commits.iter().map(|c| i64::from(c.seq)).max().unwrap_or(-1)
 }
 
-/// The column after the last commit: where new commits and the working-changes node go
-/// (TS `maxCol(commits) + 1`).
-pub fn next_col(commits: &[Commit]) -> u32 {
-    commits.iter().map(|c| c.col + 1).max().unwrap_or(0)
+/// The place in time of a new commit, after every other (TS `maxCol(commits) + 1`).
+pub fn next_seq(commits: &[Commit]) -> u32 {
+    commits.iter().map(|c| c.seq + 1).max().unwrap_or(0)
 }
 
-/// The newest commit of a lane (highest column), `None` for an empty lane (TS `headOf`).
+/// The newest commit of a lane, `None` for an empty lane (TS `headOf`).
 pub fn head_of(commits: &[Commit], lane: usize) -> Option<&Commit> {
     let mut h: Option<&Commit> = None;
     for c in commits {
-        if c.lane == lane && h.is_none_or(|h| c.col > h.col) {
+        if c.lane == lane && h.is_none_or(|h| c.seq > h.seq) {
             h = Some(c);
         }
     }
@@ -45,7 +44,7 @@ pub fn head_of(commits: &[Commit], lane: usize) -> Option<&Commit> {
 /// The commits of a lane, oldest first (TS `laneCommits`).
 pub fn lane_commits(commits: &[Commit], lane: usize) -> Vec<&Commit> {
     let mut out: Vec<&Commit> = commits.iter().filter(|c| c.lane == lane).collect();
-    out.sort_by_key(|c| c.col);
+    out.sort_by_key(|c| c.seq);
     out
 }
 
@@ -197,7 +196,7 @@ const PRIMARY_BRANCHES: [&str; 5] = ["main", "master", "trunk", "develop", "dev"
 
 /// Whether lane `l` is a main-line branch: its name is one of [`PRIMARY_BRANCHES`], or for a
 /// remote-only lane, after the remote's name (`origin/main`). A local `feature/main` is not, nor
-/// a row that branches share.
+/// a lane that branches share.
 pub(crate) fn is_main_line(l: &Lane) -> bool {
     let name = match (l.kind, l.name.split_once('/')) {
         (Some(LaneKind::Merged | LaneKind::Overflow), _) => return false,

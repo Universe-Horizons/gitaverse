@@ -62,7 +62,7 @@ pub fn snapshot() -> RepoSnapshot {
         parents: parents.iter().map(|p| oid(*p)).collect(),
         msg: msg.to_owned(),
         author: "ana@example.dev".to_owned(),
-        col: u32::try_from(n - 1).unwrap_or(0),
+        seq: u32::try_from(n - 1).unwrap_or(0),
         ts: t0 + i64::try_from(n).unwrap_or(0) * 86_400_000,
         tags: if n == 1 {
             vec!["v1.0".to_owned()]

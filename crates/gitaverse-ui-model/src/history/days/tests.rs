@@ -12,7 +12,7 @@ fn column(times: &[i64], stash: Option<usize>) -> (Vec<Commit>, History) {
         .map(|(i, ts)| Commit {
             id: format!("c{i}"),
             parents: vec![format!("c{}", i + 1)],
-            col: u32::try_from(times.len() - 1 - i).unwrap(),
+            seq: u32::try_from(times.len() - 1 - i).unwrap(),
             // The author's time plays no part.
             ts: 0,
             committed: Some(*ts),

@@ -860,7 +860,7 @@ pub struct AppState {
     // Snapshot fields.
     /// Commits (copy-on-write, [`Shared`]: copying the state does not copy the history).
     pub commits: Shared<Commit>,
-    /// The work of merged branches folded into its merge commits, by merge column
+    /// The work of merged branches folded into its merge commits, by merge
     /// (Rust addition, [`crate::fold`]); empty while "Show merged work" is on.
     pub folds: Shared<Fold>,
     /// Lanes.

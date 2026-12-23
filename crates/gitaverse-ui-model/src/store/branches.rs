@@ -7,7 +7,7 @@ use super::slice::snapshot_of;
 use super::{AppStore, RunOptions, Slot, Tick, percent};
 use crate::bridge::{CheckoutPolicy, RepoOp, ResetMode};
 use crate::demo::{files_for, lane, sha, short_sha};
-use crate::graph::{head_of, lane_commits, next_col};
+use crate::graph::{head_of, lane_commits, next_seq};
 use crate::merge::{all_resolved, no_choices};
 use crate::rebase::{plan_rebase, replay_lane};
 use crate::state::{
@@ -340,14 +340,14 @@ impl AppStore {
         let ts = self.now_ms();
         let msg = format!("Merge {src_name} into {dst_name}");
         self.mutate(&format!("merge {src_name} into {dst_name}"), |s| {
-            let col = next_col(&s.commits);
+            let seq = next_seq(&s.commits);
             s.commits.push(Commit {
                 id,
                 lane: dst,
                 parents,
                 msg,
                 author: "AR".to_owned(),
-                col,
+                seq,
                 ts,
                 ..Commit::default()
             });
@@ -491,10 +491,10 @@ impl AppStore {
             let Some(prev) = head_of(&s.commits, lane::CRLF).map(|c| c.id.clone()) else {
                 return false;
             };
-            let col = next_col(&s.commits);
+            let seq = next_seq(&s.commits);
             s.commits.push(Commit {
                 parents: vec![prev],
-                col,
+                seq,
                 committed: Some(now),
                 ..rb.pending.clone()
             });
@@ -659,12 +659,12 @@ impl AppStore {
         let picked = c.clone();
         let now = self.now_ms();
         self.mutate(&format!("cherry-pick {}", short_sha(id)), |s| {
-            let col = next_col(&s.commits);
+            let seq = next_seq(&s.commits);
             s.commits.push(Commit {
                 id: new_id,
                 lane: s.head,
                 parents: vec![h],
-                col,
+                seq,
                 tags: Vec::new(),
                 files: Some(files),
                 committed: Some(now),
@@ -703,14 +703,14 @@ impl AppStore {
                 let Some(h) = head_of(&s.commits, s.head).map(|h| h.id.clone()) else {
                     return false;
                 };
-                let col = next_col(&s.commits);
+                let seq = next_seq(&s.commits);
                 s.commits.push(Commit {
                     id: new_id,
                     lane: s.head,
                     parents: vec![h],
                     msg: format!("Revert \"{}\"", c.msg),
                     author: "AR".to_owned(),
-                    col,
+                    seq,
                     ts,
                     files: Some(files),
                     ..Commit::default()
@@ -797,7 +797,7 @@ impl AppStore {
         };
         s.commits
             .iter()
-            .filter(|c| c.lane == s.head && c.lane == target.lane && c.col > target.col)
+            .filter(|c| c.lane == s.head && c.lane == target.lane && c.seq > target.seq)
             .cloned()
             .collect()
     }

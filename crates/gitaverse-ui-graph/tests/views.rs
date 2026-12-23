@@ -240,7 +240,7 @@ fn long_history(n: u32) -> AppState {
                 .collect(),
             msg: format!("Commit {i}"),
             author: "ana".to_owned(),
-            col: i,
+            seq: i,
             ts: 1_700_000_000_000 + i64::from(i) * 3_600_000,
             ..Commit::default()
         })
@@ -263,7 +263,7 @@ fn many_lanes(lanes: u32) -> AppState {
                 .into_iter()
                 .collect(),
             msg: format!("Commit {i}"),
-            col: i,
+            seq: i,
             ts: 1_700_000_000_000 + i64::from(i) * 3_600_000,
             ..Commit::default()
         })
@@ -411,7 +411,7 @@ fn dropping_a_branch_on_another_offers_merge_rebase_and_pr(cx: &mut TestAppConte
 fn the_rows_go_from_the_newest_commit_down(cx: &mut TestAppContext) {
     let mut ui = open(cx);
     let mut commits = ui.st().commits.to_vec();
-    commits.sort_by_key(|c| std::cmp::Reverse(c.col));
+    commits.sort_by_key(|c| std::cmp::Reverse(c.seq));
     let area = ui.must("graph-canvas");
     assert_eq!(ui.must("row-wip").top(), area.top());
     let mut above = ui.must("row-wip").bottom();
@@ -558,7 +558,7 @@ fn shift_f10_opens_the_menu_of_the_selected_commit(cx: &mut TestAppContext) {
 
 // ------------------------------------------------------------------ pills
 
-/// The pill of a branch does what its row in the branch bar did.
+/// The mouse acts on a branch at its pill.
 #[gpui::test]
 fn a_pill_picks_the_newest_commit_and_opens_the_branch_menu(cx: &mut TestAppContext) {
     let mut ui = open(cx);
@@ -989,7 +989,7 @@ fn the_store_scrolls_the_graph_and_focuses_the_search(cx: &mut TestAppContext) {
         .st()
         .commits
         .iter()
-        .min_by_key(|c| c.col)
+        .min_by_key(|c| c.seq)
         .unwrap()
         .clone();
     ui.store.select(&first.id);

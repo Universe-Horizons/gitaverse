@@ -35,10 +35,10 @@ fn clamps_the_zoom() {
 #[test]
 fn finds_lane_heads_and_lane_commits() {
     let commits = commits();
-    assert_eq!(max_col(&commits), 26);
-    assert_eq!(max_col(&[]), -1);
-    assert_eq!(next_col(&commits), 27);
-    assert_eq!(next_col(&[]), 0);
+    assert_eq!(max_seq(&commits), 26);
+    assert_eq!(max_seq(&[]), -1);
+    assert_eq!(next_seq(&commits), 27);
+    assert_eq!(next_seq(&[]), 0);
     assert_eq!(head_of(&commits, 2).map(|c| c.id.as_str()), Some("c22"));
     assert!(head_of(&commits, 99).is_none());
     assert_eq!(

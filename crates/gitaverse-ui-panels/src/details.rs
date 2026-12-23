@@ -234,7 +234,7 @@ pub fn is_published(s: &AppState) -> bool {
     };
     let remote = l.remote.as_ref().and_then(|id| s.commit(id));
     let hd = head_of(&s.commits, s.head);
-    matches!((remote, hd), (Some(r), Some(h)) if r.col >= h.col)
+    matches!((remote, hd), (Some(r), Some(h)) if r.seq >= h.seq)
 }
 
 /// The notice under the options while Amend is ticked.

@@ -172,18 +172,18 @@ fn folded_shop() -> RepoSnapshot {
         .filter(|c| c.id != oid(3))
         .cloned()
         .collect();
-    let at = commits.iter().map(|c| c.col).max().unwrap_or(0) + 1;
+    let at = commits.iter().map(|c| c.seq).max().unwrap_or(0) + 1;
     commits.push(Commit {
         id: oid(5),
         lane: 0,
         parents: vec![oid(4), oid(3)],
         msg: "Merge branch 'topic'".to_owned(),
-        col: at,
+        seq: at,
         ..commits[0].clone()
     });
     let folded = Commit {
         lane: 0,
-        col: at,
+        seq: at,
         ..base
             .commits
             .iter()

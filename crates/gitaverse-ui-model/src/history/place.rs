@@ -88,7 +88,7 @@ impl<'a> Builder<'a> {
 
     pub(super) fn build(mut self) -> History {
         let mut newest_first: Vec<usize> = (0..self.input.commits.len()).collect();
-        newest_first.sort_by_key(|&pos| Reverse(self.col(pos)));
+        newest_first.sort_by_key(|&pos| Reverse(self.seq(pos)));
         self.lay_rows(&newest_first);
         self.find_strands(&newest_first);
         self.find_bases();
@@ -100,8 +100,8 @@ impl<'a> Builder<'a> {
         self.out
     }
 
-    fn col(&self, pos: usize) -> u32 {
-        self.input.commits.get(pos).map_or(0, |c| c.col)
+    fn seq(&self, pos: usize) -> u32 {
+        self.input.commits.get(pos).map_or(0, |c| c.seq)
     }
 
     fn is_shown(&self, lane: usize) -> bool {
@@ -178,7 +178,7 @@ impl<'a> Builder<'a> {
                         self.input
                             .commits
                             .get(p)
-                            .is_some_and(|parent| parent.lane == c.lane && parent.col < c.col)
+                            .is_some_and(|parent| parent.lane == c.lane && parent.seq < c.seq)
                     });
             }
             let members = start..self.out.members.len();
@@ -218,7 +218,7 @@ impl<'a> Builder<'a> {
                 };
                 if let Some(pos) = self.out.position(parent) {
                     // A broken history: a parent newer than its child.
-                    if self.col(pos) >= oldest.col {
+                    if self.seq(pos) >= oldest.seq {
                         return Base::None;
                     }
                     return self.base_at(pos);

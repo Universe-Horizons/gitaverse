@@ -526,8 +526,8 @@ fn ctrl_home_and_ctrl_end_go_to_the_newest_and_oldest_commit() {
     let k = keys();
     k.store.select("c17");
     let s = k.st();
-    let newest = s.commits.iter().max_by_key(|c| c.col).unwrap().id.clone();
-    let oldest = s.commits.iter().min_by_key(|c| c.col).unwrap().id.clone();
+    let newest = s.commits.iter().max_by_key(|c| c.seq).unwrap().id.clone();
+    let oldest = s.commits.iter().min_by_key(|c| c.seq).unwrap().id.clone();
     k.key(&KeyInput::new("Home").ctrl());
     assert_eq!(k.st().sel, Selection::Commit(newest));
     k.key(&KeyInput::new("End").ctrl());

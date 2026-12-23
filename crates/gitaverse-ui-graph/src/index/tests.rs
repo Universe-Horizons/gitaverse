@@ -28,7 +28,7 @@ pub(crate) fn synthetic(n: usize, lanes: usize) -> Vec<Commit> {
             parents,
             msg: format!("Commit {i}"),
             author: "ana".to_owned(),
-            col: u32::try_from(i).unwrap(),
+            seq: u32::try_from(i).unwrap(),
             ts: 1_700_000_000_000 + i64::try_from(i).unwrap() * 3_600_000,
             ..Commit::default()
         });

@@ -1649,7 +1649,7 @@ fn long_history(n: u64) -> RepoSnapshot {
             parents: if k == 1 { Vec::new() } else { vec![oid(k - 1)] },
             msg: format!("Commit {k}"),
             author: "ana@example.dev".to_owned(),
-            col: u32::try_from(k - 1).unwrap(),
+            seq: u32::try_from(k - 1).unwrap(),
             ..crate::types::Commit::default()
         })
         .collect();

@@ -36,7 +36,7 @@ fn a_history_is_computed_once_per_change_of_what_it_shows() {
         let newest = s.commits[0].clone();
         s.commits.push(Commit {
             id: "new".to_owned(),
-            col: 99,
+            seq: 99,
             lane: lane::MAIN,
             ..newest
         });

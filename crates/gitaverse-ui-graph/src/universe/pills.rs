@@ -1,6 +1,6 @@
-//! The pills with the names of a commit. The pill of a branch does what its row in the branch bar
-//! did: a double-click checks it out, a right-click opens its menu, and it can be dragged onto
-//! the pill of another branch, which opens the drop menu (merge, rebase, interactive rebase, pull
+//! The pills with the names of a commit. The pill of a branch is where the mouse acts on it: a
+//! double-click checks it out, a right-click opens its menu, and it can be dragged onto the pill
+//! of another branch, which opens the drop menu (merge, rebase, interactive rebase, pull
 //! request) that `gitaverse-ui-overlays` shows from `AppState::drop`.
 //!
 //! The pills are buttons for a screen reader, but no Tab stops, of which there would be dozens. The

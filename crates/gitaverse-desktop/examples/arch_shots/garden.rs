@@ -265,26 +265,26 @@ struct History {
 }
 
 impl History {
-    fn time(col: usize) -> i64 {
-        DEMO_NOW - i64::try_from(OLDER + 45 - col).unwrap() * STEP_MS
+    fn time(seq: usize) -> i64 {
+        DEMO_NOW - i64::try_from(OLDER + 45 - seq).unwrap() * STEP_MS
     }
 
     fn push(&mut self, lane: usize, msg: String, extra: Vec<String>, churn: Option<Churn>) {
-        let col = self.commits.len();
+        let seq = self.commits.len();
         // A branch starts from the newest commit of develop, or of main before that.
         let parent = self.tips[lane]
             .clone()
             .or_else(|| self.tips[DEVELOP].clone())
             .or_else(|| self.tips[MAIN].clone());
-        let id = format!("r{col}");
+        let id = format!("r{seq}");
         self.commits.push(Commit {
             id: id.clone(),
             lane,
             parents: parent.into_iter().chain(extra).collect(),
             msg,
-            author: AUTHORS[(lane * 2 + col / 4) % AUTHORS.len()].to_owned(),
-            col: u32::try_from(col).unwrap(),
-            ts: Self::time(col),
+            author: AUTHORS[(lane * 2 + seq / 4) % AUTHORS.len()].to_owned(),
+            seq: u32::try_from(seq).unwrap(),
+            ts: Self::time(seq),
             churn,
             ..Commit::default()
         });
@@ -300,15 +300,15 @@ impl History {
                 self.push(lane, msg, Vec::new(), Some(Churn { add, del, files }));
             }
             Step::Fold(lane, name, n) => {
-                let col = self.commits.len();
+                let seq = self.commits.len();
                 let folded: Vec<Commit> = (0..n)
                     .map(|k| Commit {
-                        id: format!("f{col}-{k}"),
+                        id: format!("f{seq}-{k}"),
                         lane,
                         msg: format!("Step {} of {name}", n - k),
                         author: "OH".to_owned(),
-                        col: u32::try_from(col).unwrap(),
-                        ts: Self::time(col) - 1_000,
+                        seq: u32::try_from(seq).unwrap(),
+                        ts: Self::time(seq) - 1_000,
                         churn: Some(Churn {
                             add: 40 + 17 * k as u64,
                             del: 6 * k as u64,
@@ -320,7 +320,7 @@ impl History {
                 let side = folded[0].id.clone();
                 self.push(lane, format!("Merge branch '{name}'"), vec![side], None);
                 self.folds.push(Fold {
-                    merge: format!("r{col}"),
+                    merge: format!("r{seq}"),
                     name: name.to_owned(),
                     named: true,
                     commits: folded,
@@ -557,7 +557,7 @@ pub(crate) fn fifty_branches(store: &AppStore) {
             parents: parent.into_iter().collect(),
             msg: SUMMARIES[(lane + k / LANES) % 30][0].to_owned(),
             author: AUTHORS[(lane + k / 9) % AUTHORS.len()].to_owned(),
-            col: u32::try_from(k).unwrap(),
+            seq: u32::try_from(k).unwrap(),
             ts: DEMO_NOW - i64::try_from(4 * LANES - k).unwrap() * STEP_MS / 4,
             churn: Some(Churn {
                 add: 8 + 61 * (k as u64 * 7 % 23),

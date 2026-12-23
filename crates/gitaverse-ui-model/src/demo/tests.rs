@@ -141,7 +141,7 @@ fn calendar_months_count_whole_months() {
 fn builds_27_commits_in_column_order_with_tags_bodies_and_co_authors() {
     let commits = commits();
     assert_eq!(commits.len(), 27);
-    assert!(commits.iter().enumerate().all(|(i, c)| c.col as usize == i));
+    assert!(commits.iter().enumerate().all(|(i, c)| c.seq as usize == i));
     assert_eq!(by_id("c12").tags, vec!["v0.2.0"]);
     assert_eq!(by_id("c22").co, vec!["PN"]);
     assert!(by_id("c14").body.contains("Keychain"));
