@@ -265,6 +265,12 @@ pub struct FakeState {
     pub details_calls: Vec<(String, String)>,
     /// `churn` calls: repository and commits.
     pub churn_calls: Vec<(String, Vec<String>)>,
+    /// The commits whose size can't be read: `churn` leaves them out.
+    pub churn_fails: Vec<String>,
+    /// While true, `churn` answers only once its gate in `churn_held` is opened.
+    pub hold_churn: bool,
+    /// The gates of the held sizes, in call order.
+    pub churn_held: Vec<Gate>,
     /// `diff` calls: repository, target and path.
     pub diff_calls: Vec<(String, DiffTarget, String)>,
     /// Whether each `diff` call asked for the whole diff (its `full`).
@@ -1154,6 +1160,9 @@ impl FakeBridge {
                 status_refreshes: Vec::new(),
                 details_calls: Vec::new(),
                 churn_calls: Vec::new(),
+                churn_fails: Vec::new(),
+                hold_churn: false,
+                churn_held: Vec::new(),
                 diff_calls: Vec::new(),
                 diff_full: Vec::new(),
                 credential_answers: Vec::new(),
@@ -1736,8 +1745,10 @@ impl GitBridge for FakeBridge {
         oids: Vec<String>,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<BTreeMap<String, Churn>>> {
+        let mut s = self.lock();
         let sizes = (0_u64..)
             .zip(&oids)
+            .filter(|(_, o)| !s.churn_fails.contains(o))
             .map(|(i, o)| {
                 (
                     o.clone(),
@@ -1749,10 +1760,10 @@ impl GitBridge for FakeBridge {
                 )
             })
             .collect();
-        let mut s = self.lock();
         s.token("churn", &opts);
         s.churn_calls.push((repo_id, oids));
-        ready(Ok(sizes))
+        let hold = s.hold_churn;
+        answer(hold, &mut s.churn_held, Ok(sizes))
     }
 
     fn diff(

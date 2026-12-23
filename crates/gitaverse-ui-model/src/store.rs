@@ -30,7 +30,8 @@
 //!   diff of the selected file, the details of the selected commit and the churn of each
 //!   repository (closing a tab cancels its churn; the backend cancels the rest of a closed
 //!   session). Results of cancelled loads are dropped; stale results are also still dropped by
-//!   key, as in TS.
+//!   key, as in TS. The sizes of commits near the view stop loading when the view moves on
+//!   ([`AppStore::load_sizes`]).
 //! - **Refreshes** (Rust addition). Each real repository keeps the changes not shown yet and
 //!   the loads running. A `repo.changed` is loaded at once, without a debounce of the store's
 //!   own (the core's scheduler already waits), or after the refresh or operation running. A
@@ -65,6 +66,7 @@ mod merged;
 mod profile;
 mod repos;
 mod session;
+mod sizes;
 mod slice;
 mod whats_new;
 mod worktrees;
@@ -213,6 +215,11 @@ struct Inner {
     churn_asked: HashMap<String, HashSet<String>>,
     /// The running churn load of each repository.
     churn_loads: HashMap<String, ChurnLoad>,
+    /// The commits whose size was asked for because they were near the view, by repository. They
+    /// do not count for [`CHURN_BUDGET`].
+    sizes_asked: HashMap<String, HashSet<String>>,
+    /// The running load of sizes near the view.
+    sizes: Option<sizes::NearSizes>,
     /// Cancelled by [`AppStore::dispose`]: the token of every bridge call that no newer call
     /// supersedes.
     root: CancellationToken,
@@ -540,6 +547,7 @@ impl AppStore {
             tokens.extend(inner.details_token.take());
             tokens.extend(inner.wip_stats_token.take());
             tokens.extend(inner.churn_loads.drain().map(|(_, l)| l.token));
+            tokens.extend(inner.take_sizes_token());
             tokens.extend(Self::take_folder_tokens(&mut inner));
             tokens.extend(inner.arch.take_tokens());
             tokens.extend(inner.worktree_loads.drain().map(|(_, l)| l.token));
@@ -1179,6 +1187,8 @@ mod tests_profile;
 mod tests_real;
 #[cfg(test)]
 mod tests_session;
+#[cfg(test)]
+mod tests_sizes;
 #[cfg(test)]
 mod tests_whats_new;
 #[cfg(test)]

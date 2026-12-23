@@ -877,6 +877,7 @@ impl AppStore {
             }
             let inner = &mut *guard;
             let previous = inner.churn_loads.remove(&repo_id);
+            let near = inner.sizes_asked.get(&repo_id);
             let asked = inner.churn_asked.entry(repo_id.clone()).or_default();
             if let Some(p) = &previous {
                 for id in &p.in_flight {
@@ -891,6 +892,7 @@ impl AppStore {
                     c.churn.is_none()
                         && extras.get(&c.id).is_none_or(|e| e.churn.is_none())
                         && !asked.contains(&c.id)
+                        && near.is_none_or(|near| !near.contains(&c.id))
                 })
                 .take(budget)
                 .map(|c| c.id.clone())
@@ -916,7 +918,7 @@ impl AppStore {
         }
         let me = self.me.clone();
         Box::pin(async move {
-            for (k, chunk) in chunks.into_iter().enumerate() {
+            for (k, mut chunk) in chunks.into_iter().enumerate() {
                 if token.is_cancelled() {
                     return;
                 }
@@ -933,6 +935,13 @@ impl AppStore {
                     else {
                         return;
                     };
+                    // The view may have asked for some of them meanwhile.
+                    if let Some(near) = inner.sizes_asked.get(&repo_id) {
+                        chunk.retain(|id| !near.contains(id));
+                    }
+                    if chunk.is_empty() {
+                        continue;
+                    }
                     load.in_flight.clone_from(&chunk);
                     let asked = inner.churn_asked.entry(repo_id.clone()).or_default();
                     asked.extend(chunk.iter().cloned());
@@ -989,14 +998,15 @@ impl AppStore {
         bridge: &Arc<dyn crate::bridge::GitBridge>,
         repo_id: String,
     ) -> BoxFuture<'static, ()> {
-        let load = {
+        let tokens = {
             let mut inner = self.inner();
             inner.churn_asked.remove(&repo_id);
             inner.refreshes.remove(&repo_id);
-            inner.churn_loads.remove(&repo_id)
+            let near = inner.forget_sizes(&repo_id);
+            [inner.churn_loads.remove(&repo_id).map(|l| l.token), near]
         };
-        if let Some(load) = load {
-            load.token.cancel();
+        for token in tokens.into_iter().flatten() {
+            token.cancel();
         }
         self.forget_degraded(&repo_id);
         self.forget_worktrees(&repo_id);
@@ -1007,7 +1017,7 @@ impl AppStore {
     /// `mergeIntoCommits`). It goes into the tab's [`Extras`], not its commit list: the list,
     /// shared with every published state and the graph's index, is neither copied nor
     /// re-indexed.
-    fn merge_into_extras(&self, repo_id: &str, f: impl FnOnce(&mut Extras)) {
+    pub(super) fn merge_into_extras(&self, repo_id: &str, f: impl FnOnce(&mut Extras)) {
         self.update_with_inner(|s, inner| {
             let Some(i) = s
                 .tabs

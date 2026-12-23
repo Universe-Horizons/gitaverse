@@ -19,7 +19,7 @@ use gitaverse_ui_graph::{Universe, zoom_label};
 use gitaverse_ui_model::demo::{DEMO_NOW, lane};
 use gitaverse_ui_model::graph::head_of;
 use gitaverse_ui_model::history::geometry::Scroll;
-use gitaverse_ui_model::test_support::{FakeBridge, snapshot};
+use gitaverse_ui_model::test_support::{FakeBridge, oid, snapshot};
 use gitaverse_ui_model::{
     AppState, AppStore, BranchRef, Commit, GitBridge, KeyInput, Lane, LaneKind, RepoOp,
     RightPanelMode, Selection, StoreDeps, ThemeKind, Worktree, handle_key, initial_state,
@@ -1411,4 +1411,67 @@ fn a_merge_chip_selects_the_merge_and_opens_its_folded_commits(cx: &mut TestAppC
     ui.settle();
     assert!(ui.bounds("fold-chip-c11").is_some());
     assert_eq!(ui.st().sel, Selection::Commit("w2".to_owned()));
+}
+
+/// The background load has the sizes of the newest commits only. Further down the Changes column
+/// fills once the rows rest, and a resting view asks for nothing more.
+#[gpui::test]
+fn sizes_load_for_the_rows_that_rest_on_screen(cx: &mut TestAppContext) {
+    let bridge = FakeBridge::new();
+    let commits = 2_000_u64;
+    {
+        let mut b = bridge.lock();
+        b.snap.lanes.truncate(1);
+        b.snap.refs.clear();
+        b.snap.commits = (1..=commits)
+            .map(|k| Commit {
+                id: oid(k),
+                parents: if k == 1 { Vec::new() } else { vec![oid(k - 1)] },
+                msg: format!("Commit {k}"),
+                author: "ana@example.dev".to_owned(),
+                seq: u32::try_from(k).unwrap(),
+                ts: 1_700_000_000_000 + i64::try_from(k).unwrap() * 3_600_000,
+                ..Commit::default()
+            })
+            .collect();
+    }
+    let path = bridge.lock().snap.path.clone();
+    let mut ui = open_over(cx, initial_state(true), Some(Arc::clone(&bridge)));
+    let open = ui.store.open_repository(&path);
+    ui.window.executor().spawn(open).detach();
+    ui.settle();
+    ui.wait(1_000);
+    let asked = || bridge.lock().churn_calls.len();
+    // The first screen and the one below it are among the newest.
+    let newest = asked();
+    let on_screen = |ui: &mut Ui<'_>| -> Vec<String> {
+        let ids: Vec<String> = (1..=commits).map(oid).collect();
+        ids.into_iter()
+            .filter(|id| ui.bounds(&format!("row-{id}")).is_some())
+            .collect()
+    };
+    let known = |ui: &Ui<'_>, id: &str| ui.st().loaded_churn(id).is_some();
+
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, -30_000.0, Modifiers::none());
+    ui.wait(100);
+    ui.wheel(at, -300.0, Modifiers::none());
+    ui.wait(100);
+    assert_eq!(asked(), newest, "the rows still move");
+    ui.wait(60);
+    let rows = on_screen(&mut ui);
+    assert!(rows.len() > 5 && rows.iter().all(|id| known(&ui, id)));
+    // The rows in view go first, then one screen more on each side.
+    let calls = bridge.lock().churn_calls[newest..].to_vec();
+    assert!(rows.contains(&calls[0].1[0]));
+    let all: usize = calls.iter().map(|(_, ids)| ids.len()).sum();
+    assert!(all > 2 * rows.len() && all <= 3 * (rows.len() + 1), "{all}");
+
+    // At rest nothing happens, whatever else is drawn again.
+    let settled = asked();
+    ui.move_to(at);
+    ui.store.set_window_active(true);
+    ui.settle();
+    ui.wait(1_000);
+    assert_eq!(asked(), settled);
 }

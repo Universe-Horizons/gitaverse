@@ -22,13 +22,14 @@ mod scroll;
 pub mod titles;
 
 use std::cell::Cell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gitaverse_kernel::Release;
-use gitaverse_ui_model::graph::clamp_zoom;
+use gitaverse_ui_model::graph::{churn_known, clamp_zoom};
 use gitaverse_ui_model::history::days::Clock;
 use gitaverse_ui_model::history::geometry::{HistoryLayout, Scroll, row_height};
 use gitaverse_ui_model::history::{History, Row, Standing};
@@ -94,6 +95,9 @@ const LANES_BEYOND: f64 = 2.0;
 const TEXT_GROUND_ALPHA: f32 = 0.85;
 /// Where that ground starts to fade out, of its width.
 const TEXT_GROUND_FADE: f32 = 0.8;
+
+/// The rows rest this long before the sizes that are missing near them are asked for.
+const SIZES_PAUSE: Duration = Duration::from_millis(150);
 
 /// Minutes east of UTC at a time in milliseconds since the Unix epoch.
 type OffsetMinutes = Rc<dyn Fn(i64) -> i64>;
@@ -166,6 +170,21 @@ struct ThumbDrag {
     start: gpui::Point<Pixels>,
     scroll: Scroll,
     ratio: f64,
+}
+
+/// The rows on screen: while they are the same, no size near them is looked for again.
+struct SeenRows {
+    tab: Option<String>,
+    history: Arc<History>,
+    rows: Range<usize>,
+}
+
+impl SeenRows {
+    fn is(&self, s: &AppState, history: &Arc<History>, rows: &Range<usize>) -> bool {
+        self.rows == *rows
+            && Arc::ptr_eq(&self.history, history)
+            && self.tab.as_deref() == s.active_tab().map(|t| t.id.as_str())
+    }
 }
 
 /// What the view keeps between renders that only depends on the history: the index, the
@@ -265,6 +284,9 @@ pub struct Universe {
     /// Moves the list while a pill is dragged near its top or bottom edge.
     edge: Option<Task<()>>,
     edge_speed: f64,
+    /// The rows whose sizes were looked at, and the short pause before the missing ones load.
+    seen: Option<SeenRows>,
+    sizes_pause: Option<Task<()>>,
     mailbox: Arc<Mailbox>,
     _registration: Release,
     _hooks: Task<()>,
@@ -441,6 +463,8 @@ impl Universe {
             line: None,
             edge: None,
             edge_speed: 0.0,
+            seen: None,
+            sizes_pause: None,
             mailbox,
             _registration: registration,
             _hooks: hooks_task,
@@ -722,6 +746,41 @@ impl Universe {
         if self.lane_spot.is_some_and(|spot| !spot.is_in(plan)) {
             self.leave_lane(cx);
         }
+    }
+
+    /// When other rows are on screen, stops loading the sizes that are no longer near them. Those
+    /// that are missing load once the rows rest: the background load has only the newest commits.
+    fn look_for_sizes(&mut self, s: &AppState, plan: &FramePlan, cx: &mut Context<'_, Self>) {
+        // Before the first frame the height is a guess.
+        if self.height.is_none() || s.repo.is_none() {
+            return;
+        }
+        let history = &self.cache.history;
+        let rows = plan.layout.rows_in(
+            plan.view.scroll.rows,
+            plan.view.height,
+            history.rows().len(),
+        );
+        if self.seen.as_ref().is_some_and(|l| l.is(s, history, &rows)) {
+            return;
+        }
+        let near = without_size(s, history, &rows);
+        self.seen = Some(SeenRows {
+            tab: tab_of(s),
+            history: Arc::clone(history),
+            rows,
+        });
+        let app = self.app(cx);
+        app.keep_sizes(&near);
+        self.sizes_pause = app.misses_sizes(&near).then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SIZES_PAUSE).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.sizes_pause = None;
+                    this.app(cx).load_sizes(&near);
+                });
+            })
+        });
     }
 
     fn on_wheel(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
@@ -1099,6 +1158,24 @@ impl Universe {
     }
 }
 
+/// The commits of `rows` whose size is not known, then those of one screen below and above.
+fn without_size(s: &AppState, history: &History, rows: &Range<usize>) -> Vec<String> {
+    let all = history.rows();
+    let screen = rows.len();
+    let below = rows.end..(rows.end + screen).min(all.len());
+    let above = rows.start.saturating_sub(screen)..rows.start;
+    rows.clone()
+        .chain(below)
+        .chain(above.rev())
+        .filter_map(|row| match all.get(row)? {
+            Row::Commit(pos) => s.commits.get(*pos),
+            _ => None,
+        })
+        .filter(|c| !churn_known(c, s.loaded_churn(&c.id)))
+        .map(|c| c.id.clone())
+        .collect()
+}
+
 /// The room the scrollbar of the lanes takes below the rows.
 fn lanes_bar(layout: &HistoryLayout) -> f64 {
     if layout.max_lanes_scroll() > 0.5 {
@@ -1144,6 +1221,7 @@ impl Render for Universe {
             view,
         );
         self.forget_unseen(&s, &plan, cx);
+        self.look_for_sizes(&s, &plan, cx);
 
         let hint = header::search_hint(self.width.get());
         if self.search_hint != hint {
