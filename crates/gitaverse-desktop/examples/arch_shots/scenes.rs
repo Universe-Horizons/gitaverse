@@ -930,15 +930,21 @@ fn history<D: Driver>(run: &Rc<Run>) {
     d.settle();
     d.rest();
     d.shot("history-crowded-head-dark");
+    // HEAD's row, below the working changes and the two stashes.
+    let more = d
+        .bounds_of("history-crowded-head-dark", "more-names-3")
+        .expect("names without room")
+        .center();
+    d.move_to(f32::from(more.x), f32::from(more.y));
+    d.rest();
+    d.shot("history-more-names-dark");
 }
 
-/// The middle of the graph's area.
+/// Over the summaries, halfway down the graph's area: a pointer on a name would light its branch.
 fn over_the_rows<D: Driver>(d: &mut D, state: &'static str) -> (f32, f32) {
-    let at = d
-        .bounds_of(state, "graph-area")
-        .expect("the graph's rows")
-        .center();
-    (f32::from(at.x), f32::from(at.y))
+    let area = d.bounds_of(state, "graph-area").expect("the graph's rows");
+    let x = area.left() + area.size.width * 0.2;
+    (f32::from(x), f32::from(area.center().y))
 }
 
 fn history_places<D: Driver>(run: &Rc<Run>) {
@@ -946,6 +952,9 @@ fn history_places<D: Driver>(run: &Rc<Run>) {
     let id = garden::commit_on(&d.st(), garden::BIG, 0);
     pick(&mut d, &id);
     d.shot("history-picked-dark");
+    d.theme(ThemeKind::Light);
+    d.shot("history-picked-light");
+    d.theme(ThemeKind::Dark);
     let (x, y) = over_the_rows(&mut d, "history-picked-dark");
     d.wheel(x, y, 900.0);
     d.shot("history-middle-dark");
@@ -995,6 +1004,11 @@ fn history_panes<D: Driver>(run: &Rc<Run>) {
 
 fn history_others<D: Driver>(run: &Rc<Run>) {
     let mut d = garden_window::<D>(run, Scene::HistoryOthers);
+    d.store().toggle_hidden(garden::DEVELOP);
+    d.settle();
+    d.rest();
+    d.shot("history-hidden-branch-dark");
+    d.store().toggle_hidden(garden::DEVELOP);
     garden::detach_head(d.store());
     d.settle();
     d.rest();
@@ -1003,6 +1017,12 @@ fn history_others<D: Driver>(run: &Rc<Run>) {
     d.settle();
     d.rest();
     d.shot("history-fifty-branches-dark");
+    let (x, y) = over_the_rows(&mut d, "history-fifty-branches-dark");
+    d.wheel(x, y, 900.0);
+    d.shot("history-fifty-down-dark");
+    let last = garden::commit_on(&d.st(), d.st().lanes.len() - 1, 0);
+    pick(&mut d, &last);
+    d.shot("history-fifty-picked-dark");
     garden::one_commit(d.store());
     d.settle();
     d.rest();

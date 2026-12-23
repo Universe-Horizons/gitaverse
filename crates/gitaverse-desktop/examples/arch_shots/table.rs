@@ -123,8 +123,8 @@ impl Group {
                 "The commit graph, one row per commit and one line per branch, over an invented \
                  repository with thirty lanes (garden.rs): long names, HEAD with working changes, \
                  branches ahead, behind and only local, two pull requests, a conflict, remote \
-                 branches, merges with folded work side by side, tags and stashes. Then fifty \
-                 branches at once, a single commit and a detached HEAD."
+                 branches, merges with folded work side by side, tags and stashes. Then a hidden \
+                 branch, a detached HEAD, fifty branches at once and a single commit."
             }
             Self::Panels => {
                 "The left panel, the right panel and the bottom pane over the same \
@@ -186,7 +186,7 @@ pub(crate) enum Scene {
     HistoryPointer,
     /// Narrow panes.
     HistoryPanes,
-    /// Other histories: a detached HEAD, fifty branches, a single commit.
+    /// Other histories: a hidden branch, a detached HEAD, fifty branches, a single commit.
     HistoryOthers,
     /// The panels around the graph.
     Panels,
@@ -1258,10 +1258,28 @@ pub(crate) const STATES: &[State] = &[
     ),
     zoomed(
         s(
+            "history-more-names-dark",
+            G::History,
+            S::History,
+            "The pointer on the count of the names that have no room",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
             "history-picked-dark",
             G::History,
             S::HistoryPlaces,
             "A picked commit further down, with its details",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-picked-light",
+            G::History,
+            S::HistoryPlaces,
+            "A picked commit in the light theme",
         ),
         100,
     ),
@@ -1348,6 +1366,15 @@ pub(crate) const STATES: &[State] = &[
     ),
     zoomed(
         s(
+            "history-hidden-branch-dark",
+            G::History,
+            S::HistoryOthers,
+            "develop hidden: the branches that started on it fade out",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
             "history-detached-dark",
             G::History,
             S::HistoryOthers,
@@ -1361,6 +1388,24 @@ pub(crate) const STATES: &[State] = &[
             G::History,
             S::HistoryOthers,
             "Fifty branches open at once",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-fifty-down-dark",
+            G::History,
+            S::HistoryOthers,
+            "Fifty branches further down: arrows lead to the stars out of view",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-fifty-picked-dark",
+            G::History,
+            S::HistoryOthers,
+            "Its rightmost branch picked: the lines have moved to it",
         ),
         100,
     ),
