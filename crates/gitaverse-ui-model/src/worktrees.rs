@@ -12,6 +12,7 @@ mod choose;
 mod menu;
 
 use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write as _;
 
 pub(crate) use self::choose::checked_out;
 pub use self::choose::{StartChoice, chosen_after_filter, matching_branches, step_branch};
@@ -817,7 +818,7 @@ pub fn clean_up_text(missing: &[Worktree]) -> String {
             Some(Missing::Unlinked) => "the folder is there, but no longer connected",
             _ => "the folder isn't there",
         };
-        out.push_str(&format!("\n{} ({why})", w.path));
+        let _ = write!(out, "\n{} ({why})", w.path);
     }
     out.push_str("\n\n");
     match missing.iter().filter(|w| w.branch.is_some()).count() {
@@ -840,12 +841,13 @@ pub fn clean_up_text(missing: &[Worktree]) -> String {
         });
     }
     if !unlinked.is_empty() {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "The files in {} stay, but git forgets what was staged there. To connect {} again, \
              run “git worktree repair” in the main folder instead. ",
             names(&unlinked),
             if unlinked.len() == 1 { "it" } else { "them" }
-        ));
+        );
     }
     out.push_str("This can't be undone.");
     out

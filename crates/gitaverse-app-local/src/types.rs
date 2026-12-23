@@ -833,6 +833,10 @@ pub struct WorktreeFacts {
 /// What is lost when a worktree is removed
 /// ([`WorktreeService::loss`](crate::WorktreeService::loss)). Paths are relative to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the folder"
+)]
 pub struct WorktreeLoss {
     /// The folder.
     pub path: String,

@@ -372,7 +372,7 @@ mod tests {
             })
         };
         assert!(hint(Pixels::MAX).starts_with("Message, SHA or author"));
-        let long = 6.0 * hint(Pixels::MAX).chars().count() as f32 + 20.0;
+        let long = 6.0 * f32::from(u8::try_from(hint(Pixels::MAX).chars().count()).unwrap()) + 20.0;
         assert_eq!(hint(gpui::px(long)), hint(Pixels::MAX));
         assert_eq!(hint(gpui::px(long - 1.0)), "Search");
         assert_eq!(hint(gpui::px(56.0)), "Search");

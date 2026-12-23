@@ -604,7 +604,7 @@ fn a_branch_of_another_worktree_is_not_asked_of_git() {
     });
     let held = s.st().lanes.len() - 1;
     for drop in [AppStore::merge, |st: &AppStore, src, dst| {
-        st.rebase_onto(dst, src)
+        st.rebase_onto(dst, src);
     }] {
         s.act(|st| st.set(|s| s.toasts.clear()));
         s.act(|st| drop(st, 0, held));

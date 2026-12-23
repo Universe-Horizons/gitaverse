@@ -309,6 +309,10 @@ pub struct SetAsideDto {
 /// A worktree (TS `WorktreeDto`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the folder"
+)]
 pub struct WorktreeDto {
     /// Its path.
     pub path: String,
@@ -444,6 +448,10 @@ pub struct LostFileDto {
 /// `worktree.loss` result: what goes with the folder of a worktree. Paths are relative to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the folder"
+)]
 pub struct WorktreeLossDto {
     /// Its HEAD commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]

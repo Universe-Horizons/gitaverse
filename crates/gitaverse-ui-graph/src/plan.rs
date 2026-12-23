@@ -1103,7 +1103,7 @@ impl<'a> Planner<'a> {
             .layout
             .link_path(link, shown, self.view.scroll, related && !dim);
         let fade = self.layout.fade(link, shown, self.view.scroll);
-        let meets = link.joins < link.to.row && link.joins <= shown.end && !(related && !dim);
+        let meets = link.joins < link.to.row && link.joins <= shown.end && (!related || dim);
         if path.is_empty() && fade.is_none() {
             return None;
         }

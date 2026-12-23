@@ -220,6 +220,10 @@ fn answer<T: Send + 'static>(hold: bool, held: &mut Vec<Gate>, result: T) -> Box
 /// The calls a [`FakeBridge`] received and the answers it gives (TS `FakeBridge` fields and
 /// `vi.fn` call records). Tests edit it through [`FakeBridge::lock`].
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a switch of its own that a test turns"
+)]
 pub struct FakeState {
     /// The repository every call answers with (TS `snap`).
     pub snap: RepoSnapshot,
