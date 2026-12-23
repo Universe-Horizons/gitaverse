@@ -159,6 +159,26 @@ fn staged_unstaged_and_untracked_files_are_counted_within_their_caps() {
 }
 
 #[test]
+fn a_file_with_conflicts_is_marked_and_only_on_the_unstaged_side() {
+    let iso = IsolatedGitEnv::new();
+    let repo = scenario(&iso, ScenarioName::Conflict);
+    run(|spawn| async move {
+        let b = boot(&iso, &spawn).await;
+        let snap = ok(b.service.open(&path_of(&repo), &o()).await);
+        assert_eq!(snap.conflicted, ["conflict.txt"]);
+        let id = &snap.repo_id;
+        let unstaged = ok(b.service.wip_stats(id, FileArea::Unstaged, &o()).await);
+        assert_eq!(unstaged.len(), 1, "{unstaged:?}");
+        let file = by_path(&unstaged, "conflict.txt");
+        // Its new lines are the three markers and the line of "theirs".
+        assert_eq!((file.status, file.add), (FileStatus::Copied, 4));
+        let staged = ok(b.service.wip_stats(id, FileArea::Staged, &o()).await);
+        assert!(!staged.iter().any(|f| &*f.path == "conflict.txt"));
+        b.dispose().await;
+    });
+}
+
+#[test]
 fn untracked_files_past_the_count_cap_are_reported_as_not_counted() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
