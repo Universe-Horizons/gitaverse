@@ -1439,4 +1439,28 @@ fn the_commits_of_a_missing_worktree_can_be_kept_on_a_branch() {
         s.last_toast().msg,
         "Git forgot the worktree shop-login. The commits are on kept-shop-login"
     );
+
+    // The branch is made and git then forgets nothing: the branch is named all the same.
+    s.act(AppStore::ask_clean_up_worktrees);
+    s.bridge.lock().hold = true;
+    s.act(AppStore::run_confirm_alternative);
+    {
+        let mut bridge = s.bridge.lock();
+        bridge.hold = false;
+        bridge.next_run = Some(Err(bridge_error("Git", "can't read shop-cart")));
+    }
+    let made = s.bridge.lock().held.len() - 1;
+    s.bridge.release(made);
+    s.ex.settle();
+    let toasts = s.st().toasts.clone();
+    let said: Vec<&str> = toasts
+        .iter()
+        .rev()
+        .take(2)
+        .map(|t| t.msg.as_str())
+        .collect();
+    assert_eq!(
+        said,
+        ["The commits are on kept-shop-login", "can't read shop-cart"]
+    );
 }

@@ -1533,8 +1533,8 @@ impl AppStore {
     }
 
     /// Makes git forget the missing worktrees `named` by the question, after a branch was made
-    /// for the commits and the changes that only they hold when `keep` says so. When others are missing by now,
-    /// or they stand somewhere else, it is asked again with all of them.
+    /// for the commits and the changes that only they hold when `keep` says so. When others are
+    /// missing by now, or they stand somewhere else, it is asked again with all of them.
     fn clean_up_worktrees(&self, repo_id: &str, named: Vec<Worktree>, keep: bool) {
         let Some(bridge) = self.deps.bridge.clone() else {
             return;
@@ -1602,16 +1602,22 @@ impl AppStore {
                 many => format!("Git forgot {} worktrees", many.len()),
             };
             let kept: Vec<&str> = branches.iter().map(|(name, _)| name.as_str()).collect();
-            let done = if kept.is_empty() {
-                forgot
-            } else {
+            let kept = (!kept.is_empty()).then(|| {
                 let what = clean_up_loses(&missing).unwrap_or("commits");
-                format!("{forgot}. The {what} are on {}", kept.join(", "))
+                format!("The {what} are on {}", kept.join(", "))
+            });
+            let done = match &kept {
+                Some(kept) => format!("{forgot}. {kept}"),
+                None => forgot,
             };
             let mut o = RunOptions::new("Cleaning up worktrees").done(done);
             let asked = repo_id.clone();
             o.on_fail = Some(Box::new(move |store: &AppStore, e: BridgeError| {
                 store.clean_up_failed(&asked, e);
+                // The branches were made before git was asked, and they stay.
+                if let Some(kept) = kept {
+                    store.info(kept);
+                }
             }));
             let paths = missing.into_iter().map(|w| w.path).collect();
             store.spawn(store.run_in(repo_id, RepoOp::WorktreePrune { paths }, o));
