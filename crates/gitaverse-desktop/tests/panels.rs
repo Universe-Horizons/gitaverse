@@ -385,6 +385,32 @@ fn the_graphs_header_fits_its_least_width(cx: &mut TestAppContext) {
     assert!(w.has("seg-size-lines"));
 }
 
+/// The header shows how much is loaded from a width on, and then all of it: the search box is
+/// what gets narrower.
+#[gpui::test]
+fn the_loaded_count_is_whole_or_not_there(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    let mut shown = Vec::new();
+    for width in (1400..=2100).step_by(10) {
+        w.window.simulate_resize(size(
+            px(f32::from(i16::try_from(width).unwrap())),
+            px(800.0),
+        ));
+        w.settle();
+        if w.has("loaded-count") {
+            let count = w.must("loaded-count");
+            assert!(
+                count.right() <= w.must("button-load-older-head").left(),
+                "{width}"
+            );
+            assert!(count.left() >= w.must("zoom-in").right(), "{width}");
+            shown.push(count.size.width);
+        }
+    }
+    assert!(shown.len() > 20, "{}", shown.len());
+    assert!(shown.iter().all(|width| *width == shown[0]), "{shown:?}");
+}
+
 #[gpui::test]
 fn the_toolbar_shows_every_button_in_narrow_and_wide_windows(cx: &mut TestAppContext) {
     let mut w = demo(cx);

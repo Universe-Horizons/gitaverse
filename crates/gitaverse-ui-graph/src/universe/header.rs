@@ -307,11 +307,12 @@ pub(crate) fn header(
             cx,
         ));
 
+    // It keeps its whole text: the search box is what gets narrower.
     let loaded = div()
+        .debug_selector(|| "loaded-count".to_owned())
         .flex()
+        .flex_none()
         .gap(space::PX4)
-        .min_w_0()
-        .overflow_hidden()
         .whitespace_nowrap()
         .text_size(font::CODE)
         .text_color(t.muted)
