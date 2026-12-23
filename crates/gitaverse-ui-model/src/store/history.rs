@@ -1,11 +1,14 @@
 //! The vertical history of the active tab and the keys that move through it.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::AppStore;
+use crate::demo::short_sha;
 use crate::fold::Fold;
-use crate::history::History;
+use crate::graph::matches_search;
 use crate::history::moves::Node;
+use crate::history::{History, Row};
 use crate::shared::Shared;
 use crate::state::{AppState, Selection};
 use crate::types::{Commit, Lane, Stash};
@@ -104,6 +107,46 @@ impl AppStore {
             history.oldest()
         };
         self.go_to_node(&s, target);
+    }
+
+    /// Selects the next commit below that the search finds, or above, and starts over at the end
+    /// (Enter and Shift+Enter in the search). A merge stands for the work folded into it.
+    pub fn step_match(&self, down: bool) {
+        let s = self.state();
+        let q = s.search.trim().to_lowercase();
+        if q.is_empty() {
+            return;
+        }
+        let found = |c: &Commit| matches_search(c, &q, short_sha, |a| s.author(a).name);
+        let merges: HashSet<&str> = s
+            .folds
+            .iter()
+            .filter(|f| f.commits.iter().any(found))
+            .map(|f| f.merge.as_str())
+            .collect();
+        let history = self.history(&s);
+        let rows = history.rows();
+        let n = rows.len();
+        let selected = match &s.sel {
+            Selection::Wip => rows.iter().position(|r| *r == Row::Wip),
+            Selection::Commit(id) => history
+                .position(id)
+                .or_else(|| history.position(s.drawn_id(id)))
+                .and_then(|pos| history.place(pos))
+                .map(|p| p.row),
+        };
+        // Without a row the search starts at the end it comes from.
+        let at = selected.unwrap_or(if down { n.saturating_sub(1) } else { 0 });
+        let hit = (1..=n)
+            .map(|k| if down { (at + k) % n } else { (at + n - k) % n })
+            .filter_map(|row| match rows.get(row) {
+                Some(Row::Commit(pos)) => s.commits.get(*pos),
+                _ => None,
+            })
+            .find(|c| merges.contains(c.id.as_str()) || found(c));
+        if let Some(c) = hit {
+            self.select(&c.id);
+        }
     }
 
     /// Selects what `to` finds from the selection; nothing when the selected commit is not loaded.

@@ -50,3 +50,55 @@ fn a_history_is_computed_once_per_change_of_what_it_shows() {
     store.set(|s| s.stashes.clear());
     assert!(store.history(&store.state()).rows().len() < before);
 }
+
+#[test]
+fn enter_in_the_search_walks_through_what_it_finds_and_starts_over() {
+    let store = store();
+    let selected = || match &store.state().sel {
+        Selection::Commit(id) => id.clone(),
+        Selection::Wip => String::new(),
+    };
+    store.select_wip();
+    // Without a query nothing moves.
+    store.step_match(true);
+    assert_eq!(selected(), "");
+
+    store.set(|s| s.search = " OAuth ".to_owned());
+    let s = store.state();
+    let found: Vec<String> = store
+        .history(&s)
+        .rows()
+        .iter()
+        .filter_map(|r| match r {
+            Row::Commit(pos) => s.commits.get(*pos),
+            _ => None,
+        })
+        .filter(|c| c.msg.to_lowercase().contains("oauth"))
+        .map(|c| c.id.clone())
+        .collect();
+    assert!(found.len() > 2, "{found:?}");
+    for id in found.iter().chain(found.first()) {
+        store.step_match(true);
+        assert_eq!(&selected(), id);
+    }
+    store.step_match(false);
+    assert_eq!(Some(&selected()), found.last());
+
+    // Nothing found: the selection stays.
+    store.set(|s| s.search = "no such words".to_owned());
+    store.step_match(true);
+    assert_eq!(Some(&selected()), found.last());
+}
+
+#[test]
+fn a_merge_stands_for_the_work_the_search_finds_in_it() {
+    let store = store();
+    let s = store.state();
+    let fold = s.folds.first().unwrap();
+    let folded = fold.commits.first().unwrap().msg.clone();
+    assert!(!s.commits.iter().any(|c| c.msg.contains(&folded)));
+    store.select_wip();
+    store.set(|s| s.search = folded);
+    store.step_match(true);
+    assert_eq!(store.state().sel, Selection::Commit(fold.merge.clone()));
+}

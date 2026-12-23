@@ -368,6 +368,9 @@ impl Universe {
             if matches!(ev, InputEvent::Focus | InputEvent::Blur) {
                 cx.notify();
             }
+            if let InputEvent::PressEnter { shift, .. } = ev {
+                this.store.read(cx).store().step_match(!shift);
+            }
             if matches!(ev, InputEvent::Change) {
                 let value = input.read(cx).value().to_string();
                 let app = Arc::clone(this.store.read(cx).store());
