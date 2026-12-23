@@ -391,8 +391,9 @@ impl AppStore {
         }
         self.spawn(self.load_layers(repo_id.to_owned()));
         self.spawn(self.load_churn(repo_id.to_owned()));
+        // A tab in the background needs the list too: it says whether the tab is a worktree's.
+        self.load_worktrees(repo_id, if active { Counts::All } else { Counts::None });
         if active {
-            self.load_worktrees(repo_id, Counts::All);
             self.scroll_to(&Selection::Wip);
         }
     }

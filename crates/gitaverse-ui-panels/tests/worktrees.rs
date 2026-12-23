@@ -10,7 +10,7 @@ use std::sync::Arc;
 use common::{Fixture, bounds, click, press, settle, shown, tab};
 use gitaverse_ui_model::demo::lane;
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error, snapshot};
-use gitaverse_ui_model::worktrees::WORKTREES_SECTION;
+use gitaverse_ui_model::worktrees::MAIN_FOLDER_SECTION;
 use gitaverse_ui_model::{Modal, RepoSnapshot, ThemeKind, Worktree};
 use gitaverse_ui_panels::LeftPanel;
 use gitaverse_ui_theme::StoreHandle;
@@ -138,7 +138,7 @@ fn with_one_folder_a_line_says_what_it_is_for(cx: &mut TestAppContext) {
     let top = |window: &mut VisualTestContext, id| bounds(window, id).unwrap().top();
     assert!(top(window, "sec-Worktrees") < top(window, "sec-Local"));
     click(window, "sec-Worktrees");
-    assert_eq!(f.state().collapsed.get(WORKTREES_SECTION), Some(&false));
+    assert_eq!(f.state().collapsed.get(MAIN_FOLDER_SECTION), Some(&false));
     assert!(shown(window, "left-note"));
     assert!(shown(window, &format!("tree-row-wt:{SHOP}")));
     for way in ["icon-button-sec-action-Worktrees", "left-link"] {
@@ -157,7 +157,7 @@ fn with_one_folder_a_line_says_what_it_is_for(cx: &mut TestAppContext) {
     f.store.close_modal();
     window.run_until_parked();
     click(window, "sec-Worktrees");
-    assert_eq!(f.state().collapsed.get(WORKTREES_SECTION), Some(&true));
+    assert_eq!(f.state().collapsed.get(MAIN_FOLDER_SECTION), Some(&true));
     assert!(!shown(window, "left-note"));
 }
 
@@ -343,12 +343,45 @@ fn a_removed_worktree_says_so_and_opens_the_main_folder(cx: &mut TestAppContext)
         s.summary = String::new();
         true
     });
-    click(window, "button-banner-open-main");
+    click(window, "button-banner-open");
     settle(window, &f);
     let s = f.state();
     assert_eq!(s.active_tab().unwrap().name, "shop");
     assert_eq!(s.tabs.len(), 1);
     assert!(!shown(window, "banner"));
+}
+
+#[gpui::test]
+fn a_moved_worktree_says_where_it_is_and_opens_there(cx: &mut TestAppContext) {
+    const MOVED: &str = "/code/work/login";
+    let (f, window) = shop(cx, &two());
+    click(window, &login_row());
+    settle(window, &f);
+    {
+        let bridge = f.bridge();
+        let mut b = bridge.lock();
+        b.worktrees.gone.push(LOGIN.to_owned());
+        let moved = (LOGIN.to_owned(), MOVED.to_owned());
+        b.worktrees.moved.extend([moved]);
+        let gone = || bridge_error("Io", "Working directory not found");
+        b.worktrees.lists.insert("r2".to_owned(), Err(gone()));
+        b.next_refreshes = [Err(gone()), Err(gone())].into();
+    }
+    f.bridge().emit_changed("r2");
+    settle(window, &f);
+    assert!(shown(window, "banner"));
+    let snap = RepoSnapshot {
+        repo_id: "r9".to_owned(),
+        path: MOVED.to_owned(),
+        name: "login".to_owned(),
+        ..snapshot()
+    };
+    let opened = Ok(snap);
+    let bridge = f.bridge();
+    bridge.lock().open_by_path.insert(MOVED.to_owned(), opened);
+    click(window, "button-banner-open");
+    settle(window, &f);
+    assert_eq!(f.state().active_tab().unwrap().path.as_deref(), Some(MOVED));
 }
 
 #[gpui::test]

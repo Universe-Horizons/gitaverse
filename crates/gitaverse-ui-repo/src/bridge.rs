@@ -791,6 +791,16 @@ impl GitBridge for RepoBridge {
         })
     }
 
+    fn worktree_moved(
+        &self,
+        was: Worktree,
+        main: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Option<String>> {
+        let files = lock(&self.inner.files).clone();
+        Box::pin(async move { crate::service::moved_to(files?.as_ref(), &was, &main, &opts).await })
+    }
+
     fn free_folder(
         &self,
         path: String,

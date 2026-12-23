@@ -93,8 +93,8 @@ impl Render for RebaseBanner {
                     .text_size(font::BODY)
                     .child(removed.title.clone())
                     .into_any_element();
-                let open = removed.main.map(|(name, path)| {
-                    Button::new("banner-open-main", format!("Open {name}"))
+                let open = removed.open.map(|(label, path)| {
+                    Button::new("banner-open", label)
                         .medium()
                         .on_click(move |_, _, _| store.open_worktree(&path))
                 });

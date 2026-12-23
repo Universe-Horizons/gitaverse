@@ -1052,7 +1052,8 @@ pub struct AppState {
     /// The bottom pane's chosen height; `None` for the automatic one (Rust addition).
     pub bottom_height: Option<f32>,
     /// Collapsed left-panel sections by title; the worktrees' under
-    /// [`WORKTREES_SECTION`](crate::worktrees::WORKTREES_SECTION).
+    /// [`WORKTREES_SECTION`](crate::worktrees::WORKTREES_SECTION) and
+    /// [`MAIN_FOLDER_SECTION`](crate::worktrees::MAIN_FOLDER_SECTION).
     pub collapsed: BTreeMap<String, bool>,
     /// Left-panel filter.
     pub filter: String,

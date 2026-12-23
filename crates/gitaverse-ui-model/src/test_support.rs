@@ -713,6 +713,8 @@ pub struct FakeWorktrees {
     pub occupied: Vec<String>,
     /// The folders that `worktree_gone` finds gone.
     pub gone: Vec<String>,
+    /// The folders that worktrees were moved to, by their old one.
+    pub moved: BTreeMap<String, String>,
     /// `worktree_gone` calls: the folders.
     pub gone_calls: Vec<String>,
 }
@@ -1845,6 +1847,17 @@ impl GitBridge for FakeBridge {
         let gone = s.worktrees.gone.contains(&path);
         s.worktrees.gone_calls.push(path);
         ready(gone)
+    }
+
+    fn worktree_moved(
+        &self,
+        was: Worktree,
+        _main: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Option<String>> {
+        let mut s = self.lock();
+        s.token("worktree_moved", &opts);
+        ready(s.worktrees.moved.get(&was.path).cloned())
     }
 
     fn free_folder(

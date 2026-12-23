@@ -450,24 +450,31 @@ pub struct RemovedBanner {
     pub title: String,
     /// What can still be done in the tab.
     pub detail: &'static str,
-    /// The name and the path of the main folder, when it can be opened.
-    pub main: Option<(String, String)>,
+    /// The button and the folder it opens: where the worktree is now when it was moved, else the
+    /// main folder, when it can be opened.
+    pub open: Option<(String, String)>,
 }
 
 fn removed_banner(s: &AppState) -> Option<RemovedBanner> {
     let list = s.active_worktrees()?;
     let typed = !s.summary.trim().is_empty() || !s.desc.trim().is_empty();
+    let removed = list.removed.as_ref()?;
+    let moved = removed
+        .moved_to
+        .clone()
+        .map(|to| ("Open it".to_owned(), to));
     Some(RemovedBanner {
-        title: list.removed.as_ref()?.removed_words(),
+        title: removed.removed_words(),
         detail: if typed {
             "What you see is how it was before. Your commit message is still here: copy it before you \
              close this tab."
         } else {
             "What you see is how it was before. This tab closes when you go to another one."
         },
-        main: list
-            .main_to_open()
-            .map(|w| (w.name().to_owned(), w.path.clone())),
+        open: moved.or_else(|| {
+            let main = list.main_to_open()?;
+            Some((format!("Open {}", main.name()), main.path.clone()))
+        }),
     })
 }
 

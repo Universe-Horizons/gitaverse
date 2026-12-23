@@ -418,7 +418,8 @@ fn clean_up_lists_the_missing_ones_and_leaves_locked_ones() {
     let text = clean_up_text(&missing);
     assert_eq!(
         text,
-        "Git forgets this worktree; no file is deleted.\n\n/wt/a\n\nThe branch stays. If its \
+        "Git forgets this worktree; no file is deleted.\n\n/wt/a (the folder isn't \
+         there)\n\nThe branch stays. If its \
          disk isn't connected, connect it first. If you moved the folder, run “git worktree \
          repair” in it instead. This can't be undone."
     );
@@ -426,8 +427,12 @@ fn clean_up_lists_the_missing_ones_and_leaves_locked_ones() {
     w.list[2].locked = false;
     let missing: Vec<Worktree> = w.to_clean_up().cloned().collect();
     let text = clean_up_text(&missing);
-    assert!(text.contains("\n/wt/a\n/wt/b\n"), "{text}");
+    assert!(
+        text.contains("\n/wt/a (the folder isn't there)\n/wt/b (the folder isn't there)\n"),
+        "{text}"
+    );
     assert!(text.contains("The branches stay."), "{text}");
+    assert!(!text.contains("main folder"), "{text}");
     assert_eq!(clean_up_title(&missing), "Clean up missing worktrees?");
 }
 
@@ -637,9 +642,9 @@ fn cleaning_up_names_the_commits_that_would_be_lost() {
         ]
     );
     assert_eq!(with_loose_commits(&some).count(), 2);
-    assert_eq!(kept_branch_name(&some[0], &[]), "kept-b");
+    assert_eq!(kept_branch_name(&some[0], "", &[]), "kept-b");
     assert_eq!(
-        kept_branch_name(&some[0], &files(&["kept-b", "kept-b-2"])),
+        kept_branch_name(&some[0], "", &files(&["kept-b", "kept-b-2"])),
         "kept-b-3"
     );
 }
@@ -675,13 +680,17 @@ fn a_folder_that_is_a_link_or_lost_its_connection_says_so() {
 #[test]
 fn from_a_removed_folder_the_others_can_only_be_looked_at() {
     let mut w = list(&["/code/shop-cart", "/code/shop-login"]);
-    assert!(w.without_own().is_none(), "the main folder is the project");
+    assert!(
+        w.without_own(None).is_none(),
+        "the main folder is the project"
+    );
     w.list[0].is_current = false;
     w.list[1].is_current = true;
     let own = w.list[1].path.clone();
-    let gone = w.without_own().unwrap();
+    let gone = w.without_own(None).unwrap();
     assert_eq!(gone.own_path(), Some(own.as_str()));
     assert!(gone.at(&own).is_none());
+    assert_eq!(gone.list.len(), 2);
     let off: Vec<&str> = gone
         .menu("/code/shop-login")
         .into_iter()
@@ -749,5 +758,152 @@ fn a_name_that_clashes_with_a_group_of_branches_is_named() {
     assert_eq!(
         errors[&WorktreeField::Branch],
         "topic can't be used, because the branch topic/one exists."
+    );
+}
+
+#[test]
+fn cleaning_up_a_folder_that_was_cut_off_says_how_to_connect_it() {
+    let missing = |path: &str, why| Worktree {
+        missing: Some(why),
+        ..row(path, "x")
+    };
+    let cut = missing("/wt/cut", Missing::Unlinked);
+    let text = clean_up_text(std::slice::from_ref(&cut));
+    assert_eq!(
+        text,
+        "Git forgets this worktree; no file is deleted.\n\n/wt/cut (the folder is there, but no \
+         longer connected)\n\nThe branch stays. The files in cut stay, but git forgets what was \
+         staged there. To connect it again, run “git worktree repair” in the main folder \
+         instead. This can't be undone."
+    );
+    let text = clean_up_text(&[missing("/wt/gone", Missing::NoFolder), cut]);
+    assert!(text.contains("connect it first"), "{text}");
+    assert!(text.contains("The files in cut stay"), "{text}");
+}
+
+fn set_aside(names: &[&str]) -> SetAside {
+    SetAside {
+        commit: format!("c-{}", names.join("-")),
+        files: files(names),
+    }
+}
+
+#[test]
+fn changes_that_git_set_aside_are_lost_files() {
+    let loss = WorktreeLoss {
+        operation: OperationKind::Rebase,
+        set_aside: vec![set_aside(&["cart.txt", "tax.txt"])],
+        ..WorktreeLoss::default()
+    };
+    let q = asking(loss.clone());
+    assert_eq!(
+        q.lost(),
+        [
+            "2 changed files that the rebase set aside: cart.txt, tax.txt",
+            "The rebase in progress"
+        ]
+    );
+    assert!(q.loses());
+    assert_eq!(q.button(), "Lose the changes and remove");
+    // They are not in the folder: git removes it without force.
+    assert!(!loss.needs_force());
+    let before = WorktreeLoss {
+        set_aside: Vec::new(),
+        ..loss.clone()
+    };
+    assert!(loss.covers(&before, false));
+    assert!(!before.covers(&loss, false));
+    // Without its folder nobody knows which operation it was.
+    let missing = asking(WorktreeLoss {
+        missing: true,
+        operation: OperationKind::None,
+        ..loss
+    });
+    assert_eq!(
+        missing.lost(),
+        ["2 changed files that git set aside: cart.txt, tax.txt"]
+    );
+}
+
+#[test]
+fn cleaning_up_names_the_changes_that_git_set_aside() {
+    let mut w = Worktree {
+        missing: Some(Missing::NoFolder),
+        loose_commits: Some(0),
+        set_aside: vec![set_aside(&["cart.txt"])],
+        ..row("/wt/a", "")
+    };
+    assert_eq!(
+        clean_up_lost(std::slice::from_ref(&w)),
+        ["1 changed file of a that git set aside: cart.txt"]
+    );
+    assert_eq!(clean_up_loses(std::slice::from_ref(&w)), Some("changes"));
+    w.loose_commits = Some(1);
+    assert_eq!(
+        clean_up_loses(std::slice::from_ref(&w)),
+        Some("commits and changes")
+    );
+    w.set_aside.clear();
+    w.loose_commits = Some(0);
+    assert_eq!(clean_up_loses(std::slice::from_ref(&w)), None);
+    w.set_aside_unread = true;
+    assert_eq!(
+        clean_up_lost(std::slice::from_ref(&w)),
+        ["Perhaps changes of a that git set aside: they can't be read"]
+    );
+}
+
+#[test]
+fn git_settings_of_one_worktree_are_named() {
+    let own = WorktreeLoss {
+        own_config: true,
+        ..WorktreeLoss::default()
+    };
+    let q = asking(own.clone());
+    assert_eq!(q.lost(), ["Git settings of this worktree only"]);
+    assert!(q.loses());
+    assert!(!WorktreeLoss::default().covers(&own, false));
+}
+
+#[test]
+fn a_folder_of_another_repository_or_without_permission_stays() {
+    for (why, words) in [
+        (
+            Missing::Foreign,
+            "This folder belongs to another repository now",
+        ),
+        (Missing::Unreadable, "This folder can't be read"),
+    ] {
+        let mut w = row("/code/login", "feature/login");
+        w.missing = Some(why);
+        assert!(!w.is_forgettable());
+        assert_eq!(w.why_not_open(), Some(words));
+        assert_eq!(w.why_not_remove(), Some(words));
+    }
+}
+
+#[test]
+fn a_worktree_in_another_folder_is_moved_and_not_removed() {
+    let before = Worktrees::new(vec![
+        main_row("/code/shop"),
+        row("/code/a", "topic"),
+        row("/code/b", "fix"),
+        row("/code/c", ""),
+    ]);
+    let now = Worktrees::new(vec![
+        main_row("/code/shop"),
+        row("/code/moved", "topic"),
+        row("/code/other", "new"),
+        row("/code/loose", ""),
+    ]);
+    let gone = now.gone_since(&before);
+    let words: Vec<String> = gone.iter().map(Worktree::removed_words).collect();
+    assert_eq!(
+        words,
+        [
+            "The worktree a is now in /code/moved",
+            "The worktree b was removed",
+            "The worktree c is now in /code/loose",
+        ]
     );
 }

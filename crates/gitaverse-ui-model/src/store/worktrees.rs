@@ -3,9 +3,10 @@
 //!
 //! The list is read apart from the snapshot, so it can neither delay nor break the repository;
 //! when it can't be read there is none. The changes of the other worktrees are counted after
-//! it, two at a time: when the list is first shown, after an operation on worktrees and when
-//! the window gets the focus back, not at every change of a file. A list that is read again
-//! meanwhile (an agent that commits all the time) adds to the count and never starts it over.
+//! it, two at a time: when the list is first shown, after an operation on worktrees, when the
+//! window gets the focus back and when a tab is shown again after its repository or one of its
+//! worktrees changed, not at every change of a file. A list that is read again meanwhile (an
+//! agent that commits all the time) adds to the count and never starts it over.
 //!
 //! Removing one deletes its folder, so the question names what is lost
 //! ([`RemoveWorktree`](crate::RemoveWorktree)), what is there is read again right before the
@@ -27,8 +28,8 @@ use crate::state::{
 use crate::worktrees::{
     NewWorktree, RemoveStage, RemoveWorktree, WORKTREES_SECTION, Worktree, WorktreeAction,
     WorktreeField, WorktreeLoss, WorktreeMenu, Worktrees, checked_out, chosen_after_filter,
-    clean_up_lost, clean_up_text, clean_up_title, folder_in, kept_branch_name, matching_branches,
-    step_branch, suggested_folder, with_loose_commits,
+    clean_up_loses, clean_up_lost, clean_up_text, clean_up_title, folder_in, kept_branch_name,
+    matching_branches, step_branch, suggested_folder, with_loose_commits,
 };
 
 /// Worktrees whose changes are counted at once.
@@ -39,8 +40,10 @@ const IN_DEMO: &str = "Worktrees need a real repository — this is the demo rep
 const FOLDER_TAKEN: &str = "There is already something in this place. Choose another folder.";
 
 /// Which worktrees have their changes counted after the list is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Counts {
+    /// None: a tab in the background, which counts them when it is shown.
+    None,
     /// Those that were never counted.
     New,
     /// All of them.
@@ -117,9 +120,12 @@ impl AppStore {
             }
             // What the replaced read still had to count is counted by this one.
             let counts = match inner.worktree_loads.get(repo_id) {
-                Some(l) if l.counts == Counts::All => Counts::All,
-                _ => counts,
+                Some(l) => counts.max(l.counts),
+                None => counts,
             };
+            if counts == Counts::None {
+                inner.worktrees_stale.insert(repo_id.to_owned());
+            }
             let load = WorktreeLoad {
                 token: token.clone(),
                 counts,
@@ -250,6 +256,7 @@ impl AppStore {
     /// when its tab is shown. This follows the event itself: a snapshot that already shows the
     /// change says nothing about the worktrees.
     pub(super) fn worktrees_changed(&self, repo_id: &str, areas: ChangedAreas) {
+        self.sisters_stale(repo_id);
         if !areas.intersects(ChangedAreas::REFS.union(ChangedAreas::HEAD)) {
             return;
         }
@@ -261,8 +268,24 @@ impl AppStore {
         }
     }
 
+    /// The other tabs of the repository show how many files are changed in the folder of
+    /// `repo_id`: they count again when they are shown.
+    fn sisters_stale(&self, repo_id: &str) {
+        let s = self.state();
+        let Some(own) = s.worktrees.get(repo_id).and_then(|list| list.own_path()) else {
+            return;
+        };
+        let front = s.active_tab().and_then(|t| t.repo_id.as_deref());
+        let sisters = s.worktrees.iter().filter(|(id, list)| {
+            *id != repo_id && Some(id.as_str()) != front && list.at(own).is_some()
+        });
+        let sisters: Vec<String> = sisters.map(|(id, _)| id.clone()).collect();
+        self.inner().worktrees_stale.extend(sisters);
+    }
+
     /// Reads the worktrees of `repo_id` when its tab shows, unless they are known and did not
-    /// change since.
+    /// change since. The changes in all of them are counted then: while the tab was behind
+    /// another one, a commit there may have made every number old.
     pub(super) fn load_worktrees_once(&self, repo_id: &str) {
         let known = self.state().worktrees.contains_key(repo_id);
         let (loading, stale) = {
@@ -273,8 +296,7 @@ impl AppStore {
             )
         };
         if stale || !(known || loading) {
-            // The changes of one that was never read are all new.
-            self.load_worktrees(repo_id, Counts::New);
+            self.load_worktrees(repo_id, Counts::All);
         }
     }
 
@@ -309,15 +331,14 @@ impl AppStore {
             .list
             .iter()
             .filter(|w| !w.is_current && !w.is_bare && w.missing.is_none())
-            .filter(|w| counts == Counts::All || w.changes.is_none())
+            .filter(|w| match counts {
+                Counts::None => false,
+                Counts::New => w.changes.is_none(),
+                Counts::All => true,
+            })
             .map(|w| w.path.clone())
             .collect();
-        let gone: Vec<Worktree> = before
-            .iter()
-            .flat_map(|b| &b.list)
-            .filter(|w| list.at(&w.path).is_none())
-            .cloned()
-            .collect();
+        let gone = before.as_ref().map(|b| list.gone_since(b));
         self.update(|s| {
             if before.as_deref() == Some(&list) {
                 return false;
@@ -325,8 +346,8 @@ impl AppStore {
             s.worktrees.insert(repo_id.to_owned(), Arc::new(list));
             true
         });
-        for w in &gone {
-            self.close_removed(w);
+        for w in gone.iter().flatten() {
+            self.close_removed(repo_id, w);
         }
         todo
     }
@@ -350,22 +371,27 @@ impl AppStore {
         });
     }
 
-    /// Closes the tabs of a worktree that was removed elsewhere (a terminal, an Undo) and says
-    /// so. A tab with an unused commit message stays, so that its text can still be copied.
-    fn close_removed(&self, w: &Worktree) {
+    /// Closes the tabs of a worktree that was removed elsewhere (a terminal, an Undo) or moved,
+    /// and says so; `repo_id` is a repository that lists the others. A tab with an unused commit
+    /// message stays, so that its text can still be copied.
+    fn close_removed(&self, repo_id: &str, w: &Worktree) {
         if self.has_unsaved_message(&w.path) || self.is_shown(&w.path) {
             return;
         }
         let (closed, wait) = self.close_folder_tabs(&w.path);
         self.spawn(wait);
         if closed.iter().any(|c| c.tab.kind == TabKind::Repo) {
-            self.toast(
-                format!(
-                    "The worktree {} was removed, so its tab is closed",
-                    w.name()
-                ),
-                ToastOptions::with_icon("info"),
-            );
+            let said = format!("{}, so its tab is closed", w.removed_words());
+            let mut options = ToastOptions::with_icon("info");
+            if let Some(to) = w.moved_to.clone() {
+                let repo_id = repo_id.to_owned();
+                let open = self.callback(move |store| store.open_worktree_of(&repo_id, &to));
+                options = options.and_ms(9000).and_actions(vec![ToastAction {
+                    label: "Open it".to_owned(),
+                    run: open,
+                }]);
+            }
+            self.toast(said, options);
         }
     }
 
@@ -390,26 +416,31 @@ impl AppStore {
         if list.removed.is_some() {
             return ready(true);
         }
-        let Some(path) = list.own_path().filter(|_| list.without_own().is_some()) else {
+        let Some(own) = list.list.iter().find(|w| w.is_current && !w.is_main) else {
             return ready(false);
         };
-        let gone = bridge.worktree_gone(path.to_owned(), self.call_options());
+        let gone = bridge.worktree_gone(own.path.clone(), self.call_options());
+        // The repository can't be asked from here any more, so the main folder's files are.
+        let main = list.list.iter().find(|w| w.is_main);
+        let main = main.map_or_else(String::new, |w| w.path.clone());
+        let moved = bridge.worktree_moved(own.clone(), main, self.call_options());
         let repo_id = repo_id.to_owned();
         let me = self.me.clone();
         Box::pin(async move {
             if !gone.await {
                 return false;
             }
+            let moved_to = moved.await;
             if let Some(store) = me.upgrade() {
-                store.show_removed(&repo_id);
+                store.show_removed(&repo_id, moved_to);
             }
             true
         })
     }
 
-    fn show_removed(&self, repo_id: &str) {
+    fn show_removed(&self, repo_id: &str, moved_to: Option<String>) {
         let shown = self.state().worktrees.get(repo_id).cloned();
-        let Some(next) = shown.and_then(|l| l.without_own()) else {
+        let Some(next) = shown.and_then(|l| l.without_own(moved_to)) else {
             return;
         };
         self.stop_worktrees(repo_id);
@@ -424,8 +455,10 @@ impl AppStore {
     /// Closes the tabs behind the one in front whose own worktree was removed.
     pub(super) fn close_removed_tabs(&self) {
         let lists = self.state().worktrees.clone();
-        for removed in lists.values().filter_map(|l| l.removed.as_ref()) {
-            self.close_removed(removed);
+        for (repo_id, list) in &lists {
+            if let Some(removed) = &list.removed {
+                self.close_removed(repo_id, removed);
+            }
         }
     }
 
@@ -450,9 +483,12 @@ impl AppStore {
                     return false;
                 };
                 let mut next = Worktrees::clone(shown);
-                let Some(row) = next.removed.take() else {
+                let Some(mut row) = next.removed.take() else {
                     return false;
                 };
+                if let Some(to) = row.moved_to.take() {
+                    next.list.retain(|w| w.path != to);
+                }
                 next.list.push(row);
                 *shown = Arc::new(Worktrees::new(next.list));
                 true
@@ -1478,20 +1514,18 @@ impl AppStore {
             let (repo_id, named) = (repo_id.to_owned(), missing.to_vec());
             self.callback(move |store| store.clean_up_worktrees(&repo_id, named.clone(), keep))
         };
-        let loses = with_loose_commits(missing).next().is_some();
+        let loses = clean_up_loses(missing);
+        let can_keep = with_loose_commits(missing).next().is_some()
+            || missing.iter().any(|w| !w.set_aside.is_empty());
         self.confirm(Confirm {
             title: clean_up_title(missing).to_owned(),
             body: clean_up_text(missing),
             lost: clean_up_lost(missing),
-            label: if loses {
-                "Lose the commits".to_owned()
-            } else {
-                "Clean up".to_owned()
-            },
-            danger: loses,
+            label: loses.map_or("Clean up".to_owned(), |what| format!("Lose the {what}")),
+            danger: loses.is_some(),
             undoable: false,
             run: answer(false),
-            alternative: loses.then(|| Alternative {
+            alternative: can_keep.then(|| Alternative {
                 label: "Keep on a branch".to_owned(),
                 run: answer(true),
             }),
@@ -1499,7 +1533,7 @@ impl AppStore {
     }
 
     /// Makes git forget the missing worktrees `named` by the question, after a branch was made
-    /// for the commits that only they hold when `keep` says so. When others are missing by now,
+    /// for the commits and the changes that only they hold when `keep` says so. When others are missing by now,
     /// or they stand somewhere else, it is asked again with all of them.
     fn clean_up_worktrees(&self, repo_id: &str, named: Vec<Worktree>, keep: bool) {
         let Some(bridge) = self.deps.bridge.clone() else {
@@ -1525,7 +1559,12 @@ impl AppStore {
                 let missing: Vec<Worktree> = now.to_clean_up().cloned().collect();
                 let all_named = missing.iter().all(|w| {
                     named.iter().any(|n| {
-                        n.path == w.path && n.head == w.head && n.loose_commits == w.loose_commits
+                        n.path == w.path
+                            && n.missing == w.missing
+                            && n.head == w.head
+                            && n.loose_commits == w.loose_commits
+                            && n.set_aside == w.set_aside
+                            && n.set_aside_unread == w.set_aside_unread
                     })
                 });
                 if missing.is_empty() || !all_named {
@@ -1566,7 +1605,8 @@ impl AppStore {
             let done = if kept.is_empty() {
                 forgot
             } else {
-                format!("{forgot}. The commits are on {}", kept.join(", "))
+                let what = clean_up_loses(&missing).unwrap_or("commits");
+                format!("{forgot}. The {what} are on {}", kept.join(", "))
             };
             let mut o = RunOptions::new("Cleaning up worktrees").done(done);
             let asked = repo_id.clone();
@@ -1602,8 +1642,8 @@ impl AppStore {
         });
     }
 
-    /// A new branch, with the commit it is made at, for each of `missing` whose commits nothing
-    /// else holds.
+    /// The new branches, each with the commit it is made at, for the commits and the changes set
+    /// aside that only `missing` hold.
     fn branches_to_keep(&self, repo_id: &str, missing: &[Worktree]) -> Vec<(String, String)> {
         let s = self.state();
         let in_front = s.active_tab().and_then(|t| t.repo_id.as_deref()) == Some(repo_id);
@@ -1614,11 +1654,18 @@ impl AppStore {
             .flat_map(|r| &r.branches)
             .map(|b| b.name.clone())
             .collect();
-        with_loose_commits(missing)
-            .map(|w| {
-                let name = kept_branch_name(w, &taken);
+        let commits =
+            with_loose_commits(missing).map(|w| (w, "", w.head.clone().unwrap_or_default()));
+        let changes = missing.iter().flat_map(|w| {
+            let each = w.set_aside.iter();
+            each.map(move |s| (w, "-changes", s.commit.clone()))
+        });
+        commits
+            .chain(changes)
+            .map(|(w, what, at)| {
+                let name = kept_branch_name(w, what, &taken);
                 taken.push(name.clone());
-                (name, w.head.clone().unwrap_or_default())
+                (name, at)
             })
             .collect()
     }

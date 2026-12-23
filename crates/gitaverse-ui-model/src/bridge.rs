@@ -1065,6 +1065,18 @@ pub trait GitBridge: Send + Sync {
         let _ = (path, opts);
         Box::pin(std::future::ready(false))
     }
+    /// Where the worktree `was`, which is gone from its folder, is now; `None` when it was
+    /// removed, or when that can't be told. `main` is the main folder, which knows its worktrees
+    /// (Rust addition, F-066).
+    fn worktree_moved(
+        &self,
+        was: Worktree,
+        main: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Option<String>> {
+        let _ = (was, main, opts);
+        Box::pin(std::future::ready(None))
+    }
     /// `path` when nothing is there and it is not one of `taken`, else the first of `path-2`,
     /// `path-3`, ... that is free (Rust addition, F-066).
     fn free_folder(

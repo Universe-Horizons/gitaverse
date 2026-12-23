@@ -26,6 +26,7 @@ use crate::state::{
 use crate::store::{AppStore, StoreDeps};
 use crate::test_support::{FakeBridge, FakeState, ManualExecutor, bridge_error, oid, snapshot};
 use crate::types::FileStatus;
+use crate::worktrees::Worktree;
 
 const SHOP: &str = "/home/ana/code/shop";
 const NOTES: &str = "/home/ana/code/notes";
@@ -538,6 +539,41 @@ fn a_restore_that_changes_nothing_writes_nothing() {
     assert_eq!(w.store.capture_session(), saved);
     w.advance(2000);
     assert_eq!(w.saves(), 0);
+}
+
+#[test]
+fn a_restored_tab_in_the_background_says_that_it_is_a_worktree() {
+    let main = Worktree {
+        path: "/home/ana/code/orchard".to_owned(),
+        is_main: true,
+        ..Worktree::default()
+    };
+    let own = Worktree {
+        path: SHOP.to_owned(),
+        is_current: true,
+        ..Worktree::default()
+    };
+    let saved = session(
+        vec![
+            tab(SessionTabKind::Repo, Some(SHOP)),
+            tab(SessionTabKind::Folder, Some(ART)),
+        ],
+        1,
+    );
+    let w = world(Some(saved), |b| {
+        b.worktrees
+            .lists
+            .insert("r1".to_owned(), Ok(vec![main, own]));
+    });
+    assert_eq!(w.st().worktree_tab_of(0), Some("orchard"));
+    // Its folders are counted only when it is shown.
+    assert!(w.bridge.lock().worktrees.changes_calls.is_empty());
+    w.store.activate_tab(0);
+    w.ex.settle();
+    assert_eq!(
+        w.bridge.lock().worktrees.changes_calls,
+        [["/home/ana/code/orchard"]]
+    );
 }
 
 #[test]

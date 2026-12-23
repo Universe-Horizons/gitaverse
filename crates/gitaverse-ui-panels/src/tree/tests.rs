@@ -471,7 +471,12 @@ fn the_section_of_the_worktrees_starts_open_when_there_are_some() {
     assert_eq!((head(&one), lines(&one)), (("Worktrees", 1, false), 0));
     assert_eq!((head(&two), lines(&two)), (("Worktrees", 2, true), 2));
     // What the user did wins.
-    one.collapsed.insert(WORKTREES_SECTION.to_owned(), false);
+    // Each is remembered apart: closing the one says nothing about the other.
+    one.collapsed.insert(WORKTREES_SECTION.to_owned(), true);
+    two.collapsed.insert(MAIN_FOLDER_SECTION.to_owned(), true);
+    assert_eq!((head(&one), lines(&one)), (("Worktrees", 1, false), 0));
+    assert_eq!((head(&two), lines(&two)), (("Worktrees", 2, true), 2));
+    one.collapsed.insert(MAIN_FOLDER_SECTION.to_owned(), false);
     two.collapsed.insert(WORKTREES_SECTION.to_owned(), true);
     assert_eq!((head(&one), lines(&one)), (("Worktrees", 1, true), 3));
     assert_eq!((head(&two), lines(&two)), (("Worktrees", 2, false), 0));
@@ -480,7 +485,7 @@ fn the_section_of_the_worktrees_starts_open_when_there_are_some() {
 #[test]
 fn with_the_main_folder_only_a_line_says_what_worktrees_are_for() {
     let mut s = with_worktrees(Vec::new());
-    s.collapsed.insert(WORKTREES_SECTION.to_owned(), false);
+    s.collapsed.insert(MAIN_FOLDER_SECTION.to_owned(), false);
     let note = |s: &AppState| tree_items(s).contains(&TreeItem::Note(NO_WORKTREES));
     let link = TreeItem::Link(NEW_WORKTREE_LINK, RowAction::NewWorktree);
     assert!(note(&s) && tree_items(&s).contains(&link));

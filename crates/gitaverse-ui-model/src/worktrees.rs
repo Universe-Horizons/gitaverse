@@ -21,12 +21,15 @@ use crate::demo::short_sha;
 use crate::init::check_branch_name;
 use crate::state::{RepoMeta, folder_name};
 
-/// The key of the left panel's section in [`AppState::collapsed`]. Not its title: sessions saved
-/// before the section could do anything hold the title as collapsed. While it is not in the map,
-/// the section is open when there is more than the main folder.
+/// The key of the left panel's section in [`AppState::collapsed`] for a repository with more than
+/// its main folder. Not its title: sessions saved before the section could do anything hold the
+/// title as collapsed. While it is not in the map, the section is open.
 ///
 /// [`AppState::collapsed`]: crate::AppState::collapsed
 pub const WORKTREES_SECTION: &str = "worktrees";
+/// The same while the main folder is alone, where the section is closed until it is opened. A key
+/// of its own: closing it there says nothing about the repositories with worktrees to show.
+pub const MAIN_FOLDER_SECTION: &str = "worktrees:main-folder";
 /// The "New worktree" dialog's title.
 pub const NEW_WORKTREE_TITLE: &str = "New worktree";
 /// The dialog's first sentence: what a worktree is.
@@ -45,6 +48,10 @@ pub const OPEN_MISSING: &str = "The folder isn't there";
 pub const OPEN_UNLINKED: &str = "This folder is no longer connected to the repository";
 /// Why a folder that was replaced by a link can't be opened or removed.
 pub const OPEN_LINK: &str = "This folder is a link to another worktree";
+/// Why a folder where another repository was made can't be opened or removed as a worktree.
+pub const OPEN_FOREIGN: &str = "This folder belongs to another repository now";
+/// Why a folder without read permission can't be opened, removed or cleaned up.
+pub const OPEN_UNREADABLE: &str = "This folder can't be read";
 /// Why a bare main folder can't be opened.
 pub const OPEN_BARE: &str = "This folder holds only the history, no files";
 /// What every question about a removal says about Undo.
@@ -70,6 +77,10 @@ pub enum Missing {
     Unlinked,
     /// The folder is a link to another worktree of the list: what is in it is not its own.
     Link,
+    /// Another repository stands in its place.
+    Foreign,
+    /// The folder is there and can't be read, which git takes for a missing one.
+    Unreadable,
 }
 
 impl Missing {
@@ -79,6 +90,8 @@ impl Missing {
             Self::NoFolder => OPEN_MISSING,
             Self::Unlinked => OPEN_UNLINKED,
             Self::Link => OPEN_LINK,
+            Self::Foreign => OPEN_FOREIGN,
+            Self::Unreadable => OPEN_UNREADABLE,
         }
     }
 }
@@ -114,6 +127,12 @@ pub struct Worktree {
     /// For a missing one on no branch: the commits that nothing else holds, which go when git
     /// forgets it. `None` when that can't be read.
     pub loose_commits: Option<u32>,
+    /// For a missing one: the changes that a rebase or a merge in it set aside, which go too.
+    pub set_aside: Vec<SetAside>,
+    /// For a missing one: whether it set changes aside can't be read.
+    pub set_aside_unread: bool,
+    /// Where its folder is now, once it was moved from `path`.
+    pub moved_to: Option<String>,
     /// Changed files in it: `None` until read, or when they can't be read.
     /// [`AppState::worktree_changes`](crate::AppState::worktree_changes) also knows them for the
     /// tab's own worktree.
@@ -121,9 +140,21 @@ pub struct Worktree {
 }
 
 impl Worktree {
-    /// What its tab says once another program removed the folder.
+    /// What its tab says once another program removed or moved the folder.
     pub fn removed_words(&self) -> String {
-        format!("The worktree {} was removed", self.name())
+        match &self.moved_to {
+            Some(to) => format!("The worktree {} is now in {to}", self.name()),
+            None => format!("The worktree {} was removed", self.name()),
+        }
+    }
+
+    /// `other` is this worktree in another folder: git lets a branch be in one worktree only.
+    /// On no branch the commit has to do.
+    fn is_moved(&self, other: &Self) -> bool {
+        match self.uses() {
+            Some(branch) => other.uses() == Some(branch),
+            None => other.uses().is_none() && self.head.is_some() && self.head == other.head,
+        }
     }
 
     /// The name of its folder.
@@ -198,8 +229,8 @@ impl Worktree {
         if self.is_main {
             return Some(REMOVE_MAIN);
         }
-        if self.missing == Some(Missing::Link) {
-            return Some(OPEN_LINK);
+        if let Some(why @ (Missing::Link | Missing::Foreign | Missing::Unreadable)) = self.missing {
+            return Some(why.why());
         }
         self.is_current.then_some(REMOVE_CURRENT)
     }
@@ -237,13 +268,39 @@ impl Worktrees {
         }
     }
 
-    /// This list once the folder of the tab's own worktree is gone; `None` in the tab of the
-    /// main folder.
-    pub(crate) fn without_own(&self) -> Option<Self> {
+    /// This list once the folder of the tab's own worktree is gone, or was moved to `moved_to`;
+    /// `None` in the tab of the main folder.
+    pub(crate) fn without_own(&self, moved_to: Option<String>) -> Option<Self> {
         let mut list = self.list.clone();
         let own = list.iter().position(|w| w.is_current && !w.is_main)?;
-        let removed = Some(list.remove(own));
-        Some(Self { list, removed })
+        let mut removed = list.remove(own);
+        if let Some(to) = &moved_to {
+            list.retain(|w| &w.path != to);
+            list.push(Worktree {
+                path: to.clone(),
+                is_current: false,
+                ..removed.clone()
+            });
+        }
+        removed.moved_to = moved_to;
+        Some(Self {
+            removed: Some(removed),
+            ..Self::new(list)
+        })
+    }
+
+    /// The worktrees of `before` that are no longer here, each with its new folder when it was
+    /// only moved.
+    pub(crate) fn gone_since(&self, before: &Self) -> Vec<Worktree> {
+        let gone = before.list.iter().filter(|w| self.at(&w.path).is_none());
+        gone.map(|w| {
+            let new = |now: &&Worktree| before.at(&now.path).is_none() && w.is_moved(now);
+            Worktree {
+                moved_to: self.list.iter().find(new).map(|now| now.path.clone()),
+                ..w.clone()
+            }
+        })
+        .collect()
     }
 
     /// The real path of the folder that the tab shows or showed.
@@ -352,10 +409,24 @@ pub struct WorktreeLoss {
     pub has_submodules: bool,
     /// The repositories of its submodules are stored with it and go too.
     pub submodule_data: bool,
+    /// Changes that a rebase or a merge set aside, which only the worktree keeps.
+    pub set_aside: Vec<SetAside>,
+    /// It has git settings that hold for it alone.
+    pub own_config: bool,
     /// The files that are named above, as they were then.
     pub written: Vec<LostFile>,
     /// The core's mark of all of it: the removal goes on only while it stays the same.
     pub fingerprint: String,
+}
+
+/// Changes that a rebase or a merge with `--autostash` took out of a worktree until it ends. No
+/// stash list has them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetAside {
+    /// The commit that holds them.
+    pub commit: String,
+    /// The changed files.
+    pub files: Vec<String>,
 }
 
 /// A file that goes with a worktree: its size and the time tell whether somebody went on writing
@@ -393,6 +464,8 @@ impl Default for WorktreeLoss {
             worktrees: Vec::new(),
             has_submodules: false,
             submodule_data: false,
+            set_aside: Vec::new(),
+            own_config: false,
             written: Vec::new(),
             fingerprint: String::new(),
         }
@@ -448,6 +521,8 @@ impl WorktreeLoss {
             && (now.operation == OperationKind::None || now.operation == self.operation)
             && (self.has_submodules || !now.has_submodules)
             && (self.submodule_data || !now.submodule_data)
+            && now.set_aside.iter().all(|s| self.set_aside.contains(s))
+            && (self.own_config || !now.own_config)
     }
 }
 
@@ -559,6 +634,15 @@ impl RemoveWorktree {
             "changed file that git was told not to look at",
             "changed files that git was told not to look at",
         );
+        // Without the folder git no longer says which operation it was.
+        let by = operation_name(l.operation).map_or("git".to_owned(), |o| format!("the {o}"));
+        for set_aside in &l.set_aside {
+            files(
+                &set_aside.files,
+                &format!("changed file that {by} set aside"),
+                &format!("changed files that {by} set aside"),
+            );
+        }
         if let Some(operation) = operation_name(l.operation) {
             out.push(format!("The {operation} in progress"));
         }
@@ -595,6 +679,9 @@ impl RemoveWorktree {
             .collect();
         if !ignored.is_empty() {
             out.push(format!("Other files that git ignores: {}", names(&ignored)));
+        }
+        if l.own_config {
+            out.push("Git settings of this worktree only".to_owned());
         }
         if !l.unread.is_empty() {
             out.push(format!(
@@ -661,6 +748,8 @@ impl RemoveWorktree {
             || self.unsaved
             || !l.nested.is_empty()
             || l.submodule_data
+            || !l.set_aside.is_empty()
+            || l.own_config
             || !l.settings.is_empty()
             || !l.ignored.is_empty()
             || (self.delete_branch && l.branch_commits > 0)
@@ -668,7 +757,7 @@ impl RemoveWorktree {
 
     /// The button that removes it.
     pub fn button(&self) -> &'static str {
-        if self.loss.files().next().is_some() {
+        if self.loss.files().next().is_some() || !self.loss.set_aside.is_empty() {
             "Lose the changes and remove"
         } else {
             "Remove worktree"
@@ -714,8 +803,8 @@ pub fn clean_up_title(missing: &[Worktree]) -> &'static str {
     }
 }
 
-/// The body of the question about cleaning up: the folders on a line each, what stays, and what
-/// to do instead when a folder is only somewhere else.
+/// The body of the question about cleaning up: the folders on a line each and what is wrong with
+/// them, what stays, and what to do instead when a worktree is only somewhere else or cut off.
 pub fn clean_up_text(missing: &[Worktree]) -> String {
     let one = missing.len() == 1;
     let mut out = String::from(if one {
@@ -724,8 +813,11 @@ pub fn clean_up_text(missing: &[Worktree]) -> String {
         "Git forgets these worktrees; no file is deleted.\n"
     });
     for w in missing {
-        out.push('\n');
-        out.push_str(&w.path);
+        let why = match w.missing {
+            Some(Missing::Unlinked) => "the folder is there, but no longer connected",
+            _ => "the folder isn't there",
+        };
+        out.push_str(&format!("\n{} ({why})", w.path));
     }
     out.push_str("\n\n");
     match missing.iter().filter(|w| w.branch.is_some()).count() {
@@ -733,33 +825,77 @@ pub fn clean_up_text(missing: &[Worktree]) -> String {
         1 => out.push_str("The branch stays. "),
         _ => out.push_str("The branches stay. "),
     }
-    out.push_str(if one {
-        "If its disk isn't connected, connect it first. If you moved the folder, run “git \
-         worktree repair” in it instead. This can't be undone."
-    } else {
-        "If they are on a disk that isn't connected, connect it first. If you moved a folder, \
-         run “git worktree repair” in it instead. This can't be undone."
-    });
+    let unlinked: Vec<String> = missing
+        .iter()
+        .filter(|w| w.missing == Some(Missing::Unlinked))
+        .map(|w| w.name().to_owned())
+        .collect();
+    if unlinked.len() < missing.len() {
+        out.push_str(if one {
+            "If its disk isn't connected, connect it first. If you moved the folder, run “git \
+             worktree repair” in it instead. "
+        } else {
+            "If they are on a disk that isn't connected, connect it first. If you moved a folder, \
+             run “git worktree repair” in it instead. "
+        });
+    }
+    if !unlinked.is_empty() {
+        out.push_str(&format!(
+            "The files in {} stay, but git forgets what was staged there. To connect {} again, \
+             run “git worktree repair” in the main folder instead. ",
+            names(&unlinked),
+            if unlinked.len() == 1 { "it" } else { "them" }
+        ));
+    }
+    out.push_str("This can't be undone.");
     out
 }
 
-/// What is lost when git forgets `missing`, a line each: the commits that only they hold.
+/// What is lost when git forgets `missing`, a line each: the commits that only they hold, and
+/// the changes that a rebase or a merge in them set aside.
 pub fn clean_up_lost(missing: &[Worktree]) -> Vec<String> {
-    with_loose_commits(missing)
-        .map(|w| {
-            let head = w.head.as_deref().map(short_sha).unwrap_or_default();
-            let name = w.name();
-            match w.loose_commits {
-                Some(1) => format!("1 commit of {name} that is on no branch: {head}"),
-                Some(n) => {
-                    format!("{n} commits of {name} that are on no branch, the last one is {head}")
-                }
-                None => {
-                    format!("Perhaps commits of {name}: whether a branch has {head} can't be read")
-                }
+    let commits = with_loose_commits(missing).map(|w| {
+        let head = w.head.as_deref().map(short_sha).unwrap_or_default();
+        let name = w.name();
+        match w.loose_commits {
+            Some(1) => format!("1 commit of {name} that is on no branch: {head}"),
+            Some(n) => {
+                format!("{n} commits of {name} that are on no branch, the last one is {head}")
             }
-        })
-        .collect()
+            None => {
+                format!("Perhaps commits of {name}: whether a branch has {head} can't be read")
+            }
+        }
+    });
+    let changes = missing.iter().flat_map(|w| {
+        let name = w.name();
+        let read = w.set_aside.iter().map(move |s| {
+            format!(
+                "{} of {name} that git set aside: {}",
+                counted(s.files.len(), "changed file", "changed files"),
+                names(&s.files)
+            )
+        });
+        let unread = w
+            .set_aside_unread
+            .then(|| format!("Perhaps changes of {name} that git set aside: they can't be read"));
+        read.chain(unread)
+    });
+    commits.chain(changes).collect()
+}
+
+/// What `missing` lose, in a word for the buttons and the message: "commits", "changes" or both.
+pub(crate) fn clean_up_loses(missing: &[Worktree]) -> Option<&'static str> {
+    let commits = with_loose_commits(missing).next().is_some();
+    let changes = missing
+        .iter()
+        .any(|w| w.set_aside_unread || !w.set_aside.is_empty());
+    match (commits, changes) {
+        (true, true) => Some("commits and changes"),
+        (true, false) => Some("commits"),
+        (false, true) => Some("changes"),
+        (false, false) => None,
+    }
 }
 
 /// The missing worktrees whose commits may be lost when git forgets them.
@@ -769,9 +905,9 @@ pub(crate) fn with_loose_commits(missing: &[Worktree]) -> impl Iterator<Item = &
         .filter(|w| w.branch.is_none() && w.head.is_some() && w.loose_commits != Some(0))
 }
 
-/// A free name for the branch that keeps the commits of `w`: `kept-<folder>`.
-pub(crate) fn kept_branch_name(w: &Worktree, taken: &[String]) -> String {
-    let base = format!("kept-{}", file_name_of(w.name()));
+/// A free name for the branch that keeps something of `w`: `kept-<folder>`, with `what` after it.
+pub(crate) fn kept_branch_name(w: &Worktree, what: &str, taken: &[String]) -> String {
+    let base = format!("kept-{}{what}", file_name_of(w.name()));
     let mut name = base.clone();
     let mut n = 1_u32;
     while taken.contains(&name) {

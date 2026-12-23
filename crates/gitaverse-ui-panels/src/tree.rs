@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use gitaverse_ui_model::demo::lane;
 use gitaverse_ui_model::graph::head_of;
-use gitaverse_ui_model::worktrees::WORKTREES_SECTION;
+use gitaverse_ui_model::worktrees::{MAIN_FOLDER_SECTION, WORKTREES_SECTION};
 use gitaverse_ui_model::{AppState, BranchRef, Worktree};
 use gitaverse_ui_theme::IconName;
 
@@ -222,7 +222,7 @@ impl Section {
     pub fn is_open(&self, s: &AppState) -> bool {
         match s.collapsed.get(self.key) {
             Some(collapsed) => !collapsed,
-            None => self.key != WORKTREES_SECTION || self.rows.len() > 1,
+            None => self.key != MAIN_FOLDER_SECTION,
         }
     }
 
@@ -307,7 +307,11 @@ fn worktrees_section(s: &AppState) -> Section {
     let rows = s.worktree_rows().unwrap_or_default().list;
     Section {
         title: "Worktrees",
-        key: WORKTREES_SECTION,
+        key: if rows.len() > 1 {
+            WORKTREES_SECTION
+        } else {
+            MAIN_FOLDER_SECTION
+        },
         action: IconName::Add,
         action_title: "New worktree",
         on_action: RowAction::NewWorktree,
@@ -863,7 +867,7 @@ pub fn tree_items(s: &AppState) -> Vec<TreeItem> {
     for (i, sec) in sections(s).into_iter().enumerate() {
         let open = sec.is_open(s);
         let main_only =
-            open && sec.key == WORKTREES_SECTION && s.filter.is_empty() && sec.rows.len() == 1;
+            open && sec.key == MAIN_FOLDER_SECTION && s.filter.is_empty() && sec.rows.len() == 1;
         let rows: Vec<Row> = if open {
             sec.visible_rows(&s.filter).into_iter().cloned().collect()
         } else {

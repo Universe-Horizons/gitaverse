@@ -97,6 +97,7 @@ pub use self::session::{
 };
 pub use self::whats_new::{seen_notes_of, whats_new_seen_of};
 pub use self::worktrees::free_folder;
+pub(crate) use self::worktrees::moved_to;
 
 /// The setting of "Show merged work" (`gitaverse-app-settings`).
 pub const SHOW_MERGED_WORK: &str = "ui.showMergedWork";

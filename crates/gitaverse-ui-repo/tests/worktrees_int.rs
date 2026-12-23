@@ -350,6 +350,102 @@ fn a_deleted_folder_is_seen_when_the_window_gets_the_focus() {
 
 #[cfg(unix)]
 #[test]
+fn another_repository_in_its_place_or_a_closed_folder_is_never_cleaned_up() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let shop = Shop::new();
+    let taken = shop.add("taken", None);
+    std::fs::remove_dir_all(&taken).unwrap();
+    std::fs::create_dir(&taken).unwrap();
+    shop.git_in(&taken, &["init", "-q"]);
+    // Closed is the folder around it: that is what a disk without permission looks like.
+    let around = shop.at("around");
+    std::fs::create_dir(&around).unwrap();
+    let closed = shop.add("around/closed", None);
+    let mode =
+        |bits| std::fs::set_permissions(&around, std::fs::Permissions::from_mode(bits)).unwrap();
+    mode(0o000);
+    with_shop(shop, |shop, w| async move {
+        w.open(&shop.main).await;
+        let missing = |path: &Path| w.row(path).and_then(|w| w.missing);
+        assert_eq!(missing(&taken), Some(Missing::Foreign));
+        assert_eq!(missing(&closed), Some(Missing::Unreadable));
+        w.store.ask_clean_up_worktrees();
+        assert!(w.st().confirm.is_none(), "there is nothing to clean up");
+        for path in [&taken, &closed] {
+            w.store.ask_remove_worktree(&text(path));
+            assert!(w.st().remove_worktree.is_none());
+        }
+        mode(0o755);
+        assert!(closed.join("cart.txt").exists());
+        assert!(taken.join(".git").exists());
+        assert!(shop.git(&["worktree", "list"]).contains("closed"));
+    });
+}
+
+#[test]
+fn a_worktree_that_a_terminal_moves_is_not_called_removed() {
+    let shop = Shop::new();
+    let login = shop.add("shop-login", Some("feature/login"));
+    with_shop(shop, |shop, w| async move {
+        let moved = shop.at("shop-sign-in");
+        let removed = |s: &AppState| s.active_worktrees().is_some_and(|l| l.removed.is_some());
+        let look = || {
+            w.store.set_window_active(false);
+            w.store.set_window_active(true);
+        };
+        // In front, the banner knows the new folder.
+        w.open(&login).await;
+        shop.git(&["worktree", "move", &text(&login), &text(&moved)]);
+        eventually(|| {
+            look();
+            let gone = removed(&w.st());
+            async move { gone }
+        })
+        .await;
+        let list = w.st().active_worktrees().cloned().unwrap();
+        let gone = list.removed.as_ref().unwrap();
+        assert_eq!(gone.moved_to.as_deref(), Some(text(&moved).as_str()));
+        assert_eq!(w.names(), ["shop", "shop-sign-in"]);
+
+        // Behind another tab it closes and the toast opens the new folder.
+        w.open(&shop.main).await;
+        w.until(|s| s.tabs.len() == 1).await;
+        let toast = w.st().toasts.last().cloned().expect("a toast");
+        assert_eq!(
+            toast.msg,
+            format!(
+                "The worktree shop-login is now in {}, so its tab is closed",
+                text(&moved)
+            )
+        );
+        toast.actions[0].run.run();
+        w.until(|s| s.tabs.len() == 2 && s.opening.is_none()).await;
+        assert_eq!(w.tabs(), ["shop", "shop-sign-in"]);
+    });
+}
+
+#[test]
+fn a_commit_in_another_tab_is_counted() {
+    let shop = Shop::new();
+    let login = shop.add("shop-login", Some("feature/login"));
+    std::fs::write(login.join("cart.txt"), "two\n").unwrap();
+    with_shop(shop, |shop, w| async move {
+        let changes = |s: &AppState| {
+            let list = s.active_worktrees()?;
+            list.at(&text(&login))?.changes
+        };
+        w.open(&shop.main).await;
+        w.until(|s| changes(s) == Some(1)).await;
+        w.open(&login).await;
+        shop.git_in(&login, &["commit", "-qam", "Two"]);
+        w.until(|s| s.commits.len() == 2).await;
+        w.store.activate_tab(0);
+        w.until(|s| changes(s) == Some(0)).await;
+    });
+}
+
+#[cfg(unix)]
+#[test]
 fn a_folder_that_lost_its_connection_or_became_a_link_is_not_used() {
     let shop = Shop::new();
     let login = shop.add("shop-login", Some("feature/login"));
@@ -665,6 +761,55 @@ fn a_rebase_and_commits_that_nothing_holds_are_named() {
         // The commits were named; Undo still brings them back.
         w.undo().await;
         assert!(detached.join("two.txt").exists());
+    });
+}
+
+/// `git rebase --autostash` puts the changed files away where nothing lists them: git would
+/// delete them with the worktree without a word.
+#[test]
+fn changes_that_a_rebase_set_aside_are_named_and_can_be_kept() {
+    let shop = Shop::new();
+    let rebasing = shop.add("rebasing", Some("feature/login"));
+    std::fs::write(rebasing.join("cart.txt"), "theirs\n").unwrap();
+    std::fs::write(rebasing.join("notes.txt"), "one\n").unwrap();
+    shop.git_in(&rebasing, &["add", "."]);
+    shop.git_in(&rebasing, &["commit", "-qm", "Theirs"]);
+    std::fs::write(shop.main.join("cart.txt"), "ours\n").unwrap();
+    shop.git(&["commit", "-qam", "Ours"]);
+    std::fs::write(rebasing.join("notes.txt"), "only here\n").unwrap();
+    let stopped = shop
+        .iso
+        .run(&rebasing, &["rebase", "-q", "--autostash", "main"]);
+    assert!(stopped.code != 0);
+    with_shop(shop, |shop, w| async move {
+        w.open(&shop.main).await;
+        w.ask(&rebasing).await;
+        let named = |lost: &[String]| {
+            lost.iter()
+                .any(|l| l.contains("set aside") && l.contains("notes.txt"))
+        };
+        assert!(named(&w.lost()), "{:?}", w.lost());
+        w.store.close_modal();
+        // Deleted by hand, only a clean up is left: it names them too and can keep them.
+        std::fs::remove_dir_all(&rebasing).unwrap();
+        w.store.set_window_active(true);
+        w.until(|s| {
+            let row = s.active_worktrees().and_then(|l| l.at(&text(&rebasing)));
+            row.is_some_and(|w| w.missing.is_some() && !w.set_aside.is_empty())
+        })
+        .await;
+        w.store.ask_clean_up_worktrees();
+        let lost = w.st().confirm.clone().unwrap().lost;
+        assert!(named(&lost), "{lost:?}");
+        w.store.run_confirm_alternative();
+        w.until(|s| s.active_worktrees().is_some_and(|l| l.list.len() == 1))
+            .await;
+        let kept = shop.git(&["branch", "--list", "--format=%(refname:short)", "kept-*"]);
+        let notes = shop.git(&[
+            "show",
+            &format!("{}:notes.txt", kept.lines().next().unwrap()),
+        ]);
+        assert_eq!(notes, "only here");
     });
 }
 

@@ -11,13 +11,14 @@ use gitaverse_api_local::methods::{
     WorktreeAdd, WorktreeChanges, WorktreeList, WorktreeLoss as WorktreeLossRead, WorktreeRemove,
 };
 use gitaverse_api_local::{
-    WorktreeAddParams, WorktreeDto, WorktreeLossDto, WorktreeRemoveParams, WorktreeUnlockParams,
+    SetAsideDto, WorktreeAddParams, WorktreeDto, WorktreeLossDto, WorktreeRemoveParams,
+    WorktreeUnlockParams,
 };
 use gitaverse_domain::RepositoryOperationState;
 use gitaverse_kernel::CallOptions;
 use gitaverse_ports::FileSystemPort;
 use gitaverse_ui_model::{
-    BridgeError, BridgeResult, LostFile, Missing, OperationKind, Worktree, WorktreeLoss,
+    BridgeError, BridgeResult, LostFile, Missing, OperationKind, SetAside, Worktree, WorktreeLoss,
     WorktreeSource,
 };
 
@@ -45,9 +46,23 @@ fn to_worktree(w: &WorktreeDto, current: &str) -> Worktree {
         is_bare: w.is_bare,
         locked: w.locked.is_some(),
         lock_reason: w.locked.as_ref().and_then(|l| l.reason.clone()),
-        missing: w.prunable.as_ref().map(|_| Missing::NoFolder),
+        missing: if w.foreign {
+            Some(Missing::Foreign)
+        } else {
+            w.prunable.as_ref().map(|_| Missing::NoFolder)
+        },
         loose_commits: w.loose_commits,
+        set_aside: w.set_aside.iter().flatten().map(to_set_aside).collect(),
+        set_aside_unread: w.prunable.is_some() && w.set_aside.is_none(),
+        moved_to: None,
         changes: None,
+    }
+}
+
+fn to_set_aside(s: &SetAsideDto) -> SetAside {
+    SetAside {
+        commit: s.commit.clone(),
+        files: s.files.clone(),
     }
 }
 
@@ -63,12 +78,15 @@ async fn missing_on_disk(
     let path = Path::new(&w.path);
     match files.stat(path, o).await {
         Ok(None) => return Some(Missing::NoFolder),
-        // A disk that can't answer: what git said stays.
-        Err(_) => return w.missing,
+        // Git calls it missing when the disk or the folder around it can't answer.
+        Err(_) => return w.missing.map(|_| Missing::Unreadable),
         Ok(Some(_)) => {}
     }
     if w.is_main || w.is_bare {
         return None;
+    }
+    if w.missing == Some(Missing::Foreign) {
+        return w.missing;
     }
     if let Ok(real) = files.realpath(path, o).await {
         let real = plain(&real.to_string_lossy());
@@ -76,10 +94,59 @@ async fn missing_on_disk(
             return Some(Missing::Link);
         }
     }
-    let connected = files.stat(&path.join(".git"), o).await;
-    matches!(connected, Ok(None))
-        .then_some(Missing::Unlinked)
-        .or(w.missing.map(|_| Missing::Unlinked))
+    match files.stat(&path.join(".git"), o).await {
+        Ok(None) => Some(Missing::Unlinked),
+        Ok(Some(_)) => w.missing.map(|_| Missing::Unlinked),
+        // No permission: nothing is missing, and git would forget it all the same.
+        Err(_) => Some(Missing::Unreadable),
+    }
+}
+
+/// The folder that the worktree `was` is in by now, from the files that git keeps for each
+/// worktree of the repository in `main`. The repository itself can't be asked: its tab stands in
+/// the folder that is gone.
+pub(crate) async fn moved_to(
+    files: &dyn FileSystemPort,
+    was: &Worktree,
+    main: &str,
+    o: &CallOptions,
+) -> Option<String> {
+    let main = Path::new(main);
+    let dot_git = main.join(".git");
+    let inside = files.stat(&dot_git, o).await.ok()?;
+    // A bare main folder is the git directory itself.
+    let common = inside.map_or(main, |_| &dot_git);
+    let all = common.join("worktrees");
+    for entry in files.read_dir(&all, o).await.ok()? {
+        let git_dir = all.join(&entry.name);
+        let read = |name: &str| {
+            let file = git_dir.join(name);
+            async move { files.read_text(&file, o).await }
+        };
+        let (Ok(head), Ok(link)) = (read("HEAD").await, read("gitdir").await) else {
+            continue;
+        };
+        let head = head.trim();
+        let same = match (&was.branch, head.strip_prefix("ref: ")) {
+            (Some(branch), Some(now)) => *branch == branch_name(now),
+            (None, None) => was.head.as_deref() == Some(head),
+            _ => false,
+        };
+        // The path is relative to the git directory when git was told to keep it so.
+        let link = git_dir.join(link.trim_end_matches(['\r', '\n']));
+        let Some(folder) = link.parent().filter(|_| same) else {
+            continue;
+        };
+        if let (Ok(Some(_)), Ok(folder)) =
+            (files.stat(&link, o).await, files.realpath(folder, o).await)
+        {
+            let folder = folder.to_string_lossy().into_owned();
+            if plain(&folder) != plain(&was.path) {
+                return Some(folder);
+            }
+        }
+    }
+    None
 }
 
 fn operation_kind(state: &RepositoryOperationState) -> OperationKind {
@@ -115,6 +182,8 @@ fn to_loss(l: WorktreeLossDto) -> WorktreeLoss {
         worktrees: l.worktrees,
         has_submodules: l.has_submodules,
         submodule_data: l.submodule_data,
+        set_aside: l.set_aside.iter().map(to_set_aside).collect(),
+        own_config: l.own_config,
         written: l
             .written
             .into_iter()

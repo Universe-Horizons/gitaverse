@@ -19,8 +19,8 @@ use crate::state::{AppState, Modal, Selection, Toast};
 use crate::store::{AppStore, StoreDeps};
 use crate::test_support::{FakeBridge, ManualExecutor, bridge_error, snapshot};
 use crate::worktrees::{
-    Missing, RemoveStage, WORKTREES_SECTION, Worktree, WorktreeAction, WorktreeField, WorktreeLoss,
-    WorktreeSource,
+    Missing, RemoveStage, SetAside, WORKTREES_SECTION, Worktree, WorktreeAction, WorktreeField,
+    WorktreeLoss, WorktreeSource,
 };
 
 const SHOP: &str = "/home/ana/code/shop";
@@ -278,6 +278,32 @@ fn the_list_of_a_background_tab_is_read_again_when_it_is_shown() {
 }
 
 #[test]
+fn a_commit_in_the_tab_of_a_worktree_is_counted_when_another_tab_shows_again() {
+    let s = shop();
+    let count = |n| s.bridge.lock().worktrees.changes = [(LOGIN.to_owned(), n)].into();
+    let shown = || {
+        let st = s.st();
+        st.active_worktrees().unwrap().at(LOGIN).unwrap().changes
+    };
+    count(3);
+    s.act(|st| st.set_window_active(true));
+    assert_eq!(shown(), Some(3));
+    s.act(|st| st.open_worktree(LOGIN));
+    // Only files and the branch of that folder change: nothing of the first tab does.
+    count(0);
+    s.bridge.emit_changed_in("r2", ChangedAreas::HEAD, None);
+    s.ex.settle();
+    s.act(|st| st.activate_tab(0));
+    assert_eq!(shown(), Some(0));
+    // Showing the tabs again, with nothing changed, counts nothing.
+    let counted = || s.bridge.lock().worktrees.changes_calls.len();
+    let before = counted();
+    s.act(|st| st.activate_tab(1));
+    s.act(|st| st.activate_tab(0));
+    assert_eq!(counted(), before);
+}
+
+#[test]
 fn closing_the_tab_stops_the_counting() {
     let s = shop();
     s.bridge.lock().worktrees.hold_changes = true;
@@ -395,6 +421,83 @@ fn the_tab_in_front_says_once_that_its_worktree_was_removed() {
     assert!(s.st().toasts.is_empty());
 }
 
+const MOVED: &str = "/home/ana/work/login";
+
+#[test]
+fn a_worktree_that_was_moved_is_not_called_removed() {
+    // Its tab in front: the banner says where it is, and the rows have it.
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    remove_login(&s);
+    let moved = (LOGIN.to_owned(), MOVED.to_owned());
+    s.bridge.lock().worktrees.moved.extend([moved]);
+    s.bridge.emit_changed("r2");
+    s.ex.settle();
+    let list = s.st().active_worktrees().cloned().unwrap();
+    assert_eq!(
+        list.removed.as_ref().unwrap().removed_words(),
+        "The worktree shop-login is now in /home/ana/work/login"
+    );
+    let there = list.at(MOVED).unwrap();
+    assert!(!there.is_current && there.branch.as_deref() == Some("feature/login"));
+
+    // Behind another tab it closes, and the message opens the new folder.
+    let s = shop();
+    s.act(|st| st.open_worktree(LOGIN));
+    s.act(|st| st.activate_tab(0));
+    s.list(&[
+        row(SHOP, "main"),
+        row(CART, "feature/cart"),
+        row(MOVED, "feature/login"),
+    ]);
+    s.bridge.emit_changed("r1");
+    s.ex.settle();
+    assert_eq!(s.tabs(), ["shop"]);
+    let said = s.last_toast();
+    assert_eq!(
+        said.msg,
+        "The worktree shop-login is now in /home/ana/work/login, so its tab is closed"
+    );
+    assert_eq!(said.actions[0].label, "Open it");
+    s.bridge.lock().opened.clear();
+    said.actions[0].run.run();
+    s.ex.settle();
+    assert_eq!(s.bridge.lock().opened, [MOVED]);
+}
+
+#[test]
+fn changes_that_a_missing_worktree_set_aside_can_be_kept_on_a_branch() {
+    let mut list = three();
+    list[1] = Worktree {
+        missing: Some(Missing::NoFolder),
+        set_aside: vec![SetAside {
+            commit: "c1".to_owned(),
+            files: vec!["cart.txt".to_owned()],
+        }],
+        ..list[1].clone()
+    };
+    let s = shop_with(&list);
+    s.act(AppStore::ask_clean_up_worktrees);
+    let confirm = s.st().confirm.clone().unwrap();
+    assert!(confirm.danger);
+    assert_eq!(confirm.label, "Lose the changes");
+    assert_eq!(
+        confirm.lost,
+        ["1 changed file of shop-login that git set aside: cart.txt"]
+    );
+    s.act(AppStore::run_confirm_alternative);
+    let branch = RepoOp::CreateBranch {
+        name: "kept-shop-login-changes".to_owned(),
+        at: "c1".to_owned(),
+        checkout: false,
+    };
+    assert_eq!(s.bridge.ops(), [branch, prune(&[LOGIN])]);
+    assert_eq!(
+        s.last_toast().msg,
+        "Git forgot the worktree shop-login. The changes are on kept-shop-login-changes"
+    );
+}
+
 #[test]
 fn opening_the_main_folder_closes_the_tab_of_the_removed_worktree() {
     let s = removed_in_front();
@@ -488,6 +591,26 @@ fn a_branch_of_another_worktree_is_not_asked_of_git() {
     assert_eq!(toast.actions[0].label, "Open it");
     s.act(|st| st.delete_branch("feature/login"));
     assert!(s.st().confirm.is_none());
+    // Dropped on another branch, "check it out first" would lead nowhere.
+    s.act(|st| {
+        st.set(|s| {
+            let held = s.lanes.len();
+            s.lanes.push(crate::Lane {
+                name: "feature/login".to_owned(),
+                ..crate::Lane::default()
+            });
+            assert_ne!(s.head, held);
+        });
+    });
+    let held = s.st().lanes.len() - 1;
+    for drop in [AppStore::merge, |st: &AppStore, src, dst| {
+        st.rebase_onto(dst, src)
+    }] {
+        s.act(|st| st.set(|s| s.toasts.clear()));
+        s.act(|st| drop(st, 0, held));
+        assert_eq!(s.last_toast().msg, toast.msg);
+        assert_eq!(s.last_toast().actions[0].label, "Open it");
+    }
     assert!(s.bridge.ops().is_empty());
     toast.actions[0].run.run();
     s.ex.settle();
