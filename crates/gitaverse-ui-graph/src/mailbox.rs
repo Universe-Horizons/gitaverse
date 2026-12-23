@@ -17,6 +17,8 @@ use gitaverse_ui_model::Selection;
 pub(crate) enum HookRequest {
     /// Bring the row of a commit or of the working changes into view (TS `scrollTo`).
     ScrollTo(Selection),
+    /// Bring the star of what was picked on its own row into view; the rows stay where they are.
+    ShowStar(Selection),
     /// Focus the commit search (TS `focusSearch`).
     FocusSearch,
     /// Write text to the clipboard (TS `navigator.clipboard.writeText`).

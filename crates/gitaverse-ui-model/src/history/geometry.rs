@@ -2,12 +2,12 @@
 //! path of a link.
 //!
 //! Rows follow the zoom more slowly than it changes, because the text in them keeps its size.
-//! Lanes come closer together when there are many, and past that they scroll sideways: the text
-//! never gives up more than [`LANES_SHARE`] of the pane to them.
+//! Lanes come closer together when there are many, and past that they scroll sideways: they take
+//! at most [`LANES_SHARE`] of the pane, and less where the text would get too narrow to read.
 
 use std::ops::Range;
 
-use super::Link;
+use super::{Link, LinkKind};
 use crate::demo::js_round;
 use crate::graph::{PathCommand, Point};
 
@@ -19,6 +19,10 @@ const COLUMN_GAP: f64 = 18.0;
 const MIN_COLUMN_GAP: f64 = 10.0;
 /// The most of the pane the lanes take.
 pub const LANES_SHARE: f64 = 0.4;
+/// What they may take although the text beside them is narrower than [`READABLE_TEXT`].
+const LEAST_LANES_SHARE: f64 = 0.3;
+/// The room in which a usual summary shows whole beside the name of a branch.
+const READABLE_TEXT: f64 = 460.0;
 /// Between the first or last lane and the edge of its area, at least.
 const LANES_PAD: f64 = 14.0;
 const PAD_LEFT: f64 = 12.0;
@@ -95,7 +99,15 @@ impl HistoryLayout {
         let star = row - 2.0 * STAR_MARGIN;
         let pad = lanes_pad(star);
         let gaps = as_f64(pane.columns.saturating_sub(1));
-        let room = pane.width * LANES_SHARE;
+        let time = if pane.years {
+            TIME_WIDTH_YEAR
+        } else {
+            TIME_WIDTH
+        };
+        let beside = PAD_LEFT + time + AVATAR + 2.0 * TEXT_GAP + CHANGES_WIDTH + PAD_RIGHT;
+        let room = (pane.width - beside - READABLE_TEXT)
+            .min(pane.width * LANES_SHARE)
+            .max(pane.width * LEAST_LANES_SHARE);
         let mut gap = js_round(COLUMN_GAP * row / row_height(1.0));
         if gaps > 0.0 {
             gap = gap.min((room - 2.0 * pad) / gaps).max(MIN_COLUMN_GAP);
@@ -103,11 +115,6 @@ impl HistoryLayout {
         let lanes_width = 2.0 * pad + gaps * gap;
         let lanes = lanes_width.min(room).max(0.0);
 
-        let time = if pane.years {
-            TIME_WIDTH_YEAR
-        } else {
-            TIME_WIDTH
-        };
         let left = |show_time: bool, show_author: bool| {
             PAD_LEFT
                 + if show_time { time + TEXT_GAP } else { 0.0 }
@@ -261,10 +268,15 @@ impl HistoryLayout {
             }
             let mut end = point(link.column, cut_bottom);
             // Without its lower commit it goes on to the edge of the last row, where older
-            // commits would come.
-            let open = link.parent.is_none();
-            if open && cut_bottom == bottom {
-                end.y += self.row / 2.0;
+            // commits would come. The last row of one to a hidden lane is its `fade`.
+            let hidden = link.kind == LinkKind::Hidden;
+            let open = link.parent.is_none() && !hidden;
+            if cut_bottom == bottom {
+                if open {
+                    end.y += self.row / 2.0;
+                } else if hidden {
+                    end.y -= self.row / 2.0;
+                }
             }
             if cut_top < cut_bottom || open {
                 path.push(PathCommand::LineTo(end));
@@ -291,6 +303,23 @@ impl HistoryLayout {
             path.clear();
         }
         path
+    }
+
+    /// The upper and lower end of the part of `link` that fades out, when it goes to a hidden lane
+    /// and its last row is among those `shown`.
+    pub fn fade(&self, link: &Link, shown: &Range<usize>, at: Scroll) -> Option<(Point, Point)> {
+        if link.kind != LinkKind::Hidden || !shown.contains(&link.to.row) {
+            return None;
+        }
+        let x = self.column_x(link.column, at.lanes);
+        let middle = self.row_y(link.to.row, at.rows);
+        let top = if link.from.row == link.to.row {
+            middle
+        } else {
+            middle - self.row / 2.0
+        };
+        let bottom = middle + self.row / 2.0;
+        Some((Point { x, y: top }, Point { x, y: bottom }))
     }
 }
 

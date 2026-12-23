@@ -8,7 +8,7 @@
 
 use gpui::{
     Bounds, BoxShadow, ContentMask, Corners, Hsla, PathBuilder, Pixels, Point, Rgba, Window, fill,
-    point, px, size,
+    linear_color_stop, linear_gradient, point, px, size,
 };
 
 use gitaverse_ui_model::graph::PathCommand;
@@ -16,7 +16,7 @@ use gitaverse_ui_theme::Theme;
 use gitaverse_ui_theme::metrics::scrollbar;
 
 use crate::metrics::paint as gm;
-use crate::plan::{FramePlan, StarPlan, StashPlan, star_rings};
+use crate::plan::{ARROW_RADIUS, ArrowPlan, FramePlan, LinePlan, StarPlan, StashPlan, star_rings};
 
 /// The dotted line from the names to a star: dot and gap.
 const LEADER_DASH: (f64, f64) = (1.0, 4.0);
@@ -95,23 +95,22 @@ pub(crate) fn paint_frame(
             for (width, share) in [(12.0, 0.15), (8.5, 0.2), (5.0, 0.25)] {
                 let color = with_alpha(l.color, l.glow_alpha * share);
                 paint_path(window, map, &l.path, width, None, color);
+                paint_fade(window, map, l, width, color);
             }
         }
         for l in &plan.lines {
-            paint_path(
-                window,
-                map,
-                &l.path,
-                l.width,
-                l.dash,
-                with_alpha(l.color, l.alpha),
-            );
+            let color = with_alpha(l.color, l.alpha);
+            paint_path(window, map, &l.path, l.width, l.dash, color);
+            paint_fade(window, map, l, l.width, color);
         }
         for st in &plan.stashes {
             paint_stash(window, map, st, t);
         }
         for star in &plan.stars {
             paint_star(window, map, star, t);
+        }
+        for arrow in &plan.arrows {
+            paint_arrow(window, map, arrow, t);
         }
     });
     // Scrollbar thumbs (`::-webkit-scrollbar`: a 4 px `--line2` thumb inset by 3 px).
@@ -176,6 +175,51 @@ fn paint_star(window: &mut Window, map: Mapping, s: &StarPlan, t: &Theme) {
     for (share, color) in star_rings(s.color, t.core) {
         let r = d * f64::from(share);
         window.paint_quad(fill(disc(r), with_alpha(color, s.opacity)).corner_radii(pxf(r)));
+    }
+}
+
+/// The end of a line that goes to a hidden branch: it fades out.
+fn paint_fade(window: &mut Window, map: Mapping, l: &LinePlan, width: f64, color: Hsla) {
+    let Some((top, bottom)) = l.fade else {
+        return;
+    };
+    let mut b = PathBuilder::stroke(pxf(width));
+    b.move_to(map.graph_point(top));
+    b.line_to(map.graph_point(bottom));
+    if let Ok(path) = b.build() {
+        let gone = Hsla { a: 0.0, ..color };
+        window.paint_path(
+            path,
+            linear_gradient(
+                180.0,
+                linear_color_stop(color, 0.0),
+                linear_color_stop(gone, 1.0),
+            ),
+        );
+    }
+}
+
+/// The arrow towards a star out of view, on a ground that keeps it off the lines.
+fn paint_arrow(window: &mut Window, map: Mapping, arrow: &ArrowPlan, t: &Theme) {
+    let r = ARROW_RADIUS;
+    let ground = Bounds::new(
+        map.at(arrow.x - r, arrow.y - r),
+        size(pxf(2.0 * r), pxf(2.0 * r)),
+    );
+    window.paint_quad(fill(ground, t.bg).corner_radii(pxf(r)));
+    let (wide, high) = gm::ARROW;
+    let wide = if arrow.right { wide } else { -wide };
+    let mut head = PathBuilder::fill();
+    head.add_polygon(
+        &[
+            map.at(arrow.x - wide / 2.0, arrow.y - high / 2.0),
+            map.at(arrow.x + wide / 2.0, arrow.y),
+            map.at(arrow.x - wide / 2.0, arrow.y + high / 2.0),
+        ],
+        true,
+    );
+    if let Ok(path) = head.build() {
+        window.paint_path(path, with_alpha(arrow.color, arrow.alpha));
     }
 }
 

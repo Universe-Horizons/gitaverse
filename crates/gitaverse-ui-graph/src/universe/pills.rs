@@ -24,9 +24,9 @@ use gpui::{
     Rgba, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
-use super::Universe;
+use super::{LaneSpot, Universe};
 use crate::metrics::{pill as pm, preview};
-use crate::names::{HEAD, MoreNames, NameKind, PlacedName};
+use crate::names::{HEAD, MoreNames, Name, NameKind, PlacedName};
 use crate::paint::pxf;
 use crate::plan::{RowKind, RowPlan, lane_color};
 
@@ -129,11 +129,11 @@ pub(crate) fn names(
         .partition(|n| matches!(n.name.kind, NameKind::PullRequest(_) | NameKind::State));
     let pills = pills.into_iter().map(|n| match &n.name.kind {
         NameKind::Own { lane, head } => {
-            own_pill(&app, s, n, &inside, (*lane, *head), t).into_any_element()
+            own_pill(&app, s, row, n, &inside, (*lane, *head), t, cx).into_any_element()
         }
         NameKind::Conflict { lane } => conflict(&app, *lane, n, t),
-        NameKind::Fold => chip(&app, row, n, t),
-        _ => small_pill(&app, s, row, n, t),
+        NameKind::Fold => chip(row, n, t, cx),
+        _ => small_pill(&app, s, row, n, t, cx),
     });
     // The most important name is next to the lanes.
     let mut pills: Vec<AnyElement> = pills.collect();
@@ -263,13 +263,16 @@ fn open_menu(app: &AppStore, lane: usize, ev: &MouseDownEvent) {
 }
 
 /// The pill of the branch whose newest commit the row is.
+#[expect(clippy::too_many_arguments, reason = "what a pill is drawn from")]
 fn own_pill(
     app: &Arc<AppStore>,
     s: &AppState,
+    row: &RowPlan,
     n: &PlacedName,
     inside: &[&PlacedName],
     (li, head): (usize, bool),
     t: &Theme,
+    cx: &Context<'_, Universe>,
 ) -> Stateful<Div> {
     let color = lane_color(s, li, t);
     let lane = s.lanes.get(li);
@@ -281,14 +284,14 @@ fn own_pill(
         name: n.name.text.clone().into(),
         color,
     };
-    let (click_app, menu_app, move_app, drop_app) = (
-        Arc::clone(app),
-        Arc::clone(app),
-        Arc::clone(app),
-        Arc::clone(app),
-    );
     let id = format!("branch-{}", n.name.text);
     let mark = elsewhere(&id, n, t);
+    let (click_row, click_name) = (row.kind.clone(), n.name.text.clone());
+    let sign = n
+        .conflict
+        .as_ref()
+        .map(|conflict| conflict_sign(app, li, conflict, t));
+    let (menu_app, move_app, drop_app) = (Arc::clone(app), Arc::clone(app), Arc::clone(app));
     button(
         id,
         width,
@@ -317,12 +320,14 @@ fn own_pill(
                     .text_size(font::PILL)
                     .child(HEAD),
             )
+            .children(sign)
         } else {
-            d.child(
+            d.child(sign.unwrap_or_else(|| {
                 Icon::new(lane.map_or(IconName::ForkRight, lane_icon))
                     .size(pm::ICON)
-                    .color(color),
-            )
+                    .color(color)
+                    .into_any_element()
+            }))
         }
     })
     .child(name_text(n, t))
@@ -331,14 +336,17 @@ fn own_pill(
         NameKind::PullRequest(number) => pull_request(app, number, n, t),
         _ => mono(n, t.muted).into_any_element(),
     }))
-    .on_click(move |ev: &ClickEvent, _, cx| {
+    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+        this.on_lane_hover(LaneSpot::Pill(li), *hovered, cx);
+    }))
+    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
         cx.stop_propagation();
-        click_app.go_to_lane(li);
-        // The keyboard checks a branch out from the left panel.
-        if branch && !ev.is_keyboard() && ev.click_count() >= 2 {
-            click_app.checkout(li);
+        // Merged branches may share the lane: the pill stands for the one whose commit this is.
+        this.pick_row(&click_row, cx);
+        if this.is_second_click(&click_name, ev) && branch {
+            this.app(cx).checkout(li);
         }
-    })
+    }))
     .on_mouse_down(MouseButton::Right, move |ev, _, cx| {
         cx.stop_propagation();
         open_menu(&menu_app, li, ev);
@@ -407,6 +415,27 @@ fn pull_request(app: &Arc<AppStore>, number: u32, n: &PlacedName, t: &Theme) -> 
         .into_any_element()
 }
 
+/// [`conflict`] without room for a pill of its own: its icon inside the pill of the branch.
+fn conflict_sign(app: &Arc<AppStore>, li: usize, conflict: &Name, t: &Theme) -> AnyElement {
+    let run = Arc::clone(app);
+    div()
+        .id(("conflict-sign", li))
+        .debug_selector(move || format!("conflict-{li}"))
+        .role(Role::Button)
+        .aria_label(conflict.label.clone())
+        .aria_description(conflict.title.clone())
+        .tooltip(tooltip(conflict.title.clone()))
+        .flex_none()
+        .cursor_pointer()
+        .child(Icon::new(IconName::Warning).size(pm::ICON).color(t.warn))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            run.start_conflict_rebase();
+        })
+        .into_any_element()
+}
+
 /// The branch conflicts with its target: a click starts the rebase that settles it.
 fn conflict(app: &Arc<AppStore>, li: usize, n: &PlacedName, t: &Theme) -> AnyElement {
     let run = Arc::clone(app);
@@ -431,8 +460,7 @@ fn conflict(app: &Arc<AppStore>, li: usize, n: &PlacedName, t: &Theme) -> AnyEle
 
 /// The chip of a merge with folded work: a click (or Enter on it) picks the merge and lists the
 /// folded commits in the details panel.
-fn chip(app: &Arc<AppStore>, row: &RowPlan, n: &PlacedName, t: &Theme) -> AnyElement {
-    let app = Arc::clone(app);
+fn chip(row: &RowPlan, n: &PlacedName, t: &Theme, cx: &Context<'_, Universe>) -> AnyElement {
     let merge = match &row.kind {
         RowKind::Commit(id) => id.clone(),
         _ => String::new(),
@@ -442,10 +470,10 @@ fn chip(app: &Arc<AppStore>, row: &RowPlan, n: &PlacedName, t: &Theme) -> AnyEle
         .tooltip(tooltip(n.name.title.clone()))
         .child(Icon::new(IconName::CallMerge).size(pm::ICON).color(t.muted))
         .child(mono(n, t.text))
-        .on_click(move |_, _, cx| {
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             cx.stop_propagation();
-            app.open_fold(&merge);
-        })
+            this.pick(cx, |app| app.open_fold(&merge));
+        }))
         .into_any_element()
 }
 
@@ -458,6 +486,7 @@ fn small_pill(
     row: &RowPlan,
     n: &PlacedName,
     t: &Theme,
+    cx: &Context<'_, Universe>,
 ) -> AnyElement {
     let id = format!("name-{}-{}", row.index, n.name.text);
     let (icon, border, ground) = match n.name.kind {
@@ -483,7 +512,7 @@ fn small_pill(
             ))
             .into_any_element();
     };
-    let (menu_app, click_app) = (Arc::clone(app), Arc::clone(app));
+    let menu_app = Arc::clone(app);
     let full = n.name.text.as_str();
     let (name, remote) = s
         .repo
@@ -493,22 +522,21 @@ fn small_pill(
     // One on a shared lane has the menu of that lane, and the demo has none for the others.
     let own_menu = (s.repo.is_some() && shared.is_none()).then(|| (name.clone(), remote));
     let mark = elsewhere(&id, n, t);
-    let commit = row.kind.clone();
+    // The whole name: a branch and its copy on a remote can be side by side.
+    let (click_row, click_name) = (row.kind.clone(), full.to_owned());
     button(id, n.width(), border, ground)
         .tooltip(tooltip(n.name.title.clone()))
         .child(Icon::new(icon).size(pm::ICON).color(t.muted))
         .child(name_text(n, t))
         .children(mark)
         .aria_label(n.name.label.clone())
-        .on_click(move |ev: &ClickEvent, _, cx| {
+        .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
             cx.stop_propagation();
-            if let RowKind::Commit(id) = &commit {
-                click_app.select(id);
+            this.pick_row(&click_row, cx);
+            if this.is_second_click(&click_name, ev) && shared.is_none() {
+                this.app(cx).checkout_branch(&name, CheckoutPolicy::Refuse);
             }
-            if shared.is_none() && ev.click_count() >= 2 {
-                click_app.checkout_branch(&name, CheckoutPolicy::Refuse);
-            }
-        })
+        }))
         .when_some(shared, |d, li| {
             let app = Arc::clone(&menu_app);
             d.on_mouse_down(MouseButton::Right, move |ev, _, cx| {

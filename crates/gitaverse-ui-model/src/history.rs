@@ -62,12 +62,15 @@ pub enum LinkKind {
     Start,
     /// From a merge, bending into the column of the work it brought in, then down to it.
     Merge,
-    /// From a branch's oldest commit down to where the commit it left from would stand, when that
-    /// is on a hidden lane or not loaded (then to the last row).
+    /// From a branch's oldest commit down to the last row, when the commit it left from is not
+    /// loaded.
     Open,
+    /// From a branch's oldest commit down to where the commit it left from would stand, which is
+    /// on a hidden lane. It fades out there.
+    Hidden,
     /// Dashed: from the working changes to HEAD's commit.
     Wip,
-    /// Dashed: from a stash to the commit it was made on.
+    /// Dashed: from a stash to the commit it was made on, or to the merge that holds it.
     Stash,
 }
 
@@ -104,6 +107,8 @@ pub struct Standing {
     /// The newest commit of the branch in this column; `None` for HEAD's lane without commits of
     /// its own.
     pub newest: Option<usize>,
+    /// The commit the branch left from, when that is on a hidden lane.
+    pub hidden_base: Option<usize>,
 }
 
 /// What [`History::new`] lays out.
@@ -133,6 +138,8 @@ struct Strand {
     members: Range<usize>,
     /// `None` on a hidden lane.
     column: Option<usize>,
+    /// See [`Standing::hidden_base`].
+    hidden_base: Option<usize>,
 }
 
 /// The rows a strand or a stash takes in a column, both ends included.
@@ -224,7 +231,8 @@ impl History {
         Some(Place { row: 0, column })
     }
 
-    /// The column of stash `i`; `None` when the commit it was made on has no row.
+    /// The column of stash `i`; `None` when the commit it was made on has no row, nor the merge
+    /// that holds it.
     pub fn stash_column(&self, i: usize) -> Option<usize> {
         self.stash_columns.get(i).copied().flatten()
     }
@@ -298,6 +306,7 @@ impl History {
             lane: strand.lane,
             column,
             newest: self.commits_of(strand).first().copied(),
+            hidden_base: strand.hidden_base,
         })
     }
 

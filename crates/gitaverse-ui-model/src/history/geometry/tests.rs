@@ -24,16 +24,23 @@ fn many_lanes_come_closer_and_then_scroll() {
     let l = layout(1.0, 900.0, 10);
     assert_eq!(l.gap, 18.0);
     assert_eq!(l.max_lanes_scroll(), 0.0);
-    // 25 lanes shrink to fit 40 % of the pane.
-    let l = layout(1.0, 900.0, 25);
+    // In a wide pane 50 lanes shrink to fit 40 % of it.
+    let l = layout(1.0, 1500.0, 50);
     assert!((10.0..18.0).contains(&l.gap), "{}", l.gap);
-    assert!((l.lanes.width - 360.0).abs() < 0.001);
+    assert!((l.lanes.width - 600.0).abs() < 0.001);
     assert!(l.max_lanes_scroll().abs() < 0.001);
+    // Where the text needs the room, they take less: 25 lanes come close together first.
+    let l = layout(1.0, 900.0, 25);
+    assert!((10.0..12.0).contains(&l.gap), "{}", l.gap);
+    assert!((l.lanes.width - 270.0).abs() < 0.001);
+    assert!(l.max_lanes_scroll().abs() < 0.001);
+    let l = layout(1.0, 1_000.0, 25);
+    assert!((l.text.width - 460.0).abs() < 0.001, "{l:?}");
     // 50 do not fit at the least distance: they scroll, and the text keeps its room.
     let l = layout(1.0, 900.0, 50);
-    assert_eq!((l.gap, l.lanes.width), (10.0, 360.0));
+    assert_eq!((l.gap, l.lanes.width), (10.0, 270.0));
     assert_eq!(l.lanes_width, 49.0 * 10.0 + 28.0);
-    assert_eq!(l.max_lanes_scroll(), l.lanes_width - 360.0);
+    assert_eq!(l.max_lanes_scroll(), l.lanes_width - 270.0);
     let end = l.max_lanes_scroll();
     assert_eq!(l.column_x(49, end), l.lanes.x + l.lanes.width - 14.0);
     assert_eq!(l.column_at(l.column_x(49, end), end), Some(49));
@@ -205,6 +212,20 @@ fn a_line_bends_only_in_its_last_or_first_row() {
     assert_eq!(path(&open, false), [(1.0, 4.0), (1.0, 6.5)]);
     open.from.row = 6;
     assert_eq!(path(&open, false), [(1.0, 6.0), (1.0, 6.5)]);
+    // One that started on a hidden branch fades out in its last row.
+    let fade = |link: &Link, shown| {
+        let ends = l.fade(link, &shown, Scroll::default());
+        ends.map(|(a, b)| stops(&l, &[PathCommand::MoveTo(a), PathCommand::LineTo(b)]))
+    };
+    let mut hidden = link(LinkKind::Hidden, (4, 1), (6, 1));
+    hidden.parent = None;
+    assert_eq!(path(&hidden, false), [(1.0, 4.0), (1.0, 5.5)]);
+    assert_eq!(fade(&hidden, 0..30), Some(vec![(1.0, 5.5), (1.0, 6.5)]));
+    assert_eq!(fade(&hidden, 0..6), None);
+    hidden.from.row = 6;
+    assert_eq!(path(&hidden, false), []);
+    assert_eq!(fade(&hidden, 0..30), Some(vec![(1.0, 6.0), (1.0, 6.5)]));
+    assert_eq!(fade(&branch, 0..30), None);
 }
 
 #[test]

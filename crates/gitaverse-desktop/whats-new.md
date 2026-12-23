@@ -38,6 +38,10 @@ Give the graph more room: hide the left panel (**Ctrl+J**), the bottom pane (**C
 <!-- id: vertical-history; show: shortcuts; icon: account_tree -->
 Every commit now has a row with its time, author and summary, the newest on top. The branches are lines beside it, with each branch's name at its newest commit: double-click the name to check it out, right-click for its menu, or drag it onto another to merge or rebase.
 
+### Improved: Branches side by side have different colours
+<!-- id: neighbour-branch-colours; icon: account_tree -->
+Two branches next to each other in the history no longer share a colour, so a few of yours may look different. Rest the pointer on a branch's name to dim the other branches.
+
 ### New: The key flows of a repository, with Claude
 <!-- id: architecture-flows; show: analysis-settings; icon: auto_awesome -->
 On the Flows tab of Architecture, press **Find flows with Claude** to see how sign-in, payments and webhooks work, as sequence diagrams. You see the files, the lines and the exact prompt first, every time, and choose what goes; nothing is sent before you press **Send**.

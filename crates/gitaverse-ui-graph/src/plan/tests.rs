@@ -434,7 +434,9 @@ fn a_line_has_the_colour_of_its_branch() {
     for l in &p.lines {
         let lane = |pos: Option<usize>| pos.map(|pos| s.commits[pos].lane);
         let expected = match l.link.kind {
-            LinkKind::Branch | LinkKind::Start | LinkKind::Open => lane(l.link.child),
+            LinkKind::Branch | LinkKind::Start | LinkKind::Open | LinkKind::Hidden => {
+                lane(l.link.child)
+            }
             LinkKind::Merge => lane(l.link.parent),
             LinkKind::Wip | LinkKind::Stash => continue,
         };
@@ -758,6 +760,95 @@ fn lanes_that_come_from_above_have_a_mark_with_their_name() {
         assert_eq!(m.newest.as_ref(), Some(&newest.id));
         assert!((p.layout.lanes.x..p.layout.lanes.x + p.layout.lanes.width).contains(&m.x));
     }
+}
+
+/// A row of which a few pixels are left has no name to read: the mark is there already.
+#[test]
+fn the_mark_comes_when_more_than_half_of_the_row_is_gone() {
+    let s = demo();
+    let first = plan(&s, None).rows[1].clone();
+    let marked = |hidden: f64| {
+        let view = View {
+            scroll: Scroll {
+                rows: first.top + hidden,
+                lanes: 0.0,
+            },
+            height: 280.0,
+            ..TOP
+        };
+        let p = plan_at(&s, None, view);
+        p.marks.iter().any(|m| m.lane == first.lane)
+    };
+    assert!(!marked(10.0));
+    assert!(marked(20.0));
+}
+
+/// With many branches a star can be out of view sideways: its row says where it is.
+#[test]
+fn an_arrow_leads_to_a_star_that_is_out_of_view() {
+    let s = crowded(60);
+    let end = plan(&s, None).layout.max_lanes_scroll();
+    assert!(end > 0.0);
+    for lanes in [0.0, end / 2.0, end] {
+        let p = plan_at(
+            &s,
+            None,
+            View {
+                scroll: Scroll { rows: 0.0, lanes },
+                ..TOP
+            },
+        );
+        let area = p.layout.lanes;
+        let (left, right) = (area.x, area.x + area.width);
+        let mut seen = 0;
+        for st in &p.stars {
+            let r = row(&p, &st.id);
+            let arrow = p.arrows.iter().find(|a| a.y == st.cy);
+            if (left..=right).contains(&st.cx) {
+                assert_eq!(arrow, None, "{}", st.id);
+                continue;
+            }
+            seen += 1;
+            let arrow = arrow.unwrap();
+            assert_eq!(arrow.right, st.cx > right);
+            assert_eq!(arrow.color, r.color);
+            assert!((left..=right).contains(&arrow.x));
+            // The dotted line of the names ends before it.
+            for l in p.leaders.iter().filter(|l| l.y == st.cy) {
+                assert!(l.to < arrow.x);
+            }
+        }
+        assert!(seen > 0, "{lanes}");
+    }
+}
+
+#[test]
+fn a_line_says_that_it_started_on_a_hidden_branch() {
+    let mut s = demo();
+    let base = |s: &AppState, pos: usize| {
+        let parent = s.commits[pos].parents.first()?.clone();
+        Some(s.commit(&parent)?.lane)
+    };
+    let (pos, hidden) = (0..s.commits.len())
+        .find_map(|pos| {
+            let from = base(&s, pos)?;
+            (from != s.commits[pos].lane && from != s.head).then_some((pos, from))
+        })
+        .unwrap();
+    s.hidden.insert(hidden, true);
+    let history = History::of(&s);
+    let place = history.place(pos).unwrap();
+    let at = history.lane_at(place.column, place.row).unwrap();
+    let title = line_title(&s, &at, &s.lanes[at.lane]);
+    let expected = format!("\nStarted from {}, which is hidden", s.lanes[hidden].name);
+    assert!(title.ends_with(&expected), "{title}");
+    let p = plan(&s, None);
+    assert!(
+        p.lines
+            .iter()
+            .any(|l| l.link.child == Some(pos) && l.fade.is_some())
+    );
+    assert!(plan(&demo(), None).lines.iter().all(|l| l.fade.is_none()));
 }
 
 /// A repository with everything at once: long names, many lanes, big numbers.

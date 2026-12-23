@@ -326,10 +326,17 @@ fn check(loaded: &Loaded) -> Result<(), TestCaseError> {
                     .iter()
                     .any(|l| l.from == at && l.child == Some(pos) && l.parent == parent);
             if k == 0 {
-                let open = links
-                    .iter()
-                    .any(|l| l.from == at && l.kind == LinkKind::Open && l.child == Some(pos));
-                prop_assert_eq!((linked, open), (drawn.is_some(), drawn.is_none()));
+                let ends = |kind| {
+                    links
+                        .iter()
+                        .any(|l| l.from == at && l.kind == kind && l.child == Some(pos))
+                };
+                // Without its parent the line says whether that is hidden or not loaded.
+                let hidden = parent.is_some() && drawn.is_none();
+                prop_assert_eq!(
+                    (linked, ends(LinkKind::Hidden), ends(LinkKind::Open)),
+                    (drawn.is_some(), hidden, parent.is_none())
+                );
             } else {
                 let same_strand = parent.is_some_and(|p| strand(p) == strand(pos));
                 prop_assert_eq!(linked, drawn.is_some() && !same_strand);
@@ -514,6 +521,53 @@ fn a_merge_brings_its_branch_in_from_the_row_below() {
     assert_eq!(h.lane_at(1, 1), None);
 }
 
+/// The line of the working changes is only dashed: what is merged is drawn over it down to HEAD's
+/// newest commit, else the merge would seem to bring in uncommitted work.
+#[test]
+fn a_merge_of_heads_branch_is_drawn_down_to_its_newest_commit() {
+    // main: 0 2 3 4; topic, checked out: 1 on 0, merged by 3 and again by 4.
+    let repo = Repo {
+        parents: vec![vec![], vec![0], vec![0], vec![2, 1], vec![3, 1]],
+        tips: vec![4, 1],
+        head: 1,
+        stashes: Vec::new(),
+        hidden: Vec::new(),
+    };
+    let loaded = repo.load_all();
+    check(&loaded).unwrap();
+    let h = loaded.history();
+    let tip = h.place(1).unwrap().row;
+    let joins = |child: usize| {
+        let links = whole(&h);
+        let merge = links
+            .iter()
+            .find(|l| l.kind == LinkKind::Merge && l.child == Some(child));
+        merge.unwrap().joins
+    };
+    assert_eq!((h.wip_place().unwrap().row, tip), (0, 4));
+    assert_eq!(joins(4), tip);
+    // The lower merge meets the line of the higher one.
+    assert_eq!(joins(3), h.place(3).unwrap().row + 1);
+}
+
+#[test]
+fn a_line_to_a_hidden_branch_knows_where_it_started() {
+    // main: 0 1; develop: 2 on 1; topic: 3 on 2. develop is hidden.
+    let repo = Repo {
+        parents: vec![vec![], vec![0], vec![1], vec![2]],
+        tips: vec![1, 2, 3],
+        head: 0,
+        stashes: Vec::new(),
+        hidden: vec![1],
+    };
+    let h = repo.load_all().history();
+    let at = h.place(3).unwrap();
+    let topic = h.lane_at(at.column, at.row).unwrap();
+    assert_eq!(topic.hidden_base, Some(2));
+    let main = h.place(1).unwrap();
+    assert_eq!(h.lane_at(main.column, main.row).unwrap().hidden_base, None);
+}
+
 #[test]
 fn a_merge_of_an_older_commit_goes_past_the_newer_ones() {
     // main: 0 1 5; topic: 2 3 4 on 1. The merge brings in 3, not the topic's newest commit.
@@ -598,7 +652,7 @@ fn a_repository_without_commits_shows_the_working_changes() {
 }
 
 #[test]
-fn a_line_passes_folded_work_to_the_commit_below_it() {
+fn folded_work_is_passed_by_a_line_and_stood_for_by_its_merge() {
     let commit = |id: &str, lane, seq, parents: &[&str]| Commit {
         id: id.to_owned(),
         lane,
@@ -612,6 +666,12 @@ fn a_line_passes_folded_work_to_the_commit_below_it() {
         named: true,
         commits: vec![commit("f2", 0, 1, &["f1"]), commit("f1", 0, 1, &["a"])],
     }];
+    // One made on the folded work, and one on a commit that is not loaded.
+    let stashes = ["f1", "gone"].map(|base| Stash {
+        base: base.to_owned(),
+        msg: "a stash".to_owned(),
+        files: Vec::new(),
+    });
     let named = |name: &str| Lane {
         name: name.to_owned(),
         ..Lane::default()
@@ -627,8 +687,20 @@ fn a_line_passes_folded_work_to_the_commit_below_it() {
         visible: &[0, 1],
         wip_lane: 0,
         head: None,
-        stashes: &[],
+        stashes: &stashes,
     });
+    // The stash stands above the merge that holds its commit.
+    assert_eq!(
+        h.rows(),
+        [
+            Row::Wip,
+            Row::Commit(2),
+            Row::Stash(0),
+            Row::Commit(1),
+            Row::Commit(0)
+        ]
+    );
+    assert!(h.stash_column(0).is_some() && h.stash_column(1).is_none());
     let start = *whole(&h)
         .iter()
         .find(|l| l.kind == LinkKind::Start)

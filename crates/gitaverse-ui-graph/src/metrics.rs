@@ -107,10 +107,12 @@ pub mod tip {
     pub const FADE_SHIFT: f32 = 2.0;
 }
 
-/// The stash diamond, painted on the canvas.
+/// What is painted on the canvas: the stash diamond, the arrow towards a star out of view.
 pub mod paint {
     use super::{Pixels, px};
 
+    /// Width and height of the arrow.
+    pub const ARROW: (f64, f64) = (6.0, 9.0);
     /// Half the stash diamond's side: turned 45° it is as high as a pill's icon.
     pub const STASH_HALF: f64 = 5.0;
     /// The diamond's dashed outline (`stroke-width 1.5`, `stroke-dasharray 3 2`).

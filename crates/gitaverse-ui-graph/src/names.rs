@@ -3,7 +3,7 @@
 //!
 //! [`fit`] gives them the room there is. Long names are cut first, the folder of a name before
 //! the name itself; then the least important names go, and a "+2" says how many. A conflict stays
-//! as its icon alone. Where even the "+2" has no room, the tooltip of the name that is left lists
+//! as its icon alone, at last inside the pill of its branch. Where even the "+2" has no room, the tooltip of the name that is left lists
 //! the others. The view draws what comes out at exactly these widths, so nothing in a row can
 //! overlap.
 
@@ -16,6 +16,8 @@ use crate::metrics::pill as pm;
 const BORDER: f64 = 1.0;
 /// A name is cut to no less than this before another one goes.
 const LEAST_NAME: f64 = 72.0;
+/// The same for the checked-out branch: its mark says which one it is, so its counts stay longer.
+const LEAST_HEAD_NAME: f64 = 48.0;
 /// What a folder that has no room says: its first letters alone would say nothing.
 const CUT_FOLDER: &str = "…/";
 
@@ -155,6 +157,8 @@ pub struct PlacedName {
     chrome: f64,
     /// The text has less room than it asks for.
     pub cut: bool,
+    /// The conflict of the branch, when only its icon has room, inside the pill of the branch.
+    pub conflict: Option<Name>,
 }
 
 fn size(p: Pixels) -> f64 {
@@ -199,6 +203,7 @@ impl PlacedName {
             text,
             chrome: chrome + mark,
             cut: false,
+            conflict: None,
         }
     }
 
@@ -212,10 +217,11 @@ impl PlacedName {
     }
 
     fn least_words(&self) -> f64 {
-        if self.name.kind.can_shrink() {
-            self.words().min(LEAST_NAME)
-        } else {
-            self.words()
+        let words = self.words();
+        match self.name.kind {
+            NameKind::Own { head: true, .. } => words.min(LEAST_HEAD_NAME),
+            _ if self.name.kind.can_shrink() => words.min(LEAST_NAME),
+            _ => words,
         }
     }
 
@@ -224,6 +230,15 @@ impl PlacedName {
         self.chrome -= gap();
         self.text = 0.0;
         self.cut = true;
+    }
+
+    /// Takes the icon of `conflict` into the pill, where it stands for the icon of the branch or
+    /// beside the HEAD mark.
+    fn take_in(&mut self, conflict: Name) {
+        if matches!(self.name.kind, NameKind::Own { head: true, .. }) {
+            self.chrome += size(pm::ICON) + gap();
+        }
+        self.conflict = Some(conflict);
     }
 
     /// Gives the words `room`: the folder gives way first.
@@ -296,6 +311,14 @@ pub fn fit(names: Vec<Name>, max: f64, measure: Measure<'_>) -> Names {
         .map(|n| PlacedName::new(n, measure))
         .collect();
     for keep in (1..=all.len()).rev() {
+        if keep == 1
+            && all
+                .get(1)
+                .is_some_and(|n| matches!(n.name.kind, NameKind::Conflict { .. }))
+        {
+            let conflict = all.remove(1).name;
+            all[0].take_in(conflict);
+        }
         let (kept, rest) = all.split_at_mut(keep);
         // The tooltip of the branch says how it stands, so that alone is no name to count.
         let hidden: Vec<&str> = rest

@@ -18,6 +18,19 @@ pub(super) fn centred(scroll: f64, start: f64, length: f64, view: f64) -> f64 {
     }
 }
 
+/// The scroll that shows an item of `length` that starts at `start`: unchanged while all of it is
+/// in view, else moved just as far as it takes, with `margin` beyond the item.
+pub(super) fn nearest(scroll: f64, start: f64, length: f64, view: f64, margin: f64) -> f64 {
+    let margin = margin.min((view - length) / 2.0).max(0.0);
+    if start < scroll {
+        start - margin
+    } else if start + length > scroll + view {
+        start + length + margin - view
+    } else {
+        scroll
+    }
+}
+
 /// The scroll after the view's height went from `before` to `height`: a row that was in view stays
 /// whole in view. One that was out of view stays there, because it was scrolled away.
 pub(super) fn still_in_view(scroll: f64, top: f64, row: f64, before: f64, height: f64) -> f64 {
@@ -81,6 +94,17 @@ mod tests {
         assert_eq!(centred(100.0, 372.0, 28.0, 300.0), 100.0);
         assert_eq!(centred(100.0, 373.0, 28.0, 300.0), 237.0);
         assert_eq!(centred(100.0, 72.0, 28.0, 300.0), -64.0);
+    }
+
+    #[test]
+    fn a_star_out_of_view_moves_the_lanes_no_further_than_it_takes() {
+        let to = |scroll, start| nearest(scroll, start, 20.0, 300.0, 40.0);
+        assert_eq!(to(100.0, 100.0), 100.0);
+        assert_eq!(to(100.0, 380.0), 100.0);
+        assert_eq!(to(100.0, 381.0), 141.0);
+        assert_eq!(to(100.0, 99.0), 59.0);
+        // In a view hardly wider than the star there is no room for a margin.
+        assert_eq!(nearest(0.0, 500.0, 20.0, 24.0, 40.0), 498.0);
     }
 
     #[test]

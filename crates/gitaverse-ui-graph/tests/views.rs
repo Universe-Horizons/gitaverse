@@ -509,6 +509,31 @@ fn a_star_can_be_pointed_at_in_its_own_row_at_every_zoom(cx: &mut TestAppContext
     }
 }
 
+/// A star that leaves the view under a resting pointer takes its light with it.
+#[gpui::test]
+fn the_lineage_is_not_lit_by_a_star_that_is_gone(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, long_history(300));
+    ui.resize(WIDTH, 700.0);
+    let star = ui.must("star-s296").center();
+    let far = |ui: &mut Ui<'_>| ui.wheel(star, -300.0, Modifiers::none());
+    let key = |ui: &mut Ui<'_>| {
+        handle_key(&ui.store, &KeyInput::new("End").ctrl());
+        ui.settle();
+    };
+    let moves: [&dyn Fn(&mut Ui<'_>); 2] = [&far, &key];
+    for away in moves {
+        ui.wheel(star, 100_000.0, Modifiers::none());
+        ui.move_to(point(px(5.0), px(5.0)));
+        ui.move_to(star);
+        ui.wait(300);
+        assert_eq!(ui.st().hover_node.as_deref(), Some("s296"));
+        assert_eq!(ui.tooltip_commit().as_deref(), Some("s296"));
+        away(&mut ui);
+        assert_eq!(ui.st().hover_node, None);
+        assert_eq!(ui.tooltip_commit(), None);
+    }
+}
+
 /// Pointing at a line between two stars says whose line it is.
 #[gpui::test]
 fn a_line_between_two_stars_names_its_branch(cx: &mut TestAppContext) {
@@ -693,6 +718,97 @@ fn the_pill_of_a_branch_without_a_line_has_its_menu_and_checks_out(cx: &mut Test
     );
 }
 
+/// The list must not move under the pointer between the two clicks: the second one would check out
+/// the branch that came to stand there.
+#[gpui::test]
+fn double_clicking_a_pill_that_is_partly_cut_off_checks_out_its_branch(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, many_lanes(48));
+    ui.store.update(|s| {
+        s.wip.clear();
+        true
+    });
+    let mut tried = 0;
+    for height in (548_u16..604).step_by(4) {
+        ui.resize(WIDTH, f32::from(height));
+        let area = ui.must("graph-canvas");
+        let bottom = area.bottom();
+        let cut = (1..48).find_map(|k| {
+            let pill = ui.bounds(&format!("branch-topic/{k}"))?;
+            (pill.top() + px(3.0) < bottom && pill.bottom() > bottom).then_some((k, pill))
+        });
+        let Some((k, pill)) = cut else { continue };
+        tried += 1;
+        let scroll = ui.scroll().rows;
+        ui.double_click(point(pill.center().x, pill.top() + px(2.0)));
+        ui.wait(1000);
+        let st = ui.st();
+        assert_eq!(st.lanes[st.head].name, format!("topic/{k}"), "{height}");
+        assert_eq!(ui.scroll().rows, scroll, "{height}");
+    }
+    assert!(tried > 2, "{tried}");
+}
+
+/// Also when something else moves the rows between the clicks.
+#[gpui::test]
+fn a_second_click_on_another_pill_checks_nothing_out(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, many_lanes(48));
+    ui.store.update(|s| {
+        s.wip.clear();
+        true
+    });
+    ui.settle();
+    let (first, second) = (ui.pill(47).center(), ui.pill(46).center());
+    ui.press(first, MouseButton::Left, 1);
+    ui.release(first, MouseButton::Left, 1);
+    ui.press(second, MouseButton::Left, 2);
+    ui.release(second, MouseButton::Left, 2);
+    ui.wait(1000);
+    assert_eq!(ui.st().head, 0);
+    assert_eq!(ui.st().sel, Selection::Commit("s190".to_owned()));
+}
+
+/// Several merged branches share a lane: each pill stands for its own commit.
+#[gpui::test]
+fn the_pill_of_merged_work_picks_its_own_commit(cx: &mut TestAppContext) {
+    let mut state = many_lanes(3);
+    let tips = ["s2".to_owned(), "s8".to_owned()];
+    state.lanes[2].kind = Some(LaneKind::Merged);
+    state.lanes[2].names = vec!["old/one".to_owned(), "new/two".to_owned()];
+    state.lanes[2].tips = tips.to_vec();
+    let mut ui = open_with(cx, state);
+    for (name, tip) in ["old/one", "new/two"].into_iter().zip(tips) {
+        ui.click(&format!("branch-{name}"));
+        assert_eq!(ui.st().sel, Selection::Commit(tip));
+    }
+}
+
+/// Resting on the name of a branch, or on its mark, dims the other branches; passing over it does
+/// not.
+#[gpui::test]
+fn resting_on_a_pill_or_a_mark_lights_its_branch(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let away = point(px(5.0), px(5.0));
+    let pill = ui.pill(lane::DEVELOP).center();
+    ui.move_to(pill);
+    ui.wait(50);
+    assert_eq!(ui.st().hover_lane, None);
+    ui.move_to(away);
+    ui.wait(1000);
+    assert_eq!(ui.st().hover_lane, None);
+    ui.move_to(pill);
+    ui.wait(1000);
+    assert_eq!(ui.st().hover_lane, Some(lane::DEVELOP));
+    // The wheel takes the pill away: nothing stays dimmed.
+    ui.wheel(pill, -100_000.0, Modifiers::none());
+    assert_eq!(ui.st().hover_lane, None);
+    let mark = ui.must(&format!("lane-mark-{}-0", lane::MAIN)).center();
+    ui.move_to(mark);
+    ui.wait(1000);
+    assert_eq!(ui.st().hover_lane, Some(lane::MAIN));
+    ui.move_to(away);
+    assert_eq!(ui.st().hover_lane, None);
+}
+
 /// Merged work is no branch: its pill picks and opens its menu, but it can't be checked out nor
 /// take part in a merge.
 #[gpui::test]
@@ -874,6 +990,51 @@ fn picking_a_commit_scrolls_only_when_its_row_is_out_of_view(cx: &mut TestAppCon
     assert_eq!(ui.scroll().rows, rows);
 }
 
+/// A click in the list is not elsewhere: the row it was on stays under the pointer.
+#[gpui::test]
+fn a_click_on_a_row_that_is_partly_cut_off_moves_no_row(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, long_history(300));
+    ui.resize(WIDTH, 700.0);
+    let at = ui.must("graph-canvas").center();
+    ui.wheel(at, -45.0, Modifiers::none());
+    let area = ui.must("graph-canvas");
+    for y in [area.top() + px(3.0), area.bottom() - px(3.0)] {
+        ui.window
+            .simulate_click(point(at.x - px(300.0), y), Modifiers::none());
+        ui.settle();
+        let Selection::Commit(id) = ui.st().sel.clone() else {
+            panic!("a commit is picked");
+        };
+        assert!(!ui.in_view(&format!("row-{id}")));
+        assert_eq!(ui.scroll().rows, 45.0);
+    }
+}
+
+/// The lines move sideways only as far as it takes to show the star, not to the other end.
+#[gpui::test]
+fn picking_a_commit_moves_the_lanes_no_further_than_it_takes(cx: &mut TestAppContext) {
+    let mut ui = open_with(cx, many_lanes(60));
+    ui.resize(900.0, SHORT_HEIGHT);
+    let layout = ui.view.read_with(ui.window, |v, _| *v.layout().unwrap());
+    let x = |column| layout.column_x(column, 0.0) - layout.lanes.x;
+    let column = |ui: &mut Ui<'_>, id: &str| {
+        let star = ui.must(&format!("star-{id}")).center().x - ui.must("graph-canvas").left();
+        layout.column_at(f64::from(f32::from(star)), ui.scroll().lanes)
+    };
+    // The newest commit stands beside HEAD's lane, the ones below it further and further right.
+    ui.store.select("s200");
+    ui.settle();
+    let at = ui.scroll().lanes;
+    let own = column(&mut ui, "s200").unwrap();
+    assert!(at > 0.0, "it was out of view");
+    let beyond = x(own) + layout.star / 2.0 + 2.0 * layout.gap - layout.lanes.width;
+    assert!((at - beyond).abs() < 0.01, "{at} {beyond}");
+    // The next ones are in view: the lines rest.
+    ui.store.select("s202");
+    ui.settle();
+    assert_eq!(ui.scroll().lanes, at);
+}
+
 /// New commits come in at the top and older ones at the end; whoever reads in between keeps
 /// reading the same commits.
 #[gpui::test]
@@ -912,7 +1073,7 @@ fn new_and_older_commits_do_not_move_what_is_being_read(cx: &mut TestAppContext)
 fn a_mark_over_a_lane_goes_to_its_newest_commit(cx: &mut TestAppContext) {
     let mut ui = open_short(cx);
     let newest = head_of(&ui.st().commits, lane::MAIN).unwrap().id.clone();
-    let mark = format!("lane-mark-{}", lane::MAIN);
+    let mark = format!("lane-mark-{}-0", lane::MAIN);
     assert!(ui.bounds(&mark).is_none(), "its name is in view");
     let at = ui.must("graph-canvas").center();
     ui.wheel(at, -100_000.0, Modifiers::none());
@@ -1083,6 +1244,25 @@ fn the_conflict_pill_starts_the_rebase(cx: &mut TestAppContext) {
         .iter()
         .position(|l| l.conflict.is_some())
         .unwrap();
+    ui.click(&format!("conflict-{lane}"));
+    ui.wait(3000);
+    assert!(ui.st().rebase.is_some() || ui.st().op.is_some());
+}
+
+/// Without room for a pill of its own the sign stands in the branch's pill, and still works.
+#[gpui::test]
+fn the_conflict_sign_in_a_narrow_pane_starts_the_rebase(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    ui.resize(360.0, 800.0);
+    let lane = ui
+        .st()
+        .lanes
+        .iter()
+        .position(|l| l.conflict.is_some())
+        .unwrap();
+    let sign = ui.must(&format!("conflict-{lane}"));
+    let pill = ui.pill(lane);
+    assert!(pill.contains(&sign.center()), "{sign:?} in {pill:?}");
     ui.click(&format!("conflict-{lane}"));
     ui.wait(3000);
     assert!(ui.st().rebase.is_some() || ui.st().op.is_some());

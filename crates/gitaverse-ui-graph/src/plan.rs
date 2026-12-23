@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use gitaverse_ui_model::demo::{DEMO_NOW, churn, format_date_at, relative_date, short_sha};
 use gitaverse_ui_model::fold::{chip_title, chip_tooltip, commits_label, fold_a11y, fold_churn};
 use gitaverse_ui_model::graph::{
-    PathCommand, STAR_GRADIENT, StarStopColor, branch_a11y, branch_state, branch_tooltip,
+    PathCommand, Point, STAR_GRADIENT, StarStopColor, branch_a11y, branch_state, branch_tooltip,
     checks_label, churn_known, is_merge, kfmt, matches_search, node_size, remote_markers,
 };
 use gitaverse_ui_model::history::days::{Clock, TimeLabel};
@@ -35,6 +35,10 @@ const NAMES_GAP: f64 = 14.0;
 pub(crate) const NOTE_GAP: f64 = 10.0;
 /// Between the names and the dotted line to the star, and between that line and the star.
 const LEADER_GAP: f64 = 6.0;
+/// Between the edge of the lanes and the middle of an arrow towards a star out of view.
+const ARROW_INSET: f64 = 9.0;
+/// The room of an arrow around its middle.
+pub(crate) const ARROW_RADIUS: f64 = 7.0;
 /// The selection's ring is this much wider than the star before it pulses.
 const HALO_ROOM: f64 = 8.0;
 /// How strong the band of the picked row is in the colour of its lane.
@@ -118,6 +122,8 @@ pub struct LinePlan {
     pub glow_alpha: f32,
     /// Dash and gap, for the working changes and stashes.
     pub dash: Option<(f64, f64)>,
+    /// The upper and lower end of the part that fades out, below the path.
+    pub fade: Option<(Point, Point)>,
 }
 
 /// The dotted line from the names of a row to its star.
@@ -129,6 +135,21 @@ pub struct LeaderPlan {
     pub from: f64,
     /// Where it ends.
     pub to: f64,
+    /// The lane's colour.
+    pub color: Rgba,
+    /// Its opacity.
+    pub alpha: f32,
+}
+
+/// The arrow at the edge of the lanes in a row whose star is scrolled out of view there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ArrowPlan {
+    /// Its centre.
+    pub x: f64,
+    /// See [`x`](Self::x).
+    pub y: f64,
+    /// The star is further right, else further left.
+    pub right: bool,
     /// The lane's colour.
     pub color: Rgba,
     /// Its opacity.
@@ -323,6 +344,8 @@ pub struct RowPlan {
 pub struct MarkPlan {
     /// The lane.
     pub lane: usize,
+    /// Its column.
+    pub column: usize,
     /// Its x in the view.
     pub x: f64,
     /// Its colour.
@@ -350,6 +373,8 @@ pub struct FramePlan {
     pub lines: Vec<LinePlan>,
     /// The dotted lines from the names to the stars.
     pub leaders: Vec<LeaderPlan>,
+    /// The arrows towards the stars that are out of view sideways.
+    pub arrows: Vec<ArrowPlan>,
     /// The stash markers.
     pub stashes: Vec<StashPlan>,
     /// The stars.
@@ -577,7 +602,8 @@ impl<'a> Planner<'a> {
         let shown = self
             .layout
             .rows_in(self.view.scroll.rows, self.view.height, count);
-        // The first row of which more than half shows is the one that says its day.
+        // The first row of which more than half shows is the one that says its day. The names
+        // above it can't be read, so their lanes have marks.
         let first =
             shown.start + usize::from(self.layout.row_y(shown.start, self.view.scroll.rows) < 0.0);
         let rows: Vec<RowPlan> = shown
@@ -604,6 +630,7 @@ impl<'a> Planner<'a> {
             older: (has_older(self.s) && shown.end == count && count > 0)
                 .then(|| self.top(count - 1)),
             leaders: rows.iter().filter_map(|row| self.leader(row)).collect(),
+            arrows: rows.iter().filter_map(|row| self.arrow(row)).collect(),
             lines,
             stashes: rows
                 .iter()
@@ -613,7 +640,7 @@ impl<'a> Planner<'a> {
             halo: self.halo(),
             wip: self.wip_ring(),
             marks: history
-                .lanes_from_above(shown.start)
+                .lanes_from_above(first)
                 .iter()
                 .filter_map(|at| self.mark(at))
                 .collect(),
@@ -767,7 +794,7 @@ impl<'a> Planner<'a> {
 
     fn stash_row(&self, index: usize, i: usize) -> Option<RowPlan> {
         let stash = self.s.stashes.get(i)?;
-        // It stands above the commit it was made on.
+        // It stands above the commit it was made on, or above the merge that holds that one.
         let base = self
             .input
             .history
@@ -788,7 +815,7 @@ impl<'a> Planner<'a> {
                 DIM_TEXT
             },
             label: format!("stash@{{{i}}}: {}", stash.msg),
-            description: format!("Made on {}", c.msg),
+            description: format!("Made on {}", self.s.commit(&stash.base).unwrap_or(c).msg),
             ..self.blank(RowKind::Stash(i), c.lane)
         })
     }
@@ -1036,7 +1063,8 @@ impl<'a> Planner<'a> {
         let path = self
             .layout
             .link_path(link, shown, self.view.scroll, related && !dim);
-        if path.is_empty() {
+        let fade = self.layout.fade(link, shown, self.view.scroll);
+        if path.is_empty() && fade.is_none() {
             return None;
         }
         let color = if link.kind == LinkKind::Stash {
@@ -1062,6 +1090,7 @@ impl<'a> Planner<'a> {
                 LinkKind::Stash => Some((2.0, 3.0)),
                 _ => None,
             },
+            fade,
         })
     }
 
@@ -1069,21 +1098,48 @@ impl<'a> Planner<'a> {
         if !row.names.have_leader() {
             return None;
         }
-        let place = match &row.kind {
-            RowKind::Commit(id) => self.input.history.place(self.input.index.position(id)?)?,
-            RowKind::Wip => self.input.history.wip_place()?,
-            RowKind::Stash(_) => return None,
-        };
-        let radius = match self.input.history.rows().get(place.row)? {
+        let radius = match self.input.history.rows().get(row.index)? {
             Row::Commit(pos) => self.star(*pos)?.drawn_size() / 2.0,
             _ => self.layout.star / 2.0,
         };
-        let from = self.layout.text.x + self.layout.text.width + LEADER_GAP;
-        let to = self.x(place.column) - radius - LEADER_GAP / 2.0;
+        let lanes = self.layout.lanes;
+        let from = lanes.x + LEADER_GAP;
+        let end = lanes.x + lanes.width - ARROW_INSET - ARROW_RADIUS;
+        let to = (self.star_x(row)? - radius).min(end) - LEADER_GAP / 2.0;
         (to > from).then_some(LeaderPlan {
-            y: self.layout.row_y(place.row, self.view.scroll.rows),
+            y: self.layout.row_y(row.index, self.view.scroll.rows),
             from,
             to,
+            color: row.color,
+            alpha: row.opacity,
+        })
+    }
+
+    /// The x of the star, the ring or the diamond of `row`, also out of view.
+    fn star_x(&self, row: &RowPlan) -> Option<f64> {
+        let history = self.input.history;
+        let column = match &row.kind {
+            RowKind::Commit(id) => history.place(self.input.index.position(id)?)?.column,
+            RowKind::Wip => history.wip_place()?.column,
+            RowKind::Stash(i) => history.stash_column(*i)?,
+        };
+        Some(self.x(column))
+    }
+
+    /// With many branches the star of a row may be scrolled out of view sideways: an arrow says on
+    /// which side it is.
+    fn arrow(&self, row: &RowPlan) -> Option<ArrowPlan> {
+        let x = self.star_x(row)?;
+        let lanes = self.layout.lanes;
+        let (left, right) = (lanes.x, lanes.x + lanes.width);
+        (!(left..=right).contains(&x)).then(|| ArrowPlan {
+            x: if x > right {
+                right - ARROW_INSET
+            } else {
+                left + ARROW_INSET
+            },
+            y: self.layout.row_y(row.index, self.view.scroll.rows),
+            right: x > right,
             color: row.color,
             alpha: row.opacity,
         })
@@ -1141,6 +1197,7 @@ impl<'a> Planner<'a> {
             .contains(&x)
             .then(|| MarkPlan {
                 lane: at.lane,
+                column: at.column,
                 x,
                 color: self.color(at.lane),
                 newest: newest.map(|c| c.id.clone()),
@@ -1164,6 +1221,19 @@ pub fn standing_title(s: &AppState, at: &Standing, l: &gitaverse_ui_model::Lane)
         })
         .unwrap_or(&l.name);
     branch_a11y(name, l, at.lane == s.wip_lane())
+}
+
+/// What pointing at the line of a branch says: its name and how it stands, and where it started
+/// when that is on a hidden branch, because the line then ends in nothing.
+pub fn line_title(s: &AppState, at: &Standing, l: &gitaverse_ui_model::Lane) -> String {
+    let title = standing_title(s, at, l);
+    match at.hidden_base.and_then(|pos| s.commits.get(pos)) {
+        Some(base) => format!(
+            "{title}\nStarted from {}, which is hidden",
+            s.lane_name_at(base)
+        ),
+        None => title,
+    }
 }
 
 #[cfg(test)]

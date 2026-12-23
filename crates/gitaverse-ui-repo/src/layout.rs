@@ -15,6 +15,7 @@ use gitaverse_domain::{HeadKind, StatusCode};
 use gitaverse_ui_model::fold::{
     ChainHints, MERGED_LANE_COLOR, fold_merged, name_merged_lanes, stash_branch,
 };
+use gitaverse_ui_model::graph::is_main_line;
 use gitaverse_ui_model::{
     Author, BranchRef, Commit, FileStatus, HeadState, JournalEntry, Lane, LaneKind, LocalBranch,
     OperationKind, RemoteBranches, RepoOperation, RepoSnapshot, StageState, Stash, WipFile,
@@ -67,8 +68,7 @@ pub struct LayoutInput<'a> {
     pub show_merged: bool,
 }
 
-/// A branch keeps its colour whatever is checked out: trunk colours are fixed, others hashed
-/// (TS `laneColor`).
+/// The colour a branch has by its name: trunk colours are fixed, others hashed (TS `laneColor`).
 pub fn lane_color(name: &str) -> &'static str {
     // `origin/main` is coloured as `main` (TS `/^[^/]+\/(?=(main|master|trunk|develop|dev)$)/`).
     let short = match name.split_once('/') {
@@ -84,6 +84,71 @@ pub fn lane_color(name: &str) -> &'static str {
                 .get(2 + hash(name).rem_euclid(n) as usize)
                 .copied()
                 .unwrap_or(LANE_COLORS[2])
+        }
+    }
+}
+
+/// Two colours this near are hard to tell apart as thin lines: the blues, the pinks.
+const ALIKE: i32 = 62;
+
+/// Whether the lane colours `a` and `b` look the same as thin lines.
+fn alike(a: &str, b: &str) -> bool {
+    let rgb = |hex: &str| {
+        let part = |at: usize| {
+            hex.get(at..at + 2)
+                .and_then(|x| i32::from_str_radix(x, 16).ok())
+        };
+        [1, 3, 5].map(|at| part(at).unwrap_or(0))
+    };
+    let far: i32 = rgb(a)
+        .iter()
+        .zip(rgb(b))
+        .map(|(x, y)| (x - y) * (x - y))
+        .sum();
+    far <= ALIKE * ALIKE
+}
+
+/// Gives a branch another colour when one of the two beside it in the graph looks like it. The
+/// lines stand by the age of their newest commit; whatever is checked out does not count, so that
+/// checking out changes no colour. The trunk keeps its colours.
+fn tell_apart(lanes: &mut [Lane], commits: &[Commit]) {
+    let mut newest: Vec<Option<u32>> = vec![None; lanes.len()];
+    for c in commits {
+        if let Some(seq) = newest.get_mut(c.lane) {
+            *seq = (*seq).max(Some(c.seq));
+        }
+    }
+    let mut order: Vec<usize> = (0..lanes.len())
+        .filter(|&i| {
+            matches!(
+                lanes[i].kind,
+                Some(LaneKind::Local | LaneKind::Remote | LaneKind::Detached)
+            )
+        })
+        .collect();
+    order.sort_by_key(|&i| (!is_main_line(&lanes[i]), std::cmp::Reverse(newest[i])));
+    for k in 0..order.len() {
+        let lane = &lanes[order[k]];
+        if is_main_line(lane) {
+            continue;
+        }
+        let beside: Vec<&str> = order[k.saturating_sub(2)..k]
+            .iter()
+            .map(|&i| lanes[i].color.as_str())
+            .collect();
+        let free = |color: &str| !beside.iter().any(|b| alike(color, b));
+        if free(&lane.color) {
+            continue;
+        }
+        let own = LANE_COLORS.iter().position(|c| *c == lane.color);
+        let after = own.map_or(0, |i| i + 1);
+        // The first two are the trunk's.
+        let next = (0..LANE_COLORS.len())
+            .map(|i| (after + i) % LANE_COLORS.len())
+            .filter(|&i| i >= 2)
+            .find_map(|i| LANE_COLORS.get(i).filter(|c| free(c)));
+        if let Some(color) = next {
+            (*color).clone_into(&mut lanes[order[k]].color);
         }
     }
 }
@@ -744,6 +809,7 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
             .collect(),
     };
     name_merged_lanes(&commits, &mut sorted_lanes, &hints);
+    tell_apart(&mut sorted_lanes, &commits);
 
     let mut branches: Vec<LocalBranch> = refs
         .local

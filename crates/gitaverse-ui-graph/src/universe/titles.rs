@@ -10,7 +10,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
-use super::Universe;
+use super::{LaneSpot, Universe};
 use crate::metrics::rows as rm;
 use crate::paint::pxf;
 use crate::plan::{FramePlan, MarkPlan};
@@ -74,8 +74,13 @@ pub(crate) fn titles(
 fn mark(view: &Universe, m: &MarkPlan, cx: &Context<'_, Universe>) -> AnyElement {
     let app = view.app(cx);
     let newest = m.newest.clone();
-    let selector = format!("lane-mark-{}", m.lane);
+    // A line of a merge has a column beside the one of its branch.
+    let selector = format!("lane-mark-{}-{}", m.lane, m.column);
     let id = format!("{selector}-{}", newest.as_deref().unwrap_or("wip"));
+    let spot = LaneSpot::Mark {
+        lane: m.lane,
+        column: m.column,
+    };
     div()
         .id(ElementId::Name(id.into()))
         .debug_selector(move || selector)
@@ -101,6 +106,9 @@ fn mark(view: &Universe, m: &MarkPlan, cx: &Context<'_, Universe>) -> AnyElement
                 .rounded_t(rm::MARK)
                 .bg(m.color),
         )
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            this.on_lane_hover(spot, *hovered, cx);
+        }))
         .on_click(move |_, _, _| match &newest {
             Some(id) => app.go_to_commit(id),
             None => app.select_wip(),

@@ -174,6 +174,43 @@ fn a_conflict_keeps_its_icon() {
     assert!(names.width <= 180.0);
 }
 
+/// Where not even the icon has a pill of its own, it stands inside the pill of the branch: a
+/// conflict never goes without a trace.
+#[test]
+fn a_conflict_shows_in_every_room() {
+    for head in [false, true] {
+        for max in (40..=320).map(f64::from) {
+            let mut branch = own("fix/frost-alerts");
+            branch.kind = NameKind::Own { lane: 3, head };
+            let names = fit(vec![branch, conflict(), state(), origin()], max, &measure);
+            let beside = names.shown[1..]
+                .iter()
+                .any(|n| matches!(n.name.kind, NameKind::Conflict { .. }));
+            let inside = names.shown[0].conflict.is_some();
+            assert!(beside != inside, "{max}");
+            let more = names.more.map(|m| m.title).unwrap_or_default();
+            assert!(!more.contains("1 conflict"), "{max}: it is not hidden");
+            if max >= 90.0 {
+                assert!(names.width <= max, "{} in {max}", names.width);
+            }
+        }
+    }
+}
+
+/// The HEAD mark says which branch it is, so its name gives way before its counts do.
+#[test]
+fn heads_counts_stay_longer_than_its_name() {
+    let names = |head| {
+        let mut branch = own("feature/seed-search");
+        branch.kind = NameKind::Own { lane: 3, head };
+        // The same room for the words, with and without the mark.
+        let mark = if head { 24.0 + 10.0 - 12.0 } else { 0.0 };
+        drawn(&fit(vec![branch, state()], 105.0 + mark, &measure))
+    };
+    assert_eq!(names(true), ["seed-search~", "↑2"]);
+    assert_eq!(names(false), ["seed-search~"]);
+}
+
 #[test]
 fn a_chip_of_merged_work_alone_has_no_leader() {
     let chip = Name::new(NameKind::Fold, "3 commits", "Show");

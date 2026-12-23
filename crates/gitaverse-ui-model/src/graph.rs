@@ -194,10 +194,10 @@ pub const FOCUS_HEAD_TITLE: &str = "Show only HEAD, its target and upstream";
 /// The names of a project's main line, tried in this order by [`trunk_lane`].
 const PRIMARY_BRANCHES: [&str; 5] = ["main", "master", "trunk", "develop", "dev"];
 
-/// Whether lane `l` is a main-line branch: its name is one of [`PRIMARY_BRANCHES`], or for a
-/// remote-only lane, after the remote's name (`origin/main`). A local `feature/main` is not, nor
-/// a lane that branches share.
-pub(crate) fn is_main_line(l: &Lane) -> bool {
+/// Whether lane `l` is a main-line branch: its name is `main`, `master`, `trunk`, `develop` or
+/// `dev`, for a remote-only lane after the remote's name (`origin/main`). A local `feature/main`
+/// is not, nor a lane that branches share.
+pub fn is_main_line(l: &Lane) -> bool {
     let name = match (l.kind, l.name.split_once('/')) {
         (Some(LaneKind::Merged | LaneKind::Overflow), _) => return false,
         (Some(LaneKind::Remote), Some((_, branch))) => branch,

@@ -632,6 +632,47 @@ fn checking_out_another_branch_keeps_the_trunk_and_every_lane_colour() {
     assert_eq!(on_feature.lanes[on_feature.head].name, "feature");
 }
 
+/// Two lines of one colour side by side can't be told apart once the names have scrolled away.
+#[test]
+fn branches_that_stand_beside_each_other_have_different_colours() {
+    // main: 1; thirty branches with a commit each on it, the last one the newest.
+    let commits = history(
+        std::iter::once(c(1, &[]))
+            .chain((2..32).map(|n| c(n, &[1])))
+            .collect(),
+    );
+    let branches = |to: u64| -> Vec<RefDto> {
+        std::iter::once(ref_("refs/heads/main", 1))
+            .chain((2..to).map(|n| ref_(&format!("refs/heads/topic/{n}"), n)))
+            .collect()
+    };
+    let refs = |to| RefsViewDto {
+        local: branches(to),
+        ..refs_view(head_branch("refs/heads/main", 1))
+    };
+    let snap = build(&commits, &refs(32), &clean_status());
+    let color = |s: &RepoSnapshot, n: u64| s.lanes[lane_at(s, n).unwrap()].color.clone();
+    let by_name = |n: u64| lane_color(&format!("topic/{n}"));
+    assert!(
+        (2..31).any(|n| alike(by_name(n), by_name(n + 1))),
+        "the names alone would give some the same colour"
+    );
+    for n in 2..31 {
+        for beside in (n + 1)..(n + 3).min(32) {
+            let (a, b) = (color(&snap, n), color(&snap, beside));
+            assert!(!alike(&a, &b), "{n} {a} and {beside} {b}");
+        }
+    }
+    // Most branches keep the colour of their name, and older branches change nothing above them.
+    let own = (2..32).filter(|&n| color(&snap, n) == by_name(n)).count();
+    assert!(own > 15, "{own}");
+    let newer = build(&commits[..20], &refs(32), &clean_status());
+    for n in 13..32 {
+        assert_eq!(color(&newer, n), color(&snap, n), "{n}");
+    }
+    assert_eq!(color(&snap, 1), LANE_COLORS[0]);
+}
+
 #[test]
 fn detached_head_gets_its_own_lane() {
     let commits = history(vec![c(1, &[]), c(2, &[1]), c(3, &[1])]);
