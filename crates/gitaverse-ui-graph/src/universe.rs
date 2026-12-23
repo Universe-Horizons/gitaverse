@@ -251,6 +251,8 @@ pub struct Universe {
     store: Entity<StoreHandle>,
     search: Entity<InputState>,
     search_hint: SharedString,
+    /// The width of the search input, which its hint follows.
+    search_width: MeasuredWidth,
     focus: FocusHandle,
     tip: DelayedShow<TipAnchor>,
     cache: Cache,
@@ -383,8 +385,7 @@ impl Universe {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(header::search_hint(Pixels::MAX)));
+        let search = cx.new(|cx| InputState::new(window, cx));
         let on_search = cx.subscribe(&search, |this: &mut Self, input, ev: &InputEvent, cx| {
             // The narrowest header makes room for the search while it has the focus.
             if matches!(ev, InputEvent::Focus | InputEvent::Blur) {
@@ -441,7 +442,8 @@ impl Universe {
             tab: tab_of(&store.read(cx).state()),
             store,
             search,
-            search_hint: header::search_hint(Pixels::MAX),
+            search_hint: SharedString::default(),
+            search_width: MeasuredWidth::default(),
             focus: cx.focus_handle(),
             tip: DelayedShow::new(),
             cache: Cache::default(),
@@ -1223,7 +1225,7 @@ impl Render for Universe {
         self.forget_unseen(&s, &plan, cx);
         self.look_for_sizes(&s, &plan, cx);
 
-        let hint = header::search_hint(self.width.get());
+        let hint = header::search_hint(self.search_width.get(), &measurer(window));
         if self.search_hint != hint {
             self.search_hint = hint.clone();
             self.search

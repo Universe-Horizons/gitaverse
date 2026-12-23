@@ -8,6 +8,7 @@ use gitaverse_ui_model::{AppState, SizeBy};
 use gitaverse_ui_theme::metrics::{control, font, radius, space};
 
 use crate::metrics::header as header_metrics;
+use crate::names::{Measure, TextRole};
 use crate::plan::has_older;
 use gitaverse_ui_theme::widgets::{
     Button, ChipButton, FocusRing as _, Seg, SegButton, bare_input, eyebrow, input_focused,
@@ -19,6 +20,7 @@ use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
+use gpui_component::Size;
 
 use super::{BUTTON_ZOOM, Universe};
 
@@ -65,13 +67,14 @@ fn mode_id(mode: SizeBy) -> &'static str {
 const SEARCH_HINT: &str = "Message, SHA or author  (Ctrl+F)";
 const SEARCH_HINT_SHORT: &str = "Search";
 
-/// The search box's hint in a header `width` wide.
-pub(crate) fn search_hint(width: Pixels) -> SharedString {
-    if width >= header_metrics::SEARCH_HINT_FROM {
-        title_label(SEARCH_HINT).into()
-    } else {
-        SEARCH_HINT_SHORT.into()
-    }
+/// The hint of a search input `width` wide: the longest one that fits whole, else none.
+pub(crate) fn search_hint(width: Pixels, measure: Measure<'_>) -> SharedString {
+    let room = f64::from(f32::from(width - Size::Medium.input_px() * 2.0));
+    [title_label(SEARCH_HINT), SEARCH_HINT_SHORT.into()]
+        .into_iter()
+        .find(|hint| measure(TextRole::Folder, hint) <= room)
+        .map(Into::into)
+        .unwrap_or_default()
 }
 
 /// The button that loads more of the history.
@@ -189,7 +192,16 @@ pub(crate) fn header(
         .max_w(control::SEARCH_MAX_WIDTH)
         .child(Icon::new(IconName::Search).color(t.faint))
         .child(
-            bare_input(view.search_input(), "Search commits", t, window, cx).text_size(font::CODE),
+            div()
+                .relative()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .child(view.search_width.probe(cx))
+                .child(
+                    bare_input(view.search_input(), "Search commits", t, window, cx)
+                        .text_size(font::CODE),
+                ),
         )
         .child(
             div()
@@ -350,6 +362,22 @@ mod tests {
     use gitaverse_ui_model::initial_state;
 
     use super::*;
+
+    #[test]
+    fn the_search_hint_is_whole_or_not_there() {
+        // The input keeps 10 px at each side.
+        let hint = |width| {
+            search_hint(width, &|_, text| {
+                6.0 * f64::from(u8::try_from(text.chars().count()).unwrap())
+            })
+        };
+        assert!(hint(Pixels::MAX).starts_with("Message, SHA or author"));
+        let long = 6.0 * hint(Pixels::MAX).chars().count() as f32 + 20.0;
+        assert_eq!(hint(gpui::px(long)), hint(Pixels::MAX));
+        assert_eq!(hint(gpui::px(long - 1.0)), "Search");
+        assert_eq!(hint(gpui::px(56.0)), "Search");
+        assert_eq!(hint(gpui::px(55.0)), "");
+    }
 
     #[test]
     fn load_older_says_how_much_is_loaded() {
