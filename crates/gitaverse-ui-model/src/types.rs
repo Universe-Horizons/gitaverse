@@ -210,6 +210,16 @@ pub struct Commit {
 }
 
 impl Commit {
+    /// What the app shows as the summary: `(no message)` for a commit made without one, which
+    /// would be an empty row otherwise.
+    pub fn shown_msg(&self) -> &str {
+        if self.msg.trim().is_empty() {
+            "(no message)"
+        } else {
+            &self.msg
+        }
+    }
+
     /// When it was committed, milliseconds since the Unix epoch: the graph's Time column and
     /// its days. A rebase renews this time and keeps the author's, so only this one follows
     /// the order of the graph. The author's time stands in where the committer's is not known.

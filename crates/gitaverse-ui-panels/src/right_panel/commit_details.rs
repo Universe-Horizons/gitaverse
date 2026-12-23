@@ -402,8 +402,8 @@ fn header(
                 .child(lane_tag),
         )
         .child({
-            let msg = c.msg.clone();
-            static_text("commit-summary", c.msg.clone())
+            let msg = c.shown_msg().to_owned();
+            static_text("commit-summary", msg.clone())
                 .debug_selector(move || format!("commit-title:{msg}"))
                 .text_size(font::TITLE)
                 .font_weight(font::SEMIBOLD)
@@ -649,7 +649,7 @@ fn folded_row(
                 .id(SharedString::from(format!("folded-{id}")))
                 .debug_selector(move || debug)
                 .role(Role::Button)
-                .aria_label(format!("{}, {}, {sha}", c.msg, author.name))
+                .aria_label(format!("{}, {}, {sha}", c.shown_msg(), author.name))
                 .aria_selected(selected)
                 .flex()
                 .items_center()
@@ -677,7 +677,7 @@ fn folded_row(
                         .min_w_0()
                         .truncate()
                         .text_size(font::UI)
-                        .child(c.msg.clone()),
+                        .child(c.shown_msg().to_owned()),
                 )
                 .child(
                     Avatar::new(

@@ -275,6 +275,23 @@ fn merges_are_muted_and_real_commits_still_loading_are_blank() {
     assert!(gitaverse_ui_model::Shared::ptr_eq(&before, &s.commits));
 }
 
+/// `git commit --allow-empty-message` makes such commits: their row is not left empty.
+#[test]
+fn a_commit_without_a_message_says_so() {
+    let mut s = demo();
+    let mut commits = s.commits.clone().into_vec();
+    let at = commits.iter().position(|c| c.id == "c10").unwrap();
+    assert!(!is_merge(&commits[at]) && !row(&plan(&s, None), "c10").muted);
+    commits[at].msg = " ".to_owned();
+    s.commits = commits.into();
+    let p = plan(&s, None);
+    assert_eq!(row(&p, "c10").summary, "(no message)");
+    assert!(row(&p, "c10").muted);
+    assert!(row(&p, "c10").label.starts_with("(no message), "));
+    let card = crate::tooltip::tip_content(&s, "c10", DEMO_NOW).unwrap();
+    assert_eq!(card.msg, "(no message)");
+}
+
 #[test]
 fn hovering_a_star_dims_everything_outside_its_lineage() {
     let mut s = demo();

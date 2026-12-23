@@ -826,6 +826,7 @@ impl<'a> Planner<'a> {
         let clock = &self.input.clock;
         let author = s.author(&c.author);
         let committed = c.committed_at();
+        let summary = c.shown_msg();
         let fold = self.fold_of(pos);
         let refs: Vec<&str> = c
             .tags
@@ -835,7 +836,7 @@ impl<'a> Planner<'a> {
             .map(String::as_str)
             .collect();
         let label = star_name(
-            &c.msg,
+            summary,
             &author.name,
             &relative_date(c.ts, clock.now_ms),
             &refs,
@@ -850,11 +851,11 @@ impl<'a> Planner<'a> {
                 color: css_color(&author.color, self.input.theme)
                     .unwrap_or(palette::UNKNOWN_AUTHOR),
             }),
-            summary: c.msg.clone(),
-            muted: is_merge(c),
+            summary: summary.to_owned(),
+            muted: is_merge(c) || summary != c.msg,
             names: self.fit(
                 self.commit_names(pos, c),
-                (self.input.measure)(TextRole::Summary, &c.msg).ceil(),
+                (self.input.measure)(TextRole::Summary, summary).ceil(),
             ),
             stat: self.stat(c),
             selected: self.selected == Some(pos),

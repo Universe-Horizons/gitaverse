@@ -724,6 +724,23 @@ fn commit_details_show_the_commit_and_its_files(cx: &mut TestAppContext) {
     );
 }
 
+/// A commit made without a message has a title all the same.
+#[gpui::test]
+fn a_commit_without_a_message_says_so(cx: &mut TestAppContext) {
+    let (f, _view, window) = demo(cx);
+    f.store.update(|s| {
+        let mut commits = s.commits.clone().into_vec();
+        for c in commits.iter_mut().filter(|c| c.id == "c24") {
+            c.msg.clear();
+        }
+        s.commits = commits.into();
+        true
+    });
+    f.store.select("c24");
+    settle(window, &f);
+    assert!(shown(window, "commit-title:(no message)"));
+}
+
 #[gpui::test]
 fn commit_actions_cherry_pick_branch_and_open_the_menu(cx: &mut TestAppContext) {
     let (f, _view, window) = demo(cx);
