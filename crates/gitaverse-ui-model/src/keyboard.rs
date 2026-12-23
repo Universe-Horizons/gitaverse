@@ -56,14 +56,14 @@ pub struct KeyInput {
     pub alt_key: bool,
     /// Focus is in a text field, text area or select (TS `isTyping(target)`).
     pub typing: bool,
-    /// Focus is on a control that acts on Enter itself (a lane row of the branch bar, marked
-    /// with the [`ACTIVATES_ON_ENTER`] key context): Enter is left to it, so it neither
+    /// Focus is on a control that acts on Enter itself (the graph's row "Load older commits",
+    /// marked with the [`ACTIVATES_ON_ENTER`] key context): Enter is left to it, so it neither
     /// commits nor opens folded work (Rust addition).
     pub on_control: bool,
 }
 
-/// The GPUI key context of a focusable control that acts on Enter itself (a lane row): the
-/// window sets [`KeyInput::on_control`] while focus is inside one.
+/// The GPUI key context of a focusable control that acts on Enter itself: the window sets
+/// [`KeyInput::on_control`] while focus is inside one.
 pub const ACTIVATES_ON_ENTER: &str = "ActivatesOnEnter";
 
 impl KeyInput {
@@ -392,7 +392,7 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         );
         return KeyOutcome::HANDLED;
     }
-    // A focused lane row acts on Enter itself (it goes to the lane's newest commit).
+    // The focused control acts on Enter itself (it loads older commits).
     if k == "Enter" && e.on_control {
         return KeyOutcome::IGNORED;
     }

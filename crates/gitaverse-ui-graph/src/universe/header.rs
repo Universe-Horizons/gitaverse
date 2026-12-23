@@ -8,6 +8,7 @@ use gitaverse_ui_model::{AppState, SizeBy};
 use gitaverse_ui_theme::metrics::{control, font, radius, space};
 
 use crate::metrics::header as header_metrics;
+use crate::plan::has_older;
 use gitaverse_ui_theme::widgets::{
     Button, ChipButton, FocusRing as _, Seg, SegButton, bare_input, eyebrow, input_focused,
     title_label, tooltip,
@@ -77,8 +78,11 @@ pub(crate) fn search_hint(width: Pixels) -> SharedString {
 const LOAD_OLDER: &str = "Load older";
 
 /// Its name and tooltip, with how much is loaded: a header without room for the count says it
-/// here only.
+/// here only. With nothing older left it says so.
 pub(crate) fn load_older_title(s: &AppState) -> String {
+    if !has_older(s) {
+        return "The whole history is loaded".to_owned();
+    }
     let loaded = fmt_thousands(s.loaded as u64);
     format!("{LOAD_OLDER} (loaded {loaded} {})", loaded_suffix(s))
 }
@@ -100,14 +104,15 @@ const ZOOM_HINT: &str = if cfg!(target_os = "macos") {
     "Ctrl+wheel to zoom"
 };
 
-/// The header's hint: what the wheel does (through the branches while they do not all fit,
-/// else through time), dragging and zooming.
-pub(crate) fn pan_zoom_hint(wheel_moves_lanes: bool) -> String {
-    if wheel_moves_lanes {
-        format!("wheel: branches · Shift+wheel: time · drag to pan · {ZOOM_HINT}")
+/// The header's hint: what the wheel does (Shift with it moves the lanes when they do not all
+/// fit), dragging and zooming.
+pub(crate) fn pan_zoom_hint(lanes_scroll: bool) -> String {
+    let lanes = if lanes_scroll {
+        "Shift+wheel: branches · "
     } else {
-        format!("wheel: time · drag to pan · {ZOOM_HINT}")
-    }
+        ""
+    };
+    format!("wheel: time · {lanes}drag to pan · {ZOOM_HINT}")
 }
 
 /// A `.zoom-btn`: a 22 px square glyph button.
@@ -140,8 +145,8 @@ fn zoom_button(
                 .size(gitaverse_ui_theme::metrics::icon::DEFAULT)
                 .color(t.text),
         )
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.zoom_by(factor, None, window, cx);
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.zoom_by(factor, None, cx);
         }))
         .into_any_element()
 }
@@ -266,8 +271,8 @@ pub(crate) fn header(
         .tab_index(0)
         .focus_ring(t)
         .child(zoom_label(zoom))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.zoom_by(1.0 / zoom, None, window, cx);
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.zoom_by(1.0 / zoom, None, cx);
         }));
     let zoom_seg = Seg::new("zoom", "Zoom")
         .child(zoom_button(
@@ -318,7 +323,7 @@ pub(crate) fn header(
                 div()
                     .text_size(font::CODE)
                     .text_color(t.faint)
-                    .child(pan_zoom_hint(view.wheel_moves_lanes)),
+                    .child(pan_zoom_hint(view.lanes_overflow())),
             )
         })
         .child(search_box)
@@ -329,6 +334,7 @@ pub(crate) fn header(
         .when(counted, |d| d.child(loaded))
         .child(
             Button::new("load-older-head", if words { LOAD_OLDER } else { "" })
+                .disabled(!has_older(s))
                 .aria_label(load_older_title(s))
                 .title(load_older_title(s))
                 .when(!words, |b| b.icon(IconName::History))

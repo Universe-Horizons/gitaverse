@@ -757,7 +757,7 @@ impl AppStore {
     }
 
     /// Goes to lane `li`: shows it again if Hide, Solo or Focus HEAD hides it, then selects
-    /// its newest commit (and scrolls to it). A click on a lane row, and Go to branch.
+    /// its newest commit (and scrolls to it). A click on a branch's pill, and Go to branch.
     pub fn go_to_lane(&self, li: usize) {
         self.reveal_lane(li);
         let s = self.state();

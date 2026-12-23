@@ -771,10 +771,7 @@ fn remote_branches_beyond_the_budget_share_rows_named_after_them() {
         .map(|n| n.trim_start_matches("origin/dependabot/"))
         .collect();
     assert_eq!(row.name, short.join(", "));
-    assert_eq!(
-        gitaverse_ui_model::graph::ahead_behind_label(row),
-        "3 more remote branches"
-    );
+    assert_eq!(row.note.as_deref(), Some("3 more remote branches"));
 }
 
 /// The size of a repository in daily use: 32 local and 18 remote branches, each with work of its

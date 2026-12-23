@@ -85,7 +85,15 @@ fn nothing_overlaps_in_any_pane() {
                     assert!((last.x + last.width + PAD_RIGHT - width).abs() < 0.001);
                     assert!(l.text.width >= 170.0, "{width} {columns} {zoom}: {l:?}");
                     assert!(l.lanes.width <= width * LANES_SHARE + 0.001);
-                    assert!(l.names_max <= width * 0.4 && l.names_max <= l.text.width * 0.55);
+                    let most = |summary| l.names_max(summary);
+                    assert!(most(2_000.0) <= width * 0.4);
+                    assert!(
+                        most(2_000.0) <= l.text.width * 0.55,
+                        "the summary has its share"
+                    );
+                    // A short summary gives away only what it does not need.
+                    assert!(most(40.0) >= most(2_000.0) && most(40.0) <= width * 0.4);
+                    assert!(most(40.0) <= l.text.width - 40.0);
                 }
             }
         }

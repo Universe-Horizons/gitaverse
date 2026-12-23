@@ -1,27 +1,27 @@
-//! The invented repository of the `rows-` pictures: a seed catalogue with thirty rows in the
-//! graph. Its newest columns hold every kind of mark a row can have: big and small commits side
-//! by side, tags, remote marks, merges with folded work next to each other, stashes, pull
-//! requests, a conflict, and HEAD with working changes. As in a real repository, every commit
-//! has a column of its own.
+//! The invented repository of the `history-` pictures: a garden planner with thirty lanes. Its
+//! newest rows hold every kind of mark a row can have: big and small commits one after the other,
+//! tags, remote marks, merges with folded work next to each other, stashes, pull requests, a
+//! conflict, and HEAD with working changes. Three smaller histories stand beside it: fifty
+//! branches at once, a single commit and a detached HEAD.
 
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::{
-    AppState, AppStore, BranchRef, Churn, Commit, FileStatus, Fold, Lane, LaneKind, Selection,
-    StageState, Stash, WipFile,
+    AppState, AppStore, BranchRef, Churn, Commit, FileStatus, Fold, HeadState, Lane, LaneKind,
+    LocalBranch, OperationKind, RepoMeta, RepoOperation, Selection, StageState, Stash, WipFile,
 };
 
-/// The rows that others start from.
-const MAIN: usize = 0;
+/// The lanes that others start from.
+pub(crate) const MAIN: usize = 0;
 /// Merges with folded work side by side, and the branches' start.
 pub(crate) const DEVELOP: usize = 1;
 /// The checked-out branch.
-const HEAD: usize = 2;
-/// A row further down whose newest commit is big and has a stash.
+pub(crate) const HEAD: usize = 2;
+/// A lane whose newest commit is further down, is big and has a stash.
 pub(crate) const BIG: usize = 14;
-/// The row two merged branches share.
+/// The lane two merged branches share.
 const MERGED: usize = 29;
 
-/// Commits of the older history, before the scripted newest columns.
+/// Commits of the older history, before the scripted newest ones.
 const OLDER: usize = 150;
 /// Milliseconds between two commits: about seven a day.
 const STEP_MS: i64 = 3 * 3_600_000 + 1_260_000;
@@ -37,7 +37,7 @@ enum Remote {
 }
 use Remote::{Local, Only, Tracks};
 
-/// The branches, top to bottom: name, colour, remote.
+/// The branches: name, colour, remote.
 const BRANCHES: [(&str, &str, Remote); 29] = [
     ("main", "#56B4E9", Tracks(0, 0)),
     ("develop", "#2BB589", Tracks(4, 0)),
@@ -90,7 +90,108 @@ const BRANCHES: [(&str, &str, Remote); 29] = [
     ("origin/partner/garden-centre-sync", "#B9A6FF", Only),
 ];
 
-/// One step of the script of the newest columns.
+/// The keys of the demo's authors.
+const AUTHORS: [&str; 5] = ["LF", "OH", "PN", "KM", "AR"];
+
+/// What the commits of each lane say, in turn.
+const SUMMARIES: [&[&str]; 30] = [
+    &[
+        "Release the week's work",
+        "Correct two names in the credits",
+    ],
+    &[
+        "Read the settings from one file",
+        "Update the plant list",
+        "Use one date format everywhere",
+        "Drop the old import screen",
+    ],
+    &[
+        "Index plant names in the background",
+        "Rank exact names above partial matches",
+        "Search in the notes of a bed too",
+    ],
+    &[
+        "Add an empty calendar page",
+        "Draw the calendar one week at a time",
+        "Show harvest windows by climate zone and by the phase of the moon",
+    ],
+    &[
+        "Read the sensors every ten minutes",
+        "Smooth out noisy moisture readings",
+    ],
+    &[
+        "Open the vents when it gets too warm",
+        "Close the vents when it rains",
+    ],
+    &[
+        "Open the valves one at a time",
+        "Pause watering when rain is forecast",
+    ],
+    &[
+        "Print a passport for every plant",
+        "Add the grower's address",
+    ],
+    &[
+        "Shrink photos before the upload",
+        "Keep the date and place of a photo",
+    ],
+    &[
+        "Send frost alerts before sunset",
+        "Take the time zone from the garden",
+    ],
+    &["Remove beds that were added twice"],
+    &[
+        "Make the harvest report four times faster",
+        "Read the plots in one query",
+    ],
+    &[
+        "Fit long names on a small label",
+        "Wait for the printer to wake up",
+    ],
+    &["Update the test tools", "Update the web framework"],
+    &[
+        "Move the plots into a table of their own",
+        "Split the first migration in two",
+    ],
+    &[
+        "Explain how to plan the first bed",
+        "Add pictures to the first steps",
+    ],
+    &[
+        "Describe when to prune roses",
+        "Correct the pruning dates of apple trees",
+    ],
+    &["Prepare 2.3", "Raise the version number"],
+    &["Prepare 2.4", "List what changed since 2.3"],
+    &[
+        "Keep the map of the garden offline",
+        "Try smaller map tiles",
+    ],
+    &[
+        "Record a voice note in a bed",
+        "Turn a voice note into text",
+    ],
+    &[
+        "Suggest good neighbours for tomatoes",
+        "Score pairs of plants",
+    ],
+    &["Simulate a week of rain", "Make the storms repeatable"],
+    &["Weigh the compost"],
+    &["Offer seeds to a neighbour", "List the seeds on offer"],
+    &["Translate the calendar into Spanish"],
+    &["Translate the start page into Portuguese"],
+    &["Accept a semicolon in a CSV file"],
+    &[
+        "Sync orders with the garden centre",
+        "Try again when the centre is closed",
+    ],
+    &[
+        "Count the tools in the shed",
+        "Read the rain gauge every hour",
+    ],
+];
+
+/// One step of the script of the newest commits.
 enum Step {
     /// A commit on a lane: lines added and removed.
     Commit(usize, u64, u64),
@@ -100,13 +201,13 @@ enum Step {
     Merge(usize, usize),
     /// A tag on the commit before.
     Tag(&'static str),
-    /// A branch without a row of its own on the commit before.
+    /// A branch without a lane of its own on the commit before.
     Ref(&'static str),
     /// A stash on the commit before.
     Stash(&'static str),
 }
 
-/// The newest columns, oldest first.
+/// The newest commits, oldest first.
 const SCRIPT: &[Step] = &[
     Step::Commit(19, 35, 4),
     Step::Commit(24, 260, 31),
@@ -153,7 +254,7 @@ const SCRIPT: &[Step] = &[
     Step::Commit(DEVELOP, 8, 8),
 ];
 
-/// Builds the history, a commit per column.
+/// Builds the history.
 struct History {
     commits: Vec<Commit>,
     folds: Vec<Fold>,
@@ -181,7 +282,7 @@ impl History {
             lane,
             parents: parent.into_iter().chain(extra).collect(),
             msg,
-            author: ["LF", "OH", "PN"][col % 3].to_owned(),
+            author: AUTHORS[(lane * 2 + col / 4) % AUTHORS.len()].to_owned(),
             col: u32::try_from(col).unwrap(),
             ts: Self::time(col),
             churn,
@@ -194,7 +295,8 @@ impl History {
         match *step {
             Step::Commit(lane, add, del) => {
                 let files = 1 + add / 150;
-                let msg = format!("Update {}", lane_name(lane));
+                let done = self.commits.iter().filter(|c| c.lane == lane).count();
+                let msg = SUMMARIES[lane][done % SUMMARIES[lane].len()].to_owned();
                 self.push(lane, msg, Vec::new(), Some(Churn { add, del, files }));
             }
             Step::Fold(lane, name, n) => {
@@ -245,7 +347,7 @@ impl History {
     }
 }
 
-/// The name of a row.
+/// The name of a lane.
 fn lane_name(lane: usize) -> &'static str {
     BRANCHES.get(lane).map_or("merged work", |(name, ..)| *name)
 }
@@ -258,7 +360,7 @@ fn file(path: &str, st: StageState) -> WipFile {
     }
 }
 
-/// The whole history: the older part follows a fixed pattern, the newest columns the script.
+/// The whole history: the older part follows a fixed pattern, the newest commits the script.
 fn history() -> History {
     let mut h = History {
         commits: Vec::new(),
@@ -286,7 +388,7 @@ fn history() -> History {
     h
 }
 
-/// The rows of the graph over `tips`.
+/// The lanes of the graph over `tips`.
 fn lanes(h: &History) -> Vec<Lane> {
     let mut lanes: Vec<Lane> = BRANCHES
         .iter()
@@ -298,10 +400,16 @@ fn lanes(h: &History) -> Vec<Lane> {
                 Local(ahead) => (LaneKind::Local, own(false), ahead, 0),
                 Only => (LaneKind::Remote, None, 0, 0),
             };
-            // The remote's mark, where it stands on a commit of the row.
-            let remote = matches!(*remote, Tracks(0..=1, _) | Only)
-                .then(|| h.tips[k].clone())
-                .flatten();
+            // The remote's mark, where it stands on a commit of the lane.
+            let behind_tip = match *remote {
+                Tracks(0, 0) | Only => Some(0),
+                Tracks(1, 0) => Some(1),
+                _ => None,
+            };
+            let remote = behind_tip.and_then(|back| {
+                let mut own = h.commits.iter().rev().filter(|c| c.lane == k);
+                own.nth(back).map(|c| c.id.clone())
+            });
             Lane {
                 name: (*name).to_owned(),
                 color: (*color).to_owned(),
@@ -360,7 +468,7 @@ pub(crate) fn show(store: &AppStore) {
 }
 
 /// Makes HEAD's newest commit the newest of all, next to the working changes, and gives it every
-/// mark that stands above a star.
+/// mark a commit can have.
 pub(crate) fn crowd_head(store: &AppStore) {
     store.update(|s: &mut AppState| {
         let mut commits = s.commits.to_vec();
@@ -389,14 +497,189 @@ pub(crate) fn crowd_head(store: &AppStore) {
     });
 }
 
-/// The newest commit of row `lane` (`back` commits before it).
+/// The newest commit of lane `lane` (`back` commits before it).
 pub(crate) fn commit_on(s: &AppState, lane: usize, back: usize) -> String {
     s.commits
         .iter()
         .filter(|c| c.lane == lane)
         .rev()
         .nth(back)
-        .unwrap_or_else(|| panic!("no commit {back} on row {lane}"))
+        .unwrap_or_else(|| panic!("no commit {back} on lane {lane}"))
         .id
         .clone()
+}
+
+/// The nouns that name [`fifty_branches`] with [`KINDS`].
+const THINGS: [&str; 10] = [
+    "seed-trays",
+    "bean-poles",
+    "tool-loans",
+    "rain-barrels",
+    "bee-hotel",
+    "path-lights",
+    "herb-spiral",
+    "cold-frames",
+    "mulch-calculator",
+    "visitor-days",
+];
+const KINDS: [&str; 5] = ["feature", "fix", "chore", "spike", "docs"];
+
+/// Puts a history into the tab in which 32 local and 18 remote branches are open at once.
+pub(crate) fn fifty_branches(store: &AppStore) {
+    const LANES: usize = 50;
+    const LOCAL: usize = 32;
+    let name = |lane: usize| match lane {
+        0 => "main".to_owned(),
+        1 => "develop".to_owned(),
+        _ => {
+            let name = format!("{}/{}", KINDS[lane % 5], THINGS[lane / 5]);
+            if lane < LOCAL {
+                name
+            } else {
+                format!("origin/{name}")
+            }
+        }
+    };
+    let mut commits: Vec<Commit> = Vec::new();
+    let mut tips: Vec<Option<String>> = vec![None; LANES];
+    // Every branch starts from an old commit and is worked on until today.
+    for k in 0..4 * LANES {
+        let lane = if k < 4 {
+            k % 2
+        } else {
+            (k * 7 + k / LANES) % LANES
+        };
+        let parent = tips[lane].clone().or_else(|| tips[k % 2].clone());
+        let id = format!("b{k}");
+        commits.push(Commit {
+            id: id.clone(),
+            lane,
+            parents: parent.into_iter().collect(),
+            msg: SUMMARIES[(lane + k / LANES) % 30][0].to_owned(),
+            author: AUTHORS[(lane + k / 9) % AUTHORS.len()].to_owned(),
+            col: u32::try_from(k).unwrap(),
+            ts: DEMO_NOW - i64::try_from(4 * LANES - k).unwrap() * STEP_MS / 4,
+            churn: Some(Churn {
+                add: 8 + 61 * (k as u64 * 7 % 23),
+                del: 3 * (k as u64 % 31),
+                files: 1 + k as u64 % 5,
+            }),
+            ..Commit::default()
+        });
+        tips[lane] = Some(id);
+    }
+    let lanes: Vec<Lane> = (0..LANES)
+        .map(|lane| {
+            let local = lane < LOCAL;
+            Lane {
+                name: name(lane),
+                color: BRANCHES[lane % BRANCHES.len()].1.to_owned(),
+                up: (local && lane % 3 > 0).then(|| format!("origin/{}", name(lane))),
+                ahead: u32::try_from(if local { lane % 4 } else { 0 }).unwrap(),
+                behind: u32::try_from(if local { lane % 3 } else { 0 }).unwrap(),
+                kind: Some(if local {
+                    LaneKind::Local
+                } else {
+                    LaneKind::Remote
+                }),
+                ..Lane::default()
+            }
+        })
+        .collect();
+    store.update(|s: &mut AppState| {
+        s.lanes = lanes.into();
+        s.commits = commits.into();
+        s.folds = Vec::new().into();
+        s.stashes = Vec::new();
+        s.refs = Vec::new();
+        s.head = 12;
+        s.sel = Selection::Wip;
+        true
+    });
+}
+
+/// Puts a repository into the tab that has just had its first commit.
+pub(crate) fn one_commit(store: &AppStore) {
+    let up = LocalBranch {
+        name: "main".to_owned(),
+        at: "r0".to_owned(),
+        current: true,
+        upstream: None,
+        ahead: 1,
+        behind: 0,
+        lane: Some(0),
+    };
+    store.update(|s: &mut AppState| {
+        "herb-garden".clone_into(&mut s.tabs[0].name);
+        s.repo = Some(RepoMeta {
+            path: "/tmp/herb-garden".to_owned(),
+            name: "herb-garden".to_owned(),
+            head_name: "main".to_owned(),
+            head_state: HeadState::Branch,
+            branches: vec![up],
+            tags: Vec::new(),
+            remotes: Vec::new(),
+            operation: RepoOperation {
+                kind: OperationKind::None,
+                current: None,
+                total: None,
+                onto: None,
+            },
+            conflicted: Vec::new(),
+            journal: Vec::new(),
+            complete: true,
+        });
+        s.lanes = vec![Lane {
+            name: "main".to_owned(),
+            color: BRANCHES[MAIN].1.to_owned(),
+            kind: Some(LaneKind::Local),
+            ahead: 1,
+            ..Lane::default()
+        }]
+        .into();
+        s.commits = vec![Commit {
+            id: "r0".to_owned(),
+            msg: "Plan the first bed".to_owned(),
+            author: "AR".to_owned(),
+            ts: DEMO_NOW - 2 * 3_600_000,
+            churn: Some(Churn {
+                add: 48,
+                del: 0,
+                files: 3,
+            }),
+            ..Commit::default()
+        }]
+        .into();
+        s.folds = Vec::new().into();
+        s.stashes = Vec::new();
+        s.refs = Vec::new();
+        s.wip = Vec::new();
+        s.head = 0;
+        s.sel = Selection::Commit("r0".to_owned());
+        true
+    });
+}
+
+/// Moves HEAD off its branch, onto a commit of develop that no branch ends at.
+pub(crate) fn detach_head(store: &AppStore) {
+    store.update(|s: &mut AppState| {
+        let at = commit_on(s, DEVELOP, 1);
+        let mut lanes = s.lanes.to_vec();
+        lanes.push(Lane {
+            name: format!("HEAD ({at})"),
+            color: "#8FB8FF".to_owned(),
+            kind: Some(LaneKind::Detached),
+            ..Lane::default()
+        });
+        let detached = lanes.len() - 1;
+        let mut commits = s.commits.to_vec();
+        for c in commits.iter_mut().filter(|c| c.id == at) {
+            c.lane = detached;
+        }
+        s.lanes = lanes.into();
+        s.commits = commits.into();
+        s.head = detached;
+        s.sel = Selection::Wip;
+        true
+    });
 }

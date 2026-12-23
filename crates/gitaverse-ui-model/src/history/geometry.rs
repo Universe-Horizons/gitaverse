@@ -78,8 +78,8 @@ pub struct HistoryLayout {
     pub author: Option<Cell>,
     /// The summary, with the names at its right end.
     pub text: Cell,
-    /// The most the names take of [`text`](Self::text).
-    pub names_max: f64,
+    /// Width of the whole pane.
+    pane: f64,
     /// The visible part of the lanes.
     pub lanes: Cell,
     /// The width all the lanes need; past [`lanes`](Self::lanes) they scroll sideways.
@@ -148,7 +148,7 @@ impl HistoryLayout {
                 width: AVATAR,
             }),
             text,
-            names_max: (text.width * NAMES_SHARE_OF_TEXT).min(pane.width * NAMES_SHARE_OF_PANE),
+            pane: pane.width,
             lanes,
             lanes_width,
             changes: show_changes.then_some(Cell {
@@ -156,6 +156,15 @@ impl HistoryLayout {
                 width: CHANGES_WIDTH,
             }),
         }
+    }
+
+    /// The most the names take of the [text](Self::text) of a row with a summary of width
+    /// `summary`: what a short summary does not need is theirs.
+    pub fn names_max(&self, summary: f64) -> f64 {
+        (self.text.width * NAMES_SHARE_OF_TEXT)
+            .max(self.text.width - summary)
+            .min(self.pane * NAMES_SHARE_OF_PANE)
+            .min(self.text.width)
     }
 
     /// The x of column `column` in the pane, with the lanes scrolled `lanes_scroll` to the right.

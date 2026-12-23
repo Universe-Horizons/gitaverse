@@ -1,70 +1,23 @@
 //! The "Universe" commit graph: the port of `apps/desktop/src/model/graph.ts`.
 //!
-//! Time runs left to right (one column per commit), one horizontal lane per branch. These are
-//! pure helpers: geometry at a zoom level, lane heads and lane commits, star sizes and classes,
-//! lane visibility, lineage, edge paths, month ticks, remote markers, labels and commit search.
+//! Time runs from top to bottom (one row per commit), one vertical lane per branch;
+//! [`crate::history`] says where everything stands. These are the pure helpers: lane heads and
+//! lane commits, star sizes, lane visibility, remote markers, labels and commit search.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::demo::{churn, civil_utc, is_object_id, js_round, month_name};
+use crate::demo::{churn, is_object_id, js_round};
 use crate::state::SizeBy;
 use crate::types::{Churn, Commit, Lane, LaneKind};
-
-/// Pixel geometry of the graph at a zoom level (TS `GraphGeometry`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GraphGeometry {
-    /// Column width.
-    pub cw: f64,
-    /// Lane height.
-    pub lh: f64,
-    /// The largest star that leaves room for the marks above and below it in a lane.
-    pub star: f64,
-    /// Height of the month axis at the top.
-    pub axis: f64,
-    /// Left padding before column 0.
-    pub pad_left: f64,
-    /// Zoom level.
-    pub zoom: f64,
-}
 
 /// Smallest zoom (TS `MIN_ZOOM`).
 pub const MIN_ZOOM: f64 = 0.5;
 /// Largest zoom (TS `MAX_ZOOM`).
 pub const MAX_ZOOM: f64 = 3.0;
-const BASE_CW: f64 = 96.0;
-/// Row height at 100 % zoom: the lowest that still holds a line of pills, the star and its
-/// label (TS had 128, which showed four branches where this shows ten).
-const BASE_LH: f64 = 46.0;
-/// What the pills above a star and the label below it take from a row's height.
-const STAR_ROOM: f64 = 28.0;
-/// Left padding before column 0 (TS `GRAPH_PAD_LEFT`).
-pub const GRAPH_PAD_LEFT: f64 = 48.0;
-/// Height of the month axis.
-pub const GRAPH_AXIS: f64 = 40.0;
-
-/// The geometry at `zoom` (TS `geometry`). Columns follow the zoom; rows follow it more
-/// slowly, because the text in them keeps its size.
-pub fn geometry(zoom: f64) -> GraphGeometry {
-    let lh = js_round(BASE_LH * (0.7 + 0.3 * zoom));
-    GraphGeometry {
-        cw: BASE_CW * zoom,
-        lh,
-        star: lh - STAR_ROOM,
-        axis: GRAPH_AXIS,
-        pad_left: GRAPH_PAD_LEFT,
-        zoom,
-    }
-}
-
 /// `z` within [`MIN_ZOOM`]..=[`MAX_ZOOM`] (TS `clampZoom`).
 pub fn clamp_zoom(z: f64) -> f64 {
     z.clamp(MIN_ZOOM, MAX_ZOOM)
-}
-
-/// The x of a column's centre (TS `colX`).
-pub fn col_x(g: &GraphGeometry, col: f64) -> f64 {
-    g.pad_left + col * g.cw
 }
 
 /// The highest column, -1 without commits (TS `maxCol`).
@@ -111,9 +64,10 @@ pub fn churn_known(c: &Commit, loaded: Option<Churn>) -> bool {
 /// The smallest star, as a share of the largest.
 const MIN_STAR_SHARE: f64 = 0.4;
 
-/// Star diameter in pixels (TS `nodeSize`), at most `max` ([`GraphGeometry::star`]). It grows
+/// Star diameter in pixels (TS `nodeSize`), at most `max`
+/// ([`HistoryLayout::star`](crate::history::geometry::HistoryLayout::star)). It grows
 /// with the logarithm of lines (or files) changed, so a 10,000-line commit is noticeably bigger
-/// than a 10-line one without covering the marks above and below it. Merges are the smallest;
+/// than a 10-line one without covering the rows above and below it. Merges are the smallest;
 /// real commits still loading get a neutral size.
 #[expect(
     clippy::cast_precision_loss,
@@ -284,46 +238,6 @@ pub fn visible_lanes(opts: LaneVisibility<'_>) -> Vec<usize> {
     all.filter(|i| opts.hidden.get(i) != Some(&true)).collect()
 }
 
-/// The selected lane: the lane of the selected commit (a folded commit takes its merge's),
-/// HEAD's lane for the working changes; `None` when the selected commit is not loaded.
-pub fn selected_lane(s: &crate::AppState) -> Option<usize> {
-    match &s.sel {
-        crate::state::Selection::Wip => Some(s.head),
-        crate::state::Selection::Commit(id) => s.commit(id).map(|c| c.lane),
-    }
-}
-
-/// The ancestors and descendants of a commit, itself included (TS `lineage`).
-pub fn lineage(commits: &[Commit], id: &str) -> HashSet<String> {
-    let by_id: HashMap<&str, &Commit> = commits.iter().map(|c| (c.id.as_str(), c)).collect();
-    let mut out: HashSet<String> = HashSet::new();
-    let mut stack: Vec<&str> = vec![id];
-    while let Some(cur) = stack.pop() {
-        if out.contains(cur) {
-            continue;
-        }
-        out.insert(cur.to_owned());
-        if let Some(c) = by_id.get(cur) {
-            stack.extend(c.parents.iter().map(String::as_str));
-        }
-    }
-    let mut kids: HashMap<&str, Vec<&str>> = HashMap::new();
-    for c in commits {
-        for p in &c.parents {
-            kids.entry(p.as_str()).or_default().push(c.id.as_str());
-        }
-    }
-    let mut down: Vec<&str> = vec![id];
-    while let Some(cur) = down.pop() {
-        for k in kids.get(cur).map(Vec::as_slice).unwrap_or_default() {
-            if out.insert((*k).to_owned()) {
-                down.push(k);
-            }
-        }
-    }
-    out
-}
-
 /// A point in graph pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point {
@@ -342,100 +256,6 @@ pub enum PathCommand {
     LineTo(Point),
     /// A cubic Bézier curve with two control points (`C`).
     CubicTo(Point, Point, Point),
-}
-
-/// The path from a parent (`from`) to a child (`to`) (TS `edgePath`). Same lane: straight.
-/// First parent on another lane: the child's lane curves out of the parent. Second (merged)
-/// parent: curves into the child late.
-pub fn edge_path(
-    g: &GraphGeometry,
-    from: Point,
-    to: Point,
-    first_parent: bool,
-) -> Vec<PathCommand> {
-    let Point { x: x1, y: y1 } = from;
-    let Point { x: x2, y: y2 } = to;
-    let cw = g.cw;
-    let p = |x, y| Point { x, y };
-    #[expect(clippy::float_cmp, reason = "TS compares lane ys exactly")]
-    let same_lane = y1 == y2;
-    if same_lane {
-        return vec![PathCommand::MoveTo(from), PathCommand::LineTo(to)];
-    }
-    if first_parent {
-        let m = x2.min(x1 + cw);
-        return vec![
-            PathCommand::MoveTo(from),
-            PathCommand::CubicTo(p(x1 + cw * 0.6, y1), p(m - cw * 0.6, y2), p(m, y2)),
-            PathCommand::LineTo(to),
-        ];
-    }
-    let m = x1.max(x2 - cw);
-    vec![
-        PathCommand::MoveTo(from),
-        PathCommand::LineTo(p(m, y1)),
-        PathCommand::CubicTo(p(m + cw * 0.6, y1), p(x2 - cw * 0.6, y2), to),
-    ]
-}
-
-/// A number as JavaScript prints it in a template string (integers without a fraction).
-fn js_number(x: f64) -> String {
-    if x == 0.0 {
-        return "0".to_owned();
-    }
-    if x.fract() == 0.0 && x.abs() < 1e21 {
-        return format!("{x:.0}");
-    }
-    format!("{x}")
-}
-
-/// The SVG path data of [`edge_path`], as TS returned it (`M0 10L96 10`).
-pub fn path_to_svg(path: &[PathCommand]) -> String {
-    let mut out = String::new();
-    let pt = |q: &Point| format!("{} {}", js_number(q.x), js_number(q.y));
-    for cmd in path {
-        match cmd {
-            PathCommand::MoveTo(q) => {
-                let _ = write!(out, "M{}", pt(q));
-            }
-            PathCommand::LineTo(q) => {
-                let _ = write!(out, "L{}", pt(q));
-            }
-            PathCommand::CubicTo(a, b, c) => {
-                let _ = write!(out, "C{} {} {}", pt(a), pt(b), pt(c));
-            }
-        }
-    }
-    out
-}
-
-/// A tick of the month axis (TS `MonthTick`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct MonthTick {
-    /// x of the tick.
-    pub x: f64,
-    /// `Apr 2026`.
-    pub label: String,
-}
-
-/// One tick at the first commit of each calendar month (TS `monthTicks`; months in UTC).
-pub fn month_ticks(g: &GraphGeometry, commits: &[Commit]) -> Vec<MonthTick> {
-    let mut sorted: Vec<&Commit> = commits.iter().collect();
-    sorted.sort_by_key(|c| c.col);
-    let mut ticks = Vec::new();
-    let mut last: Option<(i64, usize)> = None;
-    for c in sorted {
-        let d = civil_utc(c.ts);
-        let m = (d.year, d.month);
-        if last != Some(m) {
-            last = Some(m);
-            ticks.push(MonthTick {
-                x: col_x(g, f64::from(c.col)) - g.cw / 2.0,
-                label: format!("{} {}", month_name(d.month), d.year),
-            });
-        }
-    }
-    ticks
 }
 
 /// The remote names (`origin`, `upstream`) whose tracking ref points at each commit (TS
@@ -457,63 +277,106 @@ pub fn remote_markers(lanes: &[Lane]) -> BTreeMap<String, Vec<String>> {
     at
 }
 
-/// The second line under a lane name (TS `aheadBehindLabel`): the lane's note when it has one
-/// (merged rows, branches without a lane of their own), else ahead/behind or what it is.
-pub fn ahead_behind_label(l: &Lane) -> String {
+/// Whether several branches share the lane (merged work, "more branches").
+fn is_shared(l: &Lane) -> bool {
+    matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow)) && l.names.len() > 1
+}
+
+/// What a branch's pill says after its name: `↑2 ↓1`, `local ↑6`, `remote`, a note. Its tooltip
+/// has the words in full. Empty when the branch is even with its upstream, and where several
+/// branches share a lane, whose note is about all of them.
+pub fn branch_state(l: &Lane) -> String {
+    if is_shared(l) || l.kind == Some(LaneKind::Overflow) {
+        return String::new();
+    }
     if let Some(note) = &l.note {
         return note.clone();
     }
+    let mut parts = Vec::new();
     match l.kind {
-        Some(LaneKind::Merged) => "merged".to_owned(),
-        Some(LaneKind::Overflow) => "branches without a lane".to_owned(),
-        Some(LaneKind::Remote) => "remote only".to_owned(),
-        Some(LaneKind::Detached) => "detached HEAD".to_owned(),
-        _ if l.up.is_some() => format!("↑{} ↓{}", l.ahead, l.behind),
-        _ => format!("local only · ↑{}", l.ahead),
+        Some(LaneKind::Merged) => return "merged".to_owned(),
+        Some(LaneKind::Remote) => return "remote".to_owned(),
+        Some(LaneKind::Detached) => return "detached".to_owned(),
+        _ if l.up.is_none() => parts.push("local".to_owned()),
+        _ => {}
+    }
+    if l.ahead > 0 {
+        parts.push(format!("↑{}", l.ahead));
+    }
+    if l.behind > 0 {
+        parts.push(format!("↓{}", l.behind));
+    }
+    parts.join(" ")
+}
+
+/// How a branch stands, in words: `2 ahead, 1 behind`, `even with its upstream`, `remote only`,
+/// or its note.
+fn state_words(l: &Lane) -> String {
+    let counted = l.note.is_none() && matches!(l.kind, Some(LaneKind::Local) | None);
+    if !counted {
+        return match (&l.note, l.kind) {
+            (Some(note), _) => note.clone(),
+            (None, Some(LaneKind::Remote)) => "remote only".to_owned(),
+            _ => branch_state(l),
+        };
+    }
+    let mut parts = Vec::new();
+    if l.up.is_none() {
+        parts.push("local only".to_owned());
+    }
+    if l.ahead > 0 {
+        parts.push(format!("{} ahead", l.ahead));
+    }
+    if l.behind > 0 {
+        parts.push(format!("{} behind", l.behind));
+    }
+    if parts.is_empty() {
+        parts.push("even with its upstream".to_owned());
+    }
+    parts.join(", ")
+}
+
+/// Whether the checks of pull request `number` pass. Only the demo has pull requests on its
+/// lanes.
+pub fn checks_pass(number: u32) -> bool {
+    number != 42
+}
+
+/// `checks passing` or `checks failing`.
+pub fn checks_label(number: u32) -> &'static str {
+    if checks_pass(number) {
+        "checks passing"
+    } else {
+        "checks failing"
     }
 }
 
-/// The names a shared row shows in full (every branch), else the lane's own name.
-fn full_names(l: &Lane) -> Vec<&str> {
-    if l.names.is_empty() {
-        vec![l.name.as_str()]
-    } else {
-        l.names.iter().map(String::as_str).collect()
-    }
-}
-
-/// A lane row's tooltip: the full names one per line, the second line, then what a click does
-/// (merged rows and rows of branches without a lane only go to their newest commit; the menu
-/// of a shared row goes to each of its branches).
-pub fn lane_tooltip(l: &Lane) -> String {
-    let mut out = full_names(l).join("\n");
-    let _ = write!(out, "\n{}", ahead_behind_label(l));
-    let hint = if matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow)) && l.names.len() > 1
-    {
-        // The menu of a shared row goes to each of its branches.
-        "Click: go to the newest commit on the row · Shift+F10 or right-click: go to one of them"
-    } else if matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow)) {
-        "Click: go to its newest commit"
-    } else {
-        "Click: go to its newest commit · Double-click: checkout · Drag onto another lane: \
-         merge or rebase"
-    };
-    let _ = write!(out, "\n{hint}");
-    out
-}
-
-/// A lane row's accessible description: `HEAD · ` for the checked-out lane, the second line,
-/// and the other names of a shared row.
-pub fn lane_description(l: &Lane, is_head: bool) -> String {
-    let mut out = String::new();
+/// Everything about branch `name` of lane `l` in one line, its accessible name: `feature/x,
+/// HEAD, 2 ahead, 1 behind, pull request 42, checks failing`.
+pub fn branch_a11y(name: &str, l: &Lane, is_head: bool) -> String {
+    let mut out = name.to_owned();
     if is_head {
-        out.push_str("HEAD · ");
+        out.push_str(", HEAD");
     }
-    out.push_str(&ahead_behind_label(l));
-    if l.names.len() > 1 {
-        let _ = write!(out, ", {}", l.names.join(", "));
+    let state = state_words(l);
+    if !state.is_empty() {
+        let _ = write!(out, ", {state}");
+    }
+    if let Some(pr) = l.pr {
+        let _ = write!(out, ", pull request {pr}, {}", checks_label(pr));
     }
     out
+}
+
+/// A branch pill's tooltip: [`branch_a11y`], then what the mouse can do with it. Merged work
+/// and branches without a lane can't be checked out or dragged.
+pub fn branch_tooltip(name: &str, l: &Lane, is_head: bool) -> String {
+    let hint = if matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow)) {
+        "Right-click: more"
+    } else {
+        "Double-click: checkout · Drag onto another branch: merge or rebase · Right-click: more"
+    };
+    format!("{}\n{hint}", branch_a11y(name, l, is_head))
 }
 
 /// Commit search: a message substring, a SHA prefix or an author-name substring, ignoring

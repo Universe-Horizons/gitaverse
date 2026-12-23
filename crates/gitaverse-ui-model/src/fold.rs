@@ -373,20 +373,28 @@ pub fn commits_label(n: usize) -> String {
     format!("{n} {}", if n == 1 { "commit" } else { "commits" })
 }
 
-/// What the chip of a merge commit says after the name of the work, the longest first:
-/// `3 commits · +120 −14` (the sizes only when known), `3 commits`, `3`.
-pub fn chip_tails(fold: &Fold, churn: Option<Churn>) -> [String; 3] {
-    let n = fold.commits.len();
-    let commits = commits_label(n);
-    let sizes = churn.map(|ch| {
-        let (add, del) = (crate::graph::kfmt(ch.add), crate::graph::kfmt(ch.del));
-        format!("{commits} · +{add} −{del}")
-    });
-    [
-        sizes.unwrap_or_else(|| commits.clone()),
-        commits,
-        n.to_string(),
-    ]
+/// What pointing at the chip of a merge commit says: `Show 3 commits merged from feature/x`,
+/// then their size when it is known: `+1.9k −14`.
+pub fn chip_tooltip(fold: &Fold, churn: Option<Churn>) -> String {
+    let title = chip_title(fold);
+    match churn {
+        Some(ch) => {
+            let (add, del) = (crate::graph::kfmt(ch.add), crate::graph::kfmt(ch.del));
+            format!("{title}\n+{add} −{del}")
+        }
+        None => title,
+    }
+}
+
+/// What the chip of a merge commit does, its accessible name: `Show 3 commits merged from
+/// feature/x`, or `Show 3 commits merged into main` when the message named nothing.
+pub fn chip_title(fold: &Fold) -> String {
+    let n = commits_label(fold.commits.len());
+    if fold.named {
+        format!("Show {n} merged from {}", fold.name)
+    } else {
+        format!("Show {n} {}", fold.name)
+    }
 }
 
 /// What the details header says of a folded commit in place of its lane (which is its

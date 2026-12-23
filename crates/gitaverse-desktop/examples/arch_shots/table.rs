@@ -22,8 +22,8 @@ pub(crate) enum Group {
     Decisions,
     /// Wave 5's screens: flows with Claude and curation.
     Flows,
-    /// The rows of the commit graph.
-    Rows,
+    /// The commit graph.
+    History,
     /// The panels around the commit graph: their sizes, and hiding them.
     Panels,
 }
@@ -40,7 +40,7 @@ impl Group {
         Self::Model,
         Self::Decisions,
         Self::Flows,
-        Self::Rows,
+        Self::History,
         Self::Panels,
     ];
 
@@ -56,7 +56,7 @@ impl Group {
             Self::Model => "Gitaverse's own model",
             Self::Decisions => "The owner's decisions of 2026-12-17 (D3 to D8)",
             Self::Flows => "Wave 5: flows and curation",
-            Self::Rows => "The rows of the commit graph",
+            Self::History => "The commit graph",
             Self::Panels => "The panels around the commit graph",
         }
     }
@@ -119,15 +119,16 @@ impl Group {
                  note, a part hidden (while it leaves, then at rest) and the outline's Hidden \
                  section."
             }
-            Self::Rows => {
-                "The commit graph over an invented repository with thirty rows (rows.rs): long \
-                 names, HEAD with working changes, branches ahead, behind and only local, two \
-                 pull requests, a conflict, remote branches, merges with folded work side by \
-                 side, tags and stashes. The window has 1512 x 945 points, and 1728 x 1117 once."
+            Self::History => {
+                "The commit graph, one row per commit and one line per branch, over an invented \
+                 repository with thirty lanes (garden.rs): long names, HEAD with working changes, \
+                 branches ahead, behind and only local, two pull requests, a conflict, remote \
+                 branches, merges with folded work side by side, tags and stashes. Then fifty \
+                 branches at once, a single commit and a detached HEAD."
             }
             Self::Panels => {
-                "The left panel, the right panel and the bottom pane over the repository of the \
-                 rows: open, hidden, made wide, low and as small as they go, in windows of \
+                "The left panel, the right panel and the bottom pane over the same \
+                 repository: open, hidden, made wide, low and as small as they go, in windows of \
                  1512, 1240, 1100 and 960 points, and Architecture with the same widths."
             }
         }
@@ -177,10 +178,16 @@ pub(crate) enum Scene {
     FlowsDemo,
     /// Curation on the demo.
     Curation,
-    /// The graph's rows over the invented repository.
-    Rows,
-    /// The same at 1728 x 1117.
-    RowsLarge,
+    /// The graph over the invented repository, from its top.
+    History,
+    /// A picked commit, the middle and the end of the list.
+    HistoryPlaces,
+    /// The pointer on a star and on a line, and a pill dragged over another.
+    HistoryPointer,
+    /// Narrow panes.
+    HistoryPanes,
+    /// Other histories: a detached HEAD, fifty branches, a single commit.
+    HistoryOthers,
     /// The panels around the graph.
     Panels,
     /// The panels in a window 1280 points wide.
@@ -206,8 +213,13 @@ impl Scene {
     /// A window of a fixed size, whatever `--size` says.
     pub(crate) fn fixed_size(self) -> Option<(f32, f32)> {
         match self {
-            Self::Large | Self::ModelLarge | Self::DecisionsLarge | Self::RowsLarge => Some(LARGE),
-            Self::Rows | Self::Panels => Some(LAPTOP),
+            Self::Large | Self::ModelLarge | Self::DecisionsLarge => Some(LARGE),
+            Self::History
+            | Self::HistoryPlaces
+            | Self::HistoryPointer
+            | Self::HistoryOthers
+            | Self::Panels => Some(LAPTOP),
+            Self::HistoryPanes => Some((1280.0, 900.0)),
             Self::Panels1280 => Some((1280.0, 800.0)),
             Self::Panels1240 => Some((1240.0, 800.0)),
             Self::Panels1100 => Some((1100.0, 760.0)),
@@ -1153,75 +1165,211 @@ pub(crate) const STATES: &[State] = &[
          open with Amazon S3 and Show again (the outline filtered to S3 to bring the section, \
          its last, on screen)",
     ),
-    // The rows of the commit graph.
+    // The commit graph.
     zoomed(
         s(
-            "rows-100-dark",
-            G::Rows,
-            S::Rows,
-            "The top rows and the newest commits, the working changes selected",
+            "history-top-dark",
+            G::History,
+            S::History,
+            "The top of the list, the working changes picked",
         ),
         100,
     ),
     zoomed(
         s(
-            "rows-100-selected-dark",
-            G::Rows,
-            S::Rows,
-            "The first of three merges with folded work side by side selected on develop",
+            "history-zoom-050-dark",
+            G::History,
+            S::History,
+            "The lowest rows",
         ),
-        100,
-    ),
-    zoomed(
-        s(
-            "rows-100-lines-dark",
-            G::Rows,
-            S::Rows,
-            "Where many branches start: their lines run down across the rows",
-        ),
-        100,
-    ),
-    zoomed(
-        s(
-            "rows-100-lower-dark",
-            G::Rows,
-            S::Rows,
-            "The rows below, scrolled to a big commit with a stash",
-        ),
-        100,
-    ),
-    zoomed(
-        s(
-            "rows-100-head-dark",
-            G::Rows,
-            S::Rows,
-            "HEAD's newest commit next to the working changes, with a tag, origin, a branch and two stashes",
-        ),
-        100,
-    ),
-    zoomed(
-        s("rows-050-head-dark", G::Rows, S::Rows, "The same at 50 %"),
         50,
     ),
     zoomed(
-        s("rows-050-dark", G::Rows, S::Rows, "The smallest zoom"),
-        50,
+        s(
+            "history-zoom-200-dark",
+            G::History,
+            S::History,
+            "Twice as large",
+        ),
+        200,
     ),
-    zoomed(s("rows-200-dark", G::Rows, S::Rows, "Twice as large"), 200),
     zoomed(
-        s("rows-100-light", G::Rows, S::Rows, "The light theme"),
-        100,
-    ),
-    zoomed(
-        s("rows-100-hc", G::Rows, S::Rows, "The high-contrast theme"),
+        s(
+            "history-top-light",
+            G::History,
+            S::History,
+            "The light theme",
+        ),
         100,
     ),
     zoomed(
         s(
-            "rows-large-dark",
-            G::Rows,
-            S::RowsLarge,
-            "The same rows at 1728 x 1117",
+            "history-top-hc",
+            G::History,
+            S::History,
+            "The high-contrast theme",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-bottom-hidden-dark",
+            G::History,
+            S::History,
+            "The bottom pane hidden",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-alone-dark",
+            G::History,
+            S::History,
+            "All panels hidden",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-focus-head-dark",
+            G::History,
+            S::History,
+            "Focus HEAD",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-search-dark",
+            G::History,
+            S::History,
+            "A search with a few matches",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-crowded-head-dark",
+            G::History,
+            S::History,
+            "HEAD's newest commit with a tag, origin, another branch and two stashes",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-picked-dark",
+            G::History,
+            S::HistoryPlaces,
+            "A picked commit further down, with its details",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-middle-dark",
+            G::History,
+            S::HistoryPlaces,
+            "The middle: days, and marks over the lanes that come from above",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-end-dark",
+            G::History,
+            S::HistoryPlaces,
+            "The end, with the row that loads older commits",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-before-pointing-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pointer somewhere else",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-lineage-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pointer on HEAD's newest star: its lineage and its card",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-line-name-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pointer on a line between two stars",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-drag-dark",
+            G::History,
+            S::HistoryPointer,
+            "The pill of a branch dragged over another",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-pane-700-dark",
+            G::History,
+            S::HistoryPanes,
+            "A pane 700 points wide",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-pane-520-dark",
+            G::History,
+            S::HistoryPanes,
+            "A pane 520 points wide",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-pane-360-dark",
+            G::History,
+            S::HistoryPanes,
+            "A pane 360 points wide, the narrowest",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-detached-dark",
+            G::History,
+            S::HistoryOthers,
+            "A detached HEAD",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-fifty-branches-dark",
+            G::History,
+            S::HistoryOthers,
+            "Fifty branches open at once",
+        ),
+        100,
+    ),
+    zoomed(
+        s(
+            "history-one-commit-dark",
+            G::History,
+            S::HistoryOthers,
+            "A repository with a single commit",
         ),
         100,
     ),

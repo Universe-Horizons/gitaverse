@@ -119,7 +119,7 @@ impl AppStore {
             s.bottom = BottomPane::Diff;
             s.sel_lines.clear();
         });
-        self.scroll_to(c.col, c.lane);
+        self.scroll_to(&Selection::Commit(s.drawn_id(&c.id).to_owned()));
         self.analysis_selection_changed();
         if self.real().is_some() {
             if c.files.is_some() {
@@ -151,7 +151,7 @@ impl AppStore {
             };
             s.sel_lines.clear();
         });
-        self.scroll_to(next_col(&s.commits), s.wip_lane());
+        self.scroll_to(&Selection::Wip);
         self.analysis_selection_changed();
         self.spawn(self.load_diff());
         // Changes made while a commit was shown were not counted: count again.

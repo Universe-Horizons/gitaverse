@@ -81,7 +81,7 @@ use crate::bridge::{
     BridgeEvent, BridgeResult, ChangedAreas, GitBridge, OpOutcome, OperationKind, RepoGenerations,
     RepoOp,
 };
-use crate::state::{AppState, Callback, Operation, Tab, Toast, ToastKind, ToastOptions};
+use crate::state::{AppState, Callback, Operation, Selection, Tab, Toast, ToastKind, ToastOptions};
 
 pub use self::analysis::{WIP_LOOKUP_MS, analysis_target, wip_probe};
 pub use self::architecture::{ARCH_REFRESH_MS, ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, ARCH_ZOOM_STEP};
@@ -138,8 +138,8 @@ impl std::fmt::Debug for StoreDeps {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreChanged;
 
-/// Scrolls the graph to a column (time) and a lane.
-pub type ScrollHook = Arc<dyn Fn(u32, usize) + Send + Sync>;
+/// Scrolls the graph to the row of a commit or of the working changes.
+pub type ScrollHook = Arc<dyn Fn(&Selection) + Send + Sync>;
 /// A hook without arguments.
 pub type ActionHook = Arc<dyn Fn() + Send + Sync>;
 /// Writes text to the clipboard.
@@ -150,7 +150,7 @@ pub type ClipboardHook = Arc<dyn Fn(&str) + Send + Sync>;
 /// forwards them to its foreground task.
 #[derive(Clone, Default)]
 pub struct ViewHooks {
-    /// Scrolls the graph to a column and a lane (TS `scrollTo`).
+    /// Brings a row of the graph into view (TS `scrollTo`).
     pub scroll_to: Option<ScrollHook>,
     /// Focuses the commit search (TS `focusSearch`).
     pub focus_search: Option<ActionHook>,
@@ -881,10 +881,10 @@ impl AppStore {
         }
     }
 
-    fn scroll_to(&self, col: u32, lane: usize) {
+    fn scroll_to(&self, target: &Selection) {
         let hook = self.inner().view.1.scroll_to.clone();
         if let Some(hook) = hook {
-            hook(col, lane);
+            hook(target);
         }
     }
 

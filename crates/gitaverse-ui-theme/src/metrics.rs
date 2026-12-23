@@ -77,8 +77,6 @@ pub mod line_height {
     pub const CODE: Pixels = px(20.0);
     /// `.badge`: 18 px.
     pub const BADGE: Pixels = px(18.0);
-    /// `.star-stat`: 13 px.
-    pub const STAR_STAT: Pixels = px(13.0);
     /// `.modal-text`, `.hook-log`: 1.55.
     pub const PROSE: f32 = 1.55;
     /// Toast messages: 1.45.
@@ -183,8 +181,6 @@ pub mod frame {
     pub const STATUSBAR: Pixels = px(26.0);
     /// `.pane-head`: 40 px.
     pub const PANE_HEAD: Pixels = px(40.0);
-    /// `.axis-head`: 34 px.
-    pub const AXIS_HEAD: Pixels = px(34.0);
     /// `.tb-sep`: 20 px high.
     pub const TOOLBAR_SEPARATOR: Pixels = px(20.0);
     /// The blur of translucent bars (`backdrop-filter: blur(16px)`; GPUI has no backdrop
@@ -208,12 +204,6 @@ pub mod layout {
         fraction: 0.27,
         max: px(352.0),
     };
-    /// The lane name column of the graph: `clamp(150px, 17vw, 232px)` (`.lane-col`).
-    pub const LANE_COLUMN: Clamp = Clamp {
-        min: px(150.0),
-        fraction: 0.17,
-        max: px(232.0),
-    };
     /// Labels marked `.nh` hide at or below this window width (`@media (max-width: 1240px)`).
     pub const NARROW_WINDOW: Pixels = px(1240.0);
     /// Every button of the toolbar has its words from this window width on (Rust addition): the
@@ -224,7 +214,7 @@ pub mod layout {
     pub const COLLAPSE_LEFT_BELOW: Pixels = px(1100.0);
     /// The graph area takes at most this share of the main column (`.graph-area`), as long as
     /// nobody chose a height for the bottom pane.
-    pub const GRAPH_MAX_HEIGHT: f32 = 0.62;
+    pub const GRAPH_MAX_HEIGHT: f32 = 0.65;
     /// The narrowest and the widest the left panel can be made (Rust addition).
     pub const LEFT_PANEL_LIMITS: (Pixels, Pixels) = (px(160.0), px(480.0));
     /// The narrowest and the widest the right panel can be made (Rust addition).

@@ -202,8 +202,8 @@ fn selects_a_commit_with_its_first_file_and_scrolls_to_it() {
     let scrolled = Arc::new(Mutex::new(None));
     let sink = Arc::clone(&scrolled);
     let off = d.store.register_view(ViewHooks {
-        scroll_to: Some(Arc::new(move |col, lane| {
-            *sink.lock().unwrap() = Some((col, lane));
+        scroll_to: Some(Arc::new(move |target| {
+            *sink.lock().unwrap() = Some(target.clone());
         })),
         ..ViewHooks::default()
     });
@@ -213,10 +213,11 @@ fn selects_a_commit_with_its_first_file_and_scrolls_to_it() {
         d.st().sel_file.as_ref().map(|f| f.src),
         Some(FileSource::Commit)
     );
-    assert_eq!(*scrolled.lock().unwrap(), Some((24, lane::MAIN)));
+    let there = Some(Selection::Commit("c24".to_owned()));
+    assert_eq!(*scrolled.lock().unwrap(), there);
     drop(off);
     d.store.select("c5");
-    assert_eq!(*scrolled.lock().unwrap(), Some((24, lane::MAIN)));
+    assert_eq!(*scrolled.lock().unwrap(), there);
     d.store.select("nope");
     assert_eq!(d.st().sel, Selection::Commit("c5".to_owned()));
 }

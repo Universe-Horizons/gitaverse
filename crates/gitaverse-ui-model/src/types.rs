@@ -188,7 +188,7 @@ pub struct Commit {
     pub msg: String,
     /// Author key (into the authors map).
     pub author: String,
-    /// Time column (left to right).
+    /// Its place in time: the oldest loaded commit is 0.
     pub col: u32,
     /// Author time, milliseconds since the Unix epoch (TS `ts`).
     pub ts: i64,
@@ -255,7 +255,7 @@ pub enum LaneKind {
     Overflow,
 }
 
-/// A horizontal lane of the graph: one branch (TS `Lane`).
+/// A lane of the graph: one branch, drawn as a vertical line (TS `Lane`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct Lane {
     /// Branch name.

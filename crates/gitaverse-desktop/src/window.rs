@@ -35,7 +35,7 @@ use gpui::{
 };
 
 use crate::keys::FocusFilter;
-use crate::tz::local_utc_offset_minutes;
+use crate::tz::LocalZone;
 
 /// The key context of the window's root (the context of [`crate::keys::bind_keys`]).
 pub const KEY_CONTEXT: &str = "Gitaverse";
@@ -206,7 +206,8 @@ impl DesktopWindow {
 
         let right = cx.new(|cx| RightPanel::new(store.clone(), window, cx));
         let weak = Arc::downgrade(&app_store);
-        let offset = local_utc_offset_minutes(wall_clock_ms());
+        let zone = LocalZone::read();
+        let offset = zone.offset_minutes(wall_clock_ms());
         right.update(cx, |right, cx| {
             right.set_clock(PanelClock::new(move || now_for(&weak), offset), cx);
         });
@@ -227,7 +228,11 @@ impl DesktopWindow {
             banner: cx.new(|cx| RebaseBanner::new(store.clone(), cx)),
             left: cx.new(|cx| LeftPanel::new(store.clone(), window, cx)),
             right,
-            universe: cx.new(|cx| Universe::new(store.clone(), window, cx)),
+            universe: cx.new(|cx| {
+                let mut graph = Universe::new(store.clone(), window, cx);
+                graph.set_utc_offset(move |ms| zone.offset_minutes(ms), cx);
+                graph
+            }),
             diff,
             analysis,
             merge: cx.new(|cx| MergeTool::new(store.clone(), cx)),
@@ -636,7 +641,7 @@ impl DesktopWindow {
         let contexts = window.context_stack();
         let typing = contexts.iter().any(|c| c.contains(INPUT_CONTEXT));
         let mut input = key_input(&event.keystroke, typing);
-        // A focused lane row acts on Enter itself: the window's Enter does not commit then.
+        // "Load older commits" acts on Enter itself: the window's Enter does not commit then.
         input.on_control = contexts.iter().any(|c| c.contains(ACTIVATES_ON_ENTER));
         let store = self.store(cx);
         let outcome = handle_key(&store, &input);

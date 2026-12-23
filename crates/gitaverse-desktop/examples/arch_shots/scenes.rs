@@ -16,8 +16,8 @@ use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
 
 use crate::driver::{Driver, Open, card_selector, part_in, titles};
 use crate::fixtures::{self, ExportCase};
+use crate::garden;
 use crate::measure;
-use crate::rows;
 use crate::run::{Mode, Run};
 use crate::table::Scene;
 
@@ -48,8 +48,11 @@ pub(crate) fn run<D: Driver>(run: &Rc<Run>, scene: Scene) {
         Scene::FlowsPolyglot => flows_polyglot::<D>(run),
         Scene::FlowsDemo => flows_demo::<D>(run),
         Scene::Curation => curation::<D>(run),
-        Scene::Rows => rows_laptop::<D>(run),
-        Scene::RowsLarge => rows_large::<D>(run),
+        Scene::History => history::<D>(run),
+        Scene::HistoryPlaces => history_places::<D>(run),
+        Scene::HistoryPointer => history_pointer::<D>(run),
+        Scene::HistoryPanes => history_panes::<D>(run),
+        Scene::HistoryOthers => history_others::<D>(run),
         Scene::Panels => panels::<D>(run),
         Scene::Panels1280 => drop(panels_window::<D>(run, scene, "panels-1280-dark")),
         Scene::Panels1240 => drop(panels_window::<D>(run, scene, "panels-1240-dark")),
@@ -853,17 +856,17 @@ fn curation<D: Driver>(run: &Rc<Run>) {
     d.shot("curation-outline-hidden-dark");
 }
 
-/// The graph over the invented repository of thirty rows, at 100 %.
-fn rows_window<D: Driver>(run: &Rc<Run>, scene: Scene) -> D {
+/// The graph over the invented repository of thirty lanes, at 100 %.
+fn garden_window<D: Driver>(run: &Rc<Run>, scene: Scene) -> D {
     let mut d = window::<D>(run, scene);
-    rows::show(d.store());
+    garden::show(d.store());
     d.settle();
     d.rest();
     d
 }
 
-/// Sets the graph's zoom, the newest commits staying in view.
-fn rows_zoom<D: Driver>(d: &mut D, zoom: f64) {
+/// Sets the graph's zoom.
+fn set_zoom<D: Driver>(d: &mut D, zoom: f64) {
     d.store().update(|s| {
         s.zoom = zoom;
         true
@@ -872,43 +875,138 @@ fn rows_zoom<D: Driver>(d: &mut D, zoom: f64) {
     d.rest();
 }
 
-fn rows_laptop<D: Driver>(run: &Rc<Run>) {
-    let mut d = rows_window::<D>(run, Scene::Rows);
-    d.shot("rows-100-dark");
-    for (zoom, name) in [(0.5, "rows-050-dark"), (2.0, "rows-200-dark")] {
-        rows_zoom(&mut d, zoom);
-        d.shot(name);
-    }
-    rows_zoom(&mut d, 1.0);
-    for (kind, tag) in THEMES {
-        d.theme(kind);
-        d.shot(&format!("rows-100-{tag}"));
-    }
-    d.theme(ThemeKind::Dark);
-    // Going to a commit scrolls the graph, so these are the last.
-    for (lane, back, name) in [
-        (rows::DEVELOP, 4, "rows-100-selected-dark"),
-        (rows::DEVELOP, 1, "rows-100-lines-dark"),
-        (rows::BIG, 0, "rows-100-lower-dark"),
-    ] {
-        let id = rows::commit_on(&d.st(), lane, back);
-        d.store().go_to_commit(&id);
-        d.settle();
-        d.rest();
-        d.shot(name);
-    }
-    rows::crowd_head(d.store());
-    d.store().select_wip();
+/// Picks commit `id` and brings it into view.
+fn pick<D: Driver>(d: &mut D, id: &str) {
+    d.store().go_to_commit(id);
     d.settle();
     d.rest();
-    d.shot("rows-100-head-dark");
-    rows_zoom(&mut d, 0.5);
-    d.shot("rows-050-head-dark");
 }
 
-fn rows_large<D: Driver>(run: &Rc<Run>) {
-    let mut d = rows_window::<D>(run, Scene::RowsLarge);
-    d.shot("rows-large-dark");
+fn focus_head<D: Driver>(d: &mut D, on: bool) {
+    d.store().update(|s| {
+        s.focus_head = on;
+        true
+    });
+}
+
+fn history<D: Driver>(run: &Rc<Run>) {
+    let mut d = garden_window::<D>(run, Scene::History);
+    d.shot("history-top-dark");
+    for (zoom, name) in [
+        (0.5, "history-zoom-050-dark"),
+        (2.0, "history-zoom-200-dark"),
+    ] {
+        set_zoom(&mut d, zoom);
+        d.shot(name);
+    }
+    set_zoom(&mut d, 1.0);
+    for (kind, tag) in THEMES {
+        d.theme(kind);
+        d.shot(&format!("history-top-{tag}"));
+    }
+    d.theme(ThemeKind::Dark);
+    show_panels(&mut d, &[Panel::Left, Panel::Right]);
+    d.shot("history-bottom-hidden-dark");
+    show_panels(&mut d, &[]);
+    d.shot("history-alone-dark");
+    show_panels(&mut d, &PANELS);
+    focus_head(&mut d, true);
+    d.settle();
+    d.rest();
+    d.shot("history-focus-head-dark");
+    focus_head(&mut d, false);
+    d.store().update(|s| {
+        "water".clone_into(&mut s.search);
+        true
+    });
+    d.settle();
+    d.rest();
+    d.shot("history-search-dark");
+    d.store().update(|s| {
+        s.search.clear();
+        true
+    });
+    garden::crowd_head(d.store());
+    d.settle();
+    d.rest();
+    d.shot("history-crowded-head-dark");
+}
+
+/// The middle of the graph's area.
+fn over_the_rows<D: Driver>(d: &mut D, state: &'static str) -> (f32, f32) {
+    let at = d
+        .bounds_of(state, "graph-area")
+        .expect("the graph's rows")
+        .center();
+    (f32::from(at.x), f32::from(at.y))
+}
+
+fn history_places<D: Driver>(run: &Rc<Run>) {
+    let mut d = garden_window::<D>(run, Scene::HistoryPlaces);
+    let id = garden::commit_on(&d.st(), garden::BIG, 0);
+    pick(&mut d, &id);
+    d.shot("history-picked-dark");
+    let (x, y) = over_the_rows(&mut d, "history-picked-dark");
+    d.wheel(x, y, 900.0);
+    d.shot("history-middle-dark");
+    d.wheel(x, y, 100_000.0);
+    d.shot("history-end-dark");
+}
+
+fn history_pointer<D: Driver>(run: &Rc<Run>) {
+    let mut d = garden_window::<D>(run, Scene::HistoryPointer);
+    d.shot("history-before-pointing-dark");
+    let at = |d: &mut D, selector: &str| {
+        d.bounds_of("history-before-pointing-dark", selector)
+            .unwrap_or_else(|| panic!("no {selector}"))
+            .center()
+    };
+    let star = garden::commit_on(&d.st(), garden::HEAD, 0);
+    let star = at(&mut d, &format!("star-{star}"));
+    d.move_to(f32::from(star.x), f32::from(star.y));
+    d.rest();
+    d.fade();
+    d.shot("history-lineage-dark");
+    // Between two stars of the leftmost line, below the newest commit of main.
+    let main = garden::commit_on(&d.st(), garden::MAIN, 1);
+    let main = at(&mut d, &format!("star-{main}"));
+    d.move_to(f32::from(main.x), f32::from(main.y) + 56.0);
+    d.rest();
+    d.fade();
+    d.shot("history-line-name-dark");
+    let from = at(&mut d, "branch-feature/soil-sensors");
+    let to = at(&mut d, "branch-develop");
+    d.drag_and_hold(from, to);
+    d.shot("history-drag-dark");
+}
+
+/// The graph's own width with the side panels made as wide as it takes.
+fn history_panes<D: Driver>(run: &Rc<Run>) {
+    let mut d = garden_window::<D>(run, Scene::HistoryPanes);
+    for (left, right, name) in [
+        (240.0, 340.0, "history-pane-700-dark"),
+        (240.0, 520.0, "history-pane-520-dark"),
+        (280.0, 640.0, "history-pane-360-dark"),
+    ] {
+        panel_sizes(&mut d, [Some(left), None, Some(right)]);
+        d.shot(name);
+    }
+}
+
+fn history_others<D: Driver>(run: &Rc<Run>) {
+    let mut d = garden_window::<D>(run, Scene::HistoryOthers);
+    garden::detach_head(d.store());
+    d.settle();
+    d.rest();
+    d.shot("history-detached-dark");
+    garden::fifty_branches(d.store());
+    d.settle();
+    d.rest();
+    d.shot("history-fifty-branches-dark");
+    garden::one_commit(d.store());
+    d.settle();
+    d.rest();
+    d.shot("history-one-commit-dark");
 }
 
 /// Shows the panels `open` names and hides the others.
@@ -952,7 +1050,7 @@ const PANELS: [Panel; 3] = [Panel::Left, Panel::Bottom, Panel::Right];
 const SMALLEST: [Option<f32>; 3] = [Some(160.0), Some(120.0), Some(240.0)];
 
 fn panels<D: Driver>(run: &Rc<Run>) {
-    let mut d = rows_window::<D>(run, Scene::Panels);
+    let mut d = garden_window::<D>(run, Scene::Panels);
     d.shot("panels-open-dark");
     let grip = d
         .bounds_of("panels-open-dark", "divider-grip-left")
@@ -988,7 +1086,7 @@ fn panels<D: Driver>(run: &Rc<Run>) {
         panel_sizes(&mut d, sizes);
         d.shot(name);
     }
-    let id = rows::commit_on(&d.st(), rows::DEVELOP, 1);
+    let id = garden::commit_on(&d.st(), garden::DEVELOP, 1);
     d.store().go_to_commit(&id);
     d.settle();
     d.rest();
@@ -1011,7 +1109,7 @@ fn panels<D: Driver>(run: &Rc<Run>) {
 
 /// The panels at their automatic sizes in a window of `scene`'s size.
 fn panels_window<D: Driver>(run: &Rc<Run>, scene: Scene, name: &str) -> D {
-    let mut d = rows_window::<D>(run, scene);
+    let mut d = garden_window::<D>(run, scene);
     d.shot(name);
     d
 }

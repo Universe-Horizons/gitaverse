@@ -256,15 +256,18 @@ fn fold(n: usize) -> Fold {
 
 #[test]
 fn the_chip_counts_commits_and_shows_sizes_when_known() {
-    assert_eq!(chip_tails(&fold(1), None), ["1 commit", "1 commit", "1"]);
+    assert_eq!(
+        chip_tooltip(&fold(1), None),
+        "Show 1 commit merged from feature/x"
+    );
     let churn = Churn {
         add: 1900,
         del: 14,
         files: 3,
     };
     assert_eq!(
-        chip_tails(&fold(3), Some(churn)),
-        ["3 commits · +1.9k −14", "3 commits", "3"]
+        chip_tooltip(&fold(3), Some(churn)),
+        "Show 3 commits merged from feature/x\n+1.9k −14"
     );
     assert_eq!(fold_a11y(&fold(3)), "merged feature/x, 3 commits");
 }
@@ -518,7 +521,7 @@ fn an_unknown_merge_is_named_after_its_target() {
     let f = &folded.folds[0];
     assert_eq!(f.name, "merged into main");
     assert!(!f.named);
-    assert_eq!(chip_tails(f, None)[0], "2 commits");
+    assert_eq!(chip_title(f), "Show 2 commits merged into main");
     assert_eq!(
         fold_a11y(f),
         "merged into main, branch name unknown, 2 commits"

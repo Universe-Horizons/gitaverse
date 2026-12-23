@@ -32,81 +32,63 @@ pub mod header {
     pub const SIZES_FROM: Pixels = px(480.0);
 }
 
-/// The canvas elements (`Universe.tsx`).
-pub mod canvas {
+/// The rows and what stands on them.
+pub mod rows {
     use super::{Pixels, px};
 
-    /// The lane names take at most this share of the graph's own width (Rust addition).
-    pub const LANE_COLUMN_SHARE: f32 = 0.42;
-    /// Month tick labels sit this far below the canvas top (`.tick-label { top: 10px }`).
-    pub const TICK_TOP: Pixels = px(10.0);
-    /// The "Load older" strip at the history's left edge (`.load-older { width: 22px }`).
-    pub const LOAD_OLDER_WIDTH: Pixels = px(22.0);
-    /// Its chevron (`fontSize: 18`).
-    pub const LOAD_OLDER_ICON: Pixels = px(18.0);
-    /// A stash marker's target: the diamond, corner to corner.
+    /// The line of titles over the rows, marks included.
+    pub const TITLES: Pixels = px(26.0);
+    /// The mark over a lane that comes from above the view.
+    pub const MARK: Pixels = px(3.0);
+    /// The area of a mark that takes clicks.
+    pub const MARK_TARGET: Pixels = px(10.0);
+    /// The bar at the left edge of the picked row.
+    pub const PICKED_BAR: Pixels = px(2.0);
+    /// The author's avatar.
+    pub const AVATAR: Pixels = px(18.0);
+    /// Its initials.
+    pub const AVATAR_FONT: Pixels = px(7.5);
+    /// A stash marker, corner to corner.
     pub const STASH_NODE: Pixels = px(16.0);
-    /// The working-changes node (`.wip-node { width: 26px; height: 26px }`).
-    pub const WIP_NODE: Pixels = px(26.0);
-    /// Its icon (`size={14}`).
-    pub const WIP_ICON: Pixels = px(14.0);
-    /// Its selection ring: the accent band (`0 0 0 5px`) over the background band (`3px`).
-    pub const WIP_RING_OUTER: Pixels = px(5.0);
-    /// The background band between the node and the accent ring.
-    pub const WIP_RING_INNER: Pixels = px(3.0);
-    /// The label beside the node: offset right of its centre, past its selection ring.
-    pub const WIP_LABEL_X: Pixels = px(24.0);
-    /// The label's first line.
-    pub const WIP_TITLE_LINE: Pixels = px(16.0);
-    /// Its second line.
-    pub const WIP_SUB_LINE: Pixels = px(14.0);
+    /// The icon in the ring of the working changes, as a share of the ring.
+    pub const WIP_ICON_SHARE: f32 = 0.55;
+    /// The ring around the working changes when they are picked: the accent band over the
+    /// background band.
+    pub const WIP_RING_OUTER: Pixels = px(3.0);
+    /// See [`WIP_RING_OUTER`].
+    pub const WIP_RING_INNER: Pixels = px(1.5);
 }
 
-/// Ref pills above a star (`.ref-pills`, `.ref-pill`).
+/// The pills at the right end of a commit's text.
 pub mod pill {
     use super::{Pixels, px};
 
-    /// Pill height (`.ref-pill { height: 15px }`).
-    pub const HEIGHT: Pixels = px(15.0);
-    /// Horizontal padding (`padding: 0 5px`).
-    pub const PADDING_X: Pixels = px(5.0);
-    /// Between pills, and between a pill's icon and text (`gap: 3px`).
-    pub const GAP: Pixels = px(3.0);
-    /// The pill icon (`size={11}`).
-    pub const ICON: Pixels = px(11.0);
-    /// The pull request pill's icon (`size={12}`).
-    pub const PR_ICON: Pixels = px(12.0);
-    /// Its review-state dot (`width: 6, height: 6`).
-    pub const PR_DOT: Pixels = px(6.0);
-    /// The conflict pill's icon (`size={13}`).
-    pub const CONFLICT_ICON: Pixels = px(13.0);
-    /// The chip of a merge with folded work (Rust addition): as high as fits under a star.
-    pub const CHIP_HEIGHT: Pixels = px(16.0);
-    /// Its horizontal padding.
-    pub const CHIP_PADDING_X: Pixels = px(6.0);
-    /// Its merge icon.
-    pub const CHIP_ICON: Pixels = px(12.0);
+    /// Pill height: it fits the lowest row (24 px).
+    pub const HEIGHT: Pixels = px(18.0);
+    /// Horizontal padding.
+    pub const PADDING_X: Pixels = px(6.0);
+    /// Between pills, and between the parts of a pill.
+    pub const GAP: Pixels = px(5.0);
+    /// The icon.
+    pub const ICON: Pixels = px(12.0);
+    /// The HEAD mark's horizontal padding and height.
+    pub const HEAD_PADDING_X: Pixels = px(5.0);
+    /// See [`HEAD_PADDING_X`].
+    pub const HEAD_HEIGHT: Pixels = px(14.0);
+    /// The dot with the state of a pull request.
+    pub const DOT: Pixels = px(6.0);
 }
 
-/// The lane column (`.lane-row`, the drag preview).
-pub mod lane {
+/// The pill that follows the pointer while a branch is dragged.
+pub mod preview {
     use super::{Pixels, px};
 
-    /// The coloured bar at a lane row's left (`.lane-bar { width: 3px; border-radius: 0 3px
-    /// 3px 0 }`).
+    /// Its height.
+    pub const HEIGHT: Pixels = px(24.0);
+    /// The colour bar inside it.
     pub const BAR_WIDTH: Pixels = px(3.0);
-    /// The bar's corner radius.
-    pub const BAR_RADIUS: Pixels = px(3.0);
-    /// The drag preview's height.
-    pub const PREVIEW_HEIGHT: Pixels = px(24.0);
-    /// The colour bar inside the drag preview.
-    pub const PREVIEW_BAR_HEIGHT: Pixels = px(14.0);
-    /// The first line of a row: the name with its icon or the HEAD pill.
-    pub const NAME_LINE: Pixels = px(17.0);
-    /// The second line: ahead and behind, a note, the pull request.
-    pub const META_LINE: Pixels = px(15.0);
-    /// The kind icon before a lane's name (Rust addition).
-    pub const KIND_ICON: Pixels = px(12.0);
+    /// See [`BAR_WIDTH`].
+    pub const BAR_HEIGHT: Pixels = px(14.0);
 }
 
 /// The floating tooltip card (`.tooltip`).
@@ -125,13 +107,11 @@ pub mod tip {
     pub const FADE_SHIFT: f32 = 2.0;
 }
 
-/// The month axis and the stash diamond, painted on the canvas.
+/// The stash diamond, painted on the canvas.
 pub mod paint {
     use super::{Pixels, px};
 
-    /// The axis band's bottom border and the month tick lines (`1px`).
-    pub const HAIRLINE: Pixels = px(1.0);
-    /// Half the stash diamond's side: turned 45° it is as high as a ref pill.
+    /// Half the stash diamond's side: turned 45° it is as high as a pill's icon.
     pub const STASH_HALF: f64 = 5.0;
     /// The diamond's dashed outline (`stroke-width 1.5`, `stroke-dasharray 3 2`).
     pub const STASH_STROKE: Pixels = px(1.5);

@@ -149,7 +149,7 @@ fn hiding_a_panel_with_the_focus_gives_it_back_to_the_window(cx: &mut TestAppCon
     assert!(!filter_focused(&mut w) && window_focused(&mut w));
     w.keys("ctrl-j");
     assert!(w.st().left_open, "the keys keep working");
-    // The hide button itself has it, and Enter hides the panel.
+    // A click on the hide button gives it to the button that disappears.
     let hide = w.must("icon-button-hide-bottom-pane").center();
     w.window
         .simulate_mouse_down(hide, MouseButton::Left, Modifiers::none());
@@ -226,18 +226,19 @@ fn picking_a_file_brings_the_pane_back_and_picking_a_commit_does_not(cx: &mut Te
     assert!(w.has("merge-pane-cur"));
 }
 
-/// Hide the pane to see more branches, pick one far down, open its file: the pane that comes
-/// back does not cover the branch.
+/// Hide the pane to see more of the history, pick a commit far down, open its file: the pane that
+/// comes back does not cover the commit.
 #[gpui::test]
 fn the_selected_row_stays_in_view_when_the_pane_comes_back(cx: &mut TestAppContext) {
     let mut w = demo(cx);
     w.store.set_panel_size(Panel::Bottom, Some(640.0));
     w.keys("ctrl-l");
-    let row = format!("lane-row-{}", w.st().visible_lanes().len() - 1);
-    w.click(&row);
+    let row = "row-c5";
+    w.scroll_rows_to(row);
+    w.click(row);
     assert!(matches!(w.st().sel, Selection::Commit(_)));
     let seen = |w: &mut Win<'_>| {
-        let (row, area) = (w.must(&row), w.must("graph-area"));
+        let (row, area) = (w.must(row), w.must("graph-canvas"));
         row.top() >= area.top() && row.bottom() <= area.bottom()
     };
     assert!(seen(&mut w));
@@ -264,10 +265,10 @@ fn the_right_divider_leaves_the_scrollbar_free(cx: &mut TestAppContext) {
     let mut w = demo(cx);
     w.store.set_panel_size(Panel::Bottom, Some(640.0));
     w.settle();
-    let bar = w.must("lane-scrollbar");
+    let bar = w.must("rows-scrollbar");
     let edge = point(bar.right() - px(3.5), bar.top() + px(4.0));
     let to = edge + point(px(-20.0), px(40.0));
-    let top = w.must("lane-row-0").top();
+    let top = w.must("row-wip").top();
     w.window
         .simulate_mouse_down(edge, MouseButton::Left, Modifiers::none());
     w.settle();
@@ -276,7 +277,10 @@ fn the_right_divider_leaves_the_scrollbar_free(cx: &mut TestAppContext) {
     w.window
         .simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
     w.settle();
-    assert!(w.must("lane-row-0").top() < top, "the rows scrolled");
+    assert!(
+        !w.has("row-wip") || w.must("row-wip").top() < top,
+        "the rows scrolled"
+    );
     assert_eq!(w.st().right_width, None);
 }
 
@@ -307,17 +311,16 @@ fn the_dividers_resize_the_panels(cx: &mut TestAppContext) {
     assert!(st.left_width.is_some() && st.right_width.is_some() && st.bottom_height.is_some());
 }
 
-/// The graph keeps its header, its months and two rows under the tallest pane.
+/// The graph keeps its header, the line of titles and four rows under the tallest pane.
 #[gpui::test]
-fn the_tallest_pane_leaves_the_graph_two_rows(cx: &mut TestAppContext) {
+fn the_tallest_pane_leaves_the_graph_four_rows(cx: &mut TestAppContext) {
     let mut w = demo(cx);
     drag(&mut w, "divider-grip-bottom", 0.0, -880.0);
     let area = w.must("graph-area");
     let least = gitaverse_ui_graph::least_height(w.st().zoom);
     assert_eq!(w.must("stack-main").size.height, least);
-    for row in ["lane-row-0", "lane-row-1"] {
-        assert!(w.must(row).bottom() <= area.bottom(), "{row}");
-    }
+    let rows = area.size.height / w.must("row-wip").size.height;
+    assert!((4.0..5.0).contains(&rows), "{rows}");
 }
 
 /// Every control of the graph's header is inside it at the graph's least width.

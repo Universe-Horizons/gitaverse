@@ -12,42 +12,67 @@ use std::path::Path;
 /// Seconds in a day.
 const DAY: i64 = 86_400;
 
-/// The offset of local time from UTC, in minutes east of UTC, at `now_ms` (milliseconds since
-/// the Unix epoch); 0 when the zone cannot be read.
-pub fn local_utc_offset_minutes(now_ms: i64) -> i64 {
-    let tz = std::env::var("TZ").ok();
-    offset_for(tz.as_deref(), now_ms.div_euclid(1000), &|path| {
-        std::fs::read(path).ok()
-    })
-    .map_or(0, |seconds| i64::from(seconds) / 60)
+/// The local time zone, read once when the window opens: the graph asks for the offset of every
+/// commit it shows.
+#[derive(Debug, Clone)]
+pub struct LocalZone(Option<Zone>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Zone {
+    /// The bytes of a `TZif` file.
+    File(Vec<u8>),
+    Rule(PosixTz),
 }
 
-/// The offset in seconds at `t` (seconds since the epoch) for the `TZ` value `tz` (`None`:
-/// unset), reading zone files with `read`.
-fn offset_for(tz: Option<&str>, t: i64, read: &dyn Fn(&Path) -> Option<Vec<u8>>) -> Option<i32> {
+impl LocalZone {
+    /// The zone of the `TZ` variable, else the system's; UTC when it cannot be read.
+    pub fn read() -> Self {
+        let tz = std::env::var("TZ").ok();
+        Self(zone_for(tz.as_deref(), &|path| std::fs::read(path).ok()))
+    }
+
+    /// Minutes east of UTC at `ms` (milliseconds since the Unix epoch).
+    pub fn offset_minutes(&self, ms: i64) -> i64 {
+        self.0
+            .as_ref()
+            .and_then(|zone| zone.offset_at(ms.div_euclid(1000)))
+            .map_or(0, |seconds| i64::from(seconds) / 60)
+    }
+}
+
+impl Zone {
+    /// The offset in seconds at `t` (seconds since the epoch).
+    fn offset_at(&self, t: i64) -> Option<i32> {
+        match self {
+            Self::File(bytes) => tzif_offset(bytes, t),
+            Self::Rule(rule) => Some(rule.offset_at(t)),
+        }
+    }
+}
+
+/// The zone of the `TZ` value `tz` (`None`: unset), reading zone files with `read`.
+fn zone_for(tz: Option<&str>, read: &dyn Fn(&Path) -> Option<Vec<u8>>) -> Option<Zone> {
+    let file = |path: &Path| read(path).map(Zone::File);
     let Some(tz) = tz else {
-        return read(Path::new("/etc/localtime")).and_then(|bytes| tzif_offset(&bytes, t));
+        return file(Path::new("/etc/localtime"));
     };
     // POSIX: `TZ=""` is UTC; a leading colon names a file.
     let tz = tz.strip_prefix(':').unwrap_or(tz);
     if tz.is_empty() {
-        return Some(0);
+        return Some(Zone::Rule(PosixTz { std: 0, dst: None }));
     }
     if Path::new(tz).is_absolute() {
-        return read(Path::new(tz)).and_then(|bytes| tzif_offset(&bytes, t));
+        return file(Path::new(tz));
     }
-    if let Some(bytes) = [
+    [
         "/usr/share/zoneinfo",
         "/usr/lib/zoneinfo",
         "/usr/share/lib/zoneinfo",
     ]
     .iter()
     .filter(|_| !tz.contains(".."))
-    .find_map(|dir| read(&Path::new(dir).join(tz)))
-    {
-        return tzif_offset(&bytes, t);
-    }
-    PosixTz::parse(tz).map(|rule| rule.offset_at(t))
+    .find_map(|dir| file(&Path::new(dir).join(tz)))
+    .or_else(|| PosixTz::parse(tz).map(Zone::Rule))
 }
 
 /// Big-endian readers over a byte slice.

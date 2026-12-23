@@ -450,8 +450,7 @@ impl AppStore {
                     "Rebase paused on \"Handle mixed line endings\" — 1 conflicted file",
                     ToastOptions::with_icon("warning"),
                 );
-                let col = next_col(&store.state().commits);
-                store.scroll_to(col, lane::CRLF);
+                store.scroll_to(&Selection::Wip);
             },
         );
     }

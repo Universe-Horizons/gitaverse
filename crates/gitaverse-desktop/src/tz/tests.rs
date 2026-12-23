@@ -139,6 +139,11 @@ fn tzif_files_use_their_transitions_then_their_footer() {
     assert_eq!(tzif_offset(&madrid[..30], 0), None);
 }
 
+/// The offset at `t` in the zone of the `TZ` value `tz`.
+fn offset_for(tz: Option<&str>, t: i64, read: &dyn Fn(&Path) -> Option<Vec<u8>>) -> Option<i32> {
+    zone_for(tz, read)?.offset_at(t)
+}
+
 #[test]
 fn the_zone_comes_from_tz_or_etc_localtime() {
     let madrid = tzif(&[], &[(3600, false)], "CET-1CEST,M3.5.0,M10.5.0/3");
@@ -170,4 +175,8 @@ fn the_zone_comes_from_tz_or_etc_localtime() {
     assert_eq!(offset_for(Some("../../etc/passwd"), summer, &files), None);
     assert_eq!(offset_for(Some("Nowhere/Land"), summer, &files), None);
     assert_eq!(offset_for(None, summer, &|_| None), None);
+    // Without a zone the times are in UTC.
+    assert_eq!(LocalZone(None).offset_minutes(summer * 1000), 0);
+    let madrid = LocalZone(zone_for(None, &files));
+    assert_eq!(madrid.offset_minutes(summer * 1000), 120);
 }
