@@ -1285,6 +1285,46 @@ fn conflicts_after_an_operation_are_reported_continue_skip_and_abort() {
 }
 
 #[test]
+fn conflicts_that_were_there_before_do_not_speak_for_another_operation() {
+    let r = shop();
+    let stopped = |s: &AppState| {
+        let words = |t: &&Toast| t.msg.starts_with("Stopped on conflicts");
+        s.toasts.iter().filter(words).count()
+    };
+    let answer = |snapshot: RepoSnapshot| {
+        r.bridge.lock().next_run = Some(Ok(OpOutcome {
+            message: String::new(),
+            warnings: Vec::new(),
+            conflicts: true,
+            snapshot,
+        }));
+    };
+    answer(merge_snapshot());
+    r.store.merge(1, 0);
+    r.settle();
+    assert_eq!(stopped(&r.st()), 1);
+    // A new branch while the merge waits says that it was made.
+    answer(merge_snapshot());
+    r.store.open_branch_at(&oid(2));
+    r.set(|s| "feature/tax".clone_into(&mut s.new_branch));
+    r.store.create_branch();
+    r.settle();
+    assert_eq!(stopped(&r.st()), 1);
+    assert!(
+        r.last_toast().msg.contains("feature/tax"),
+        "{}",
+        r.last_toast().msg
+    );
+    // The next step of the operation stops in the same file: that is new.
+    let mut next = merge_snapshot();
+    next.operation.current = Some(2);
+    answer(next);
+    r.store.skip_rebase();
+    r.settle();
+    assert!(r.last_toast().msg.starts_with("Stopped on conflicts"));
+}
+
+#[test]
 fn commit_actions_cherry_pick_revert_reset_detached_checkout() {
     let r = shop();
     r.store.cherry_pick(&oid(3));
