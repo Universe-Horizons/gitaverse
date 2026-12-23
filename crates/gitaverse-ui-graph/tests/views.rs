@@ -19,9 +19,10 @@ use gitaverse_ui_graph::{Universe, zoom_label};
 use gitaverse_ui_model::demo::{DEMO_NOW, lane};
 use gitaverse_ui_model::graph::head_of;
 use gitaverse_ui_model::history::geometry::Scroll;
+use gitaverse_ui_model::test_support::{FakeBridge, snapshot};
 use gitaverse_ui_model::{
-    AppState, AppStore, Commit, KeyInput, Lane, LaneKind, RightPanelMode, Selection, StoreDeps,
-    ThemeKind, handle_key, initial_state,
+    AppState, AppStore, BranchRef, Commit, GitBridge, KeyInput, Lane, LaneKind, RepoOp,
+    RightPanelMode, Selection, StoreDeps, ThemeKind, Worktree, handle_key, initial_state,
 };
 use gitaverse_ui_theme::{StoreHandle, set_theme};
 use gpui::{
@@ -43,7 +44,11 @@ struct Ui<'a> {
     window: &'a mut VisualTestContext,
 }
 
-fn store_over(cx: &TestAppContext, state: AppState) -> Arc<AppStore> {
+fn store_over(
+    cx: &TestAppContext,
+    state: AppState,
+    bridge: Option<Arc<FakeBridge>>,
+) -> Arc<AppStore> {
     let executor = cx.executor();
     AppStore::with_state(
         state,
@@ -52,7 +57,7 @@ fn store_over(cx: &TestAppContext, state: AppState) -> Arc<AppStore> {
                 Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
                 Duration::ZERO,
             )),
-            bridge: None,
+            bridge: bridge.map(|b| b as Arc<dyn GitBridge>),
             spawn: Arc::new(move |future| executor.spawn(future).detach()),
         },
     )
@@ -72,11 +77,15 @@ fn open_short(cx: &mut TestAppContext) -> Ui<'_> {
 }
 
 fn open_with(cx: &mut TestAppContext, state: AppState) -> Ui<'_> {
+    open_over(cx, state, None)
+}
+
+fn open_over(cx: &mut TestAppContext, state: AppState, bridge: Option<Arc<FakeBridge>>) -> Ui<'_> {
     cx.update(|cx| {
         gpui_component::init(cx);
         set_theme(cx, ThemeKind::Dark);
     });
-    let store = store_over(cx, state);
+    let store = store_over(cx, state, bridge);
     let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
     let (view, window) = cx.add_window_view(|window, cx| Universe::new(handle.clone(), window, cx));
     window.simulate_resize(size(px(WIDTH), px(HEIGHT)));
@@ -587,6 +596,103 @@ fn double_clicking_a_pill_checks_the_branch_out(cx: &mut TestAppContext) {
     assert!(st.head == target || st.co_target == Some(target) || st.modal.is_some());
 }
 
+/// The demo's branch that another worktree has: its pill carries the mark, and a double-click
+/// offers to go there.
+#[gpui::test]
+fn the_pill_of_a_branch_of_another_worktree_is_marked(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    let pill = ui.pill(lane::OAUTH);
+    let mark = ui.must("branch-feature/oauth-login-elsewhere");
+    assert!(pill.left() < mark.left() && mark.right() < pill.right());
+    let main = ui.st().lanes[lane::MAIN].name.clone();
+    assert!(ui.bounds(&format!("branch-{main}-elsewhere")).is_none());
+    let head = ui.st().head;
+    ui.double_click(pill.center());
+    let s = ui.st();
+    assert_eq!((s.head, s.modal, s.co_target), (head, None, None));
+    let toast = s.toasts.last().unwrap();
+    assert_eq!(
+        toast.msg,
+        "feature/oauth-login is checked out in the worktree gitaverse-demo-oauth"
+    );
+    assert_eq!(toast.actions[0].label, "Open it");
+}
+
+/// A new worktree's branch stands at a commit of another branch, so it has no line of its own: its
+/// pill does what its row in the left panel does. So does that of a remote's branch.
+#[gpui::test]
+fn the_pill_of_a_branch_without_a_line_has_its_menu_and_checks_out(cx: &mut TestAppContext) {
+    let snap = snapshot();
+    let folder = |path: &str, branch: &str| Worktree {
+        path: path.to_owned(),
+        branch: Some(branch.to_owned()),
+        is_current: path == snap.path,
+        is_main: path == snap.path,
+        ..Worktree::default()
+    };
+    let bridge = FakeBridge::new();
+    {
+        let mut b = bridge.lock();
+        let at = snap.commits[1].id.clone();
+        let mut login = snap.branches[0].clone();
+        login.name = "login".to_owned();
+        login.current = false;
+        b.snap.branches.push(login);
+        b.snap.lanes.truncate(1);
+        b.snap.commits.retain(|c| c.lane == 0);
+        b.snap.refs = ["login", "origin/topic"]
+            .map(|name| BranchRef {
+                name: name.to_owned(),
+                at: at.clone(),
+            })
+            .into();
+        let list = vec![
+            folder(&snap.path, "main"),
+            folder("/home/ana/code/shop-login", "login"),
+        ];
+        b.worktrees.lists.insert(snap.repo_id.clone(), Ok(list));
+    }
+    let mut ui = open_over(cx, initial_state(true), Some(Arc::clone(&bridge)));
+    let open = ui.store.open_repository(&snap.path);
+    ui.window.executor().spawn(open).detach();
+    ui.settle();
+    let index = |ui: &mut Ui<'_>, name: &str| {
+        (0..10)
+            .map(|row| format!("name-{row}-{name}"))
+            .find(|id| ui.bounds(id).is_some())
+            .unwrap_or_else(|| panic!("no pill of {name}"))
+    };
+    let (login, topic) = (index(&mut ui, "login"), index(&mut ui, "origin/topic"));
+    assert!(ui.bounds(&format!("{login}-elsewhere")).is_some());
+    assert!(ui.bounds(&format!("{topic}-elsewhere")).is_none());
+
+    for (pill, name, remote) in [(&login, "login", None), (&topic, "topic", Some("origin"))] {
+        let at = ui.must(pill).center();
+        ui.right_click(at);
+        let s = ui.st();
+        let menu = s.branch_menu.as_ref().expect("the menu of the branch");
+        assert_eq!((menu.name.as_str(), menu.remote.as_deref()), (name, remote));
+        assert_eq!(s.ctx, None);
+        ui.store.close_menus();
+        ui.settle();
+    }
+
+    let at = ui.must(&login).center();
+    ui.double_click(at);
+    assert_eq!(
+        ui.st().toasts.last().unwrap().msg,
+        "login is checked out in the worktree shop-login"
+    );
+    assert!(bridge.ops().is_empty(), "git is not asked");
+    let at = ui.must(&topic).center();
+    ui.double_click(at);
+    let ops = bridge.ops();
+    assert!(
+        matches!(&ops[..], [RepoOp::Checkout { target, .. }] if target == "topic"),
+        "{ops:?}"
+    );
+}
+
 /// Merged work is no branch: its pill picks and opens its menu, but it can't be checked out nor
 /// take part in a merge.
 #[gpui::test]
@@ -1070,7 +1176,7 @@ fn a_resized_canvas_draws_its_stars_without_another_event(cx: &mut TestAppContex
         gpui_component::init(cx);
         set_theme(cx, ThemeKind::Dark);
     });
-    let store = store_over(cx, initial_state(false));
+    let store = store_over(cx, initial_state(false), None);
     let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
     let (view, window) = cx.add_window_view(|window, cx| Universe::new(handle.clone(), window, cx));
     let mut ui = Ui {

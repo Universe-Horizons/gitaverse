@@ -53,6 +53,42 @@ fn with_enough_room_every_name_is_whole() {
     assert_eq!(fit(Vec::new(), 600.0, &measure), Names::default());
 }
 
+/// The mark of a branch that another worktree has keeps its room when the name is cut, and the
+/// words are there when the pill is not.
+#[test]
+fn the_mark_of_another_worktree_stays_and_is_said_in_words() {
+    let worktree = Worktree {
+        path: "/code/garden-seeds".to_owned(),
+        branch: Some("feature/seed-search".to_owned()),
+        ..Worktree::default()
+    };
+    let plain = || own("feature/seed-search");
+    let marked = || plain().used_in(&worktree);
+    let pill = marked();
+    assert_eq!(
+        (pill.title.as_str(), pill.label.as_str()),
+        (
+            "feature/seed-search\n2 ahead\nChecked out in garden-seeds",
+            "feature/seed-search\n2 ahead, checked out in garden-seeds"
+        )
+    );
+    let mark = size(pm::ICON) + gap();
+    let whole = |name| fit(vec![name], 600.0, &measure);
+    assert_eq!(whole(marked()).width, whole(plain()).width + mark);
+    let narrow = |name| fit(vec![name], 100.0, &measure);
+    assert_eq!(narrow(marked()).width, 100.0);
+    assert_eq!(
+        narrow(marked()).shown[0].text,
+        narrow(plain()).shown[0].text - mark
+    );
+    let hidden = Name::new(NameKind::Branch { shared: None }, "docs", "docs");
+    let names = fit(vec![plain(), hidden.used_in(&worktree)], 150.0, &measure);
+    assert_eq!(
+        names.more.unwrap().title,
+        "docs, checked out in garden-seeds"
+    );
+}
+
 /// The order things go in as the room gets smaller: the folder, the least important names, how
 /// the branch stands, and only then all but the start of the name.
 #[test]

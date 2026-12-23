@@ -231,6 +231,14 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         screens: Screens::Named("repository"),
+        expect: Expect::Node(
+            &["Button"],
+            Name::EndsWith(", checked out in gitaverse-demo-oauth"),
+        ),
+        why: "the pill of a branch that another worktree has says where it is",
+    },
+    Rule {
+        screens: Screens::Named("repository"),
         expect: Expect::NoNode(Name::Contains("deleted branch")),
         why: "no lane is called \"deleted branch\": history is named after where it came from",
     },

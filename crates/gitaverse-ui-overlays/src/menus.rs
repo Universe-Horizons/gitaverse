@@ -17,7 +17,7 @@ use gitaverse_ui_model::demo::{lane, short_sha};
 use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::{
     AppState, AppStore, BranchMenu, Callback, CheckoutPolicy, Confirm, LaneKind, ToastOptions,
-    WorktreeAction, folder_name,
+    Worktree, WorktreeAction, folder_name,
 };
 use gitaverse_ui_theme::metrics::{font, radius};
 use gitaverse_ui_theme::widgets::{
@@ -242,11 +242,7 @@ fn has_branch(s: &AppState, name: &str) -> bool {
 
 /// Why the branch `name` can be neither checked out nor deleted here: another worktree uses it.
 fn used_elsewhere(s: &AppState, name: &str) -> Option<String> {
-    let mut why = s.worktree_of_branch(name)?.used_here();
-    if let Some(first) = why.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    Some(why)
+    s.worktree_of_branch(name).map(Worktree::used_here_line)
 }
 
 /// "Open its worktree" of a branch that another worktree uses, else a new one for it.

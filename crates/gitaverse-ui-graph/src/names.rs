@@ -7,6 +7,7 @@
 //! the others. The view draws what comes out at exactly these widths, so nothing in a row can
 //! overlap.
 
+use gitaverse_ui_model::Worktree;
 use gpui::Pixels;
 
 use crate::metrics::pill as pm;
@@ -100,6 +101,8 @@ pub struct Name {
     pub title: String,
     /// Its accessible name.
     pub label: String,
+    /// Another worktree has the branch checked out: its pill carries the worktree icon.
+    pub elsewhere: bool,
 }
 
 impl Name {
@@ -111,7 +114,19 @@ impl Name {
             text: text.into(),
             label: title.clone(),
             title,
+            elsewhere: false,
         }
+    }
+
+    /// This name of a branch that `worktree` uses: the pill says so, and its words where.
+    #[must_use]
+    pub fn used_in(mut self, worktree: &Worktree) -> Self {
+        self.title.push('\n');
+        self.title.push_str(&worktree.used_here_line());
+        self.label.push_str(", ");
+        self.label.push_str(&worktree.used_here());
+        self.elsewhere = true;
+        self
     }
 
     /// The folder part of a branch's name, with its slash, and the rest.
@@ -136,7 +151,7 @@ pub struct PlacedName {
     pub folder: f64,
     /// The room of the text after it.
     pub text: f64,
-    /// Everything around the text: padding, icon, gaps, the HEAD mark.
+    /// Everything around the text: padding, icons, gaps, the HEAD mark.
     chrome: f64,
     /// The text has less room than it asks for.
     pub cut: bool,
@@ -172,12 +187,17 @@ impl PlacedName {
             NameKind::State => gap(),
             _ => pill_chrome() + size(pm::ICON) + gap(),
         };
+        let mark = if name.elsewhere {
+            gap() + size(pm::ICON)
+        } else {
+            0.0
+        };
         Self {
             name,
             folder_text,
             folder,
             text,
-            chrome,
+            chrome: chrome + mark,
             cut: false,
         }
     }

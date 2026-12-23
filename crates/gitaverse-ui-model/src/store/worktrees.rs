@@ -605,8 +605,8 @@ impl AppStore {
         });
     }
 
-    /// Opens the menu of a branch in the left panel at a place in the window: `name` without
-    /// its `remote`.
+    /// Opens the menu of a branch in the left panel, or of one that has no line of its own in the
+    /// graph, at a place in the window: `name` without its `remote`.
     pub fn open_branch_menu(&self, name: &str, remote: Option<&str>, x: f64, y: f64) {
         self.close_menus();
         self.set(|s| {
@@ -711,13 +711,14 @@ impl AppStore {
 
     /// Whether another worktree of the active repository uses `branch`, so that git would refuse
     /// to check it out or delete it here; then a toast says which one and offers to open it.
-    /// The offer is about this repository, also when another tab is in front by then.
+    /// The offer is about this repository, also when another tab is in front by then. The demo has
+    /// the same words, and its button says that there is no folder to open.
     pub(super) fn held_by_worktree(&self, branch: &str) -> bool {
         let s = self.state();
-        let repo_id = s.active_tab().and_then(|t| t.repo_id.clone());
-        let (Some(w), Some(repo_id)) = (s.worktree_of_branch(branch), repo_id) else {
+        let Some(w) = s.worktree_of_branch(branch) else {
             return false;
         };
+        let repo_id = s.active_tab().and_then(|t| t.repo_id.clone());
         let held = w.in_use(branch);
         let actions = |label: &str, run| {
             vec![ToastAction {
@@ -726,7 +727,7 @@ impl AppStore {
             }]
         };
         let options = ToastOptions::with_icon("info").and_ms(9000);
-        if let Some(why) = w.missing {
+        if let (Some(why), Some(repo_id)) = (w.missing, repo_id.clone()) {
             let clean_up = actions(
                 "Clean up",
                 self.callback(move |store| store.ask_clean_up_of(&repo_id)),
@@ -741,7 +742,10 @@ impl AppStore {
             return true;
         }
         let path = w.path.clone();
-        let open = self.callback(move |store| store.open_worktree_of(&repo_id, &path));
+        let open = self.callback(move |store| match &repo_id {
+            Some(repo_id) => store.open_worktree_of(repo_id, &path),
+            None => store.open_worktree(&path),
+        });
         self.toast(held, options.and_actions(actions("Open it", open)));
         true
     }

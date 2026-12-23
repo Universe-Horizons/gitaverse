@@ -133,7 +133,7 @@ pub(crate) fn names(
         }
         NameKind::Conflict { lane } => conflict(&app, *lane, n, t),
         NameKind::Fold => chip(&app, row, n, t),
-        _ => small_pill(&app, row, n, t),
+        _ => small_pill(&app, s, row, n, t),
     });
     // The most important name is next to the lanes.
     let mut pills: Vec<AnyElement> = pills.collect();
@@ -207,6 +207,17 @@ fn name_text(n: &PlacedName, t: &Theme) -> Div {
         )
 }
 
+/// The mark of a branch that another worktree has, as its row in the left panel carries it.
+fn elsewhere(id: &str, n: &PlacedName, t: &Theme) -> Option<Div> {
+    let selector = format!("{id}-elsewhere");
+    n.name.elsewhere.then(|| {
+        div()
+            .debug_selector(move || selector)
+            .flex_none()
+            .child(Icon::new(IconName::Worktree).size(pm::ICON).color(t.muted))
+    })
+}
+
 /// Text in the font of counts and tags.
 fn mono(n: &PlacedName, color: Rgba) -> Div {
     div()
@@ -276,8 +287,10 @@ fn own_pill(
         Arc::clone(app),
         Arc::clone(app),
     );
+    let id = format!("branch-{}", n.name.text);
+    let mark = elsewhere(&id, n, t);
     button(
-        format!("branch-{}", n.name.text),
+        id,
         width,
         with_alpha(color, BORDER_ALPHA),
         with_alpha(color, GROUND_ALPHA),
@@ -313,6 +326,7 @@ fn own_pill(
         }
     })
     .child(name_text(n, t))
+    .children(mark)
     .children(inside.iter().rev().map(|n| match n.name.kind {
         NameKind::PullRequest(number) => pull_request(app, number, n, t),
         _ => mono(n, t.muted).into_any_element(),
@@ -435,8 +449,16 @@ fn chip(app: &Arc<AppStore>, row: &RowPlan, n: &PlacedName, t: &Theme) -> AnyEle
         .into_any_element()
 }
 
-/// Another branch at the commit, a tag or a remote. A click picks the row like one beside it.
-fn small_pill(app: &Arc<AppStore>, row: &RowPlan, n: &PlacedName, t: &Theme) -> AnyElement {
+/// Another branch at the commit, a tag or a remote. A click picks the row like one beside it. A
+/// branch does what its row in the left panel does: a double-click checks it out, a right-click
+/// opens its menu.
+fn small_pill(
+    app: &Arc<AppStore>,
+    s: &AppState,
+    row: &RowPlan,
+    n: &PlacedName,
+    t: &Theme,
+) -> AnyElement {
     let id = format!("name-{}-{}", row.index, n.name.text);
     let (icon, border, ground) = match n.name.kind {
         NameKind::Tag => (IconName::Sell, t.line2, t.raised),
@@ -462,12 +484,21 @@ fn small_pill(app: &Arc<AppStore>, row: &RowPlan, n: &PlacedName, t: &Theme) -> 
             .into_any_element();
     };
     let (menu_app, click_app) = (Arc::clone(app), Arc::clone(app));
-    let name = n.name.text.clone();
+    let full = n.name.text.as_str();
+    let (name, remote) = s
+        .repo
+        .as_ref()
+        .map_or((full, None), |repo| repo.branch_and_remote(full));
+    let (name, remote) = (name.to_owned(), remote.map(str::to_owned));
+    // One on a shared lane has the menu of that lane, and the demo has none for the others.
+    let own_menu = (s.repo.is_some() && shared.is_none()).then(|| (name.clone(), remote));
+    let mark = elsewhere(&id, n, t);
     let commit = row.kind.clone();
     button(id, n.width(), border, ground)
         .tooltip(tooltip(n.name.title.clone()))
         .child(Icon::new(icon).size(pm::ICON).color(t.muted))
         .child(name_text(n, t))
+        .children(mark)
         .aria_label(n.name.label.clone())
         .on_click(move |ev: &ClickEvent, _, cx| {
             cx.stop_propagation();
@@ -479,9 +510,17 @@ fn small_pill(app: &Arc<AppStore>, row: &RowPlan, n: &PlacedName, t: &Theme) -> 
             }
         })
         .when_some(shared, |d, li| {
+            let app = Arc::clone(&menu_app);
             d.on_mouse_down(MouseButton::Right, move |ev, _, cx| {
                 cx.stop_propagation();
-                open_menu(&menu_app, li, ev);
+                open_menu(&app, li, ev);
+            })
+        })
+        .when_some(own_menu, |d, (name, remote)| {
+            d.on_mouse_down(MouseButton::Right, move |ev, _, cx| {
+                cx.stop_propagation();
+                let at = ev.position.map(f32::from);
+                menu_app.open_branch_menu(&name, remote.as_deref(), at.x.into(), at.y.into());
             })
         })
         .into_any_element()

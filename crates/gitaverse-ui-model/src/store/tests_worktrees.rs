@@ -14,7 +14,7 @@ use crate::bridge::{
     ChangedAreas, CheckoutPolicy, GitBridge, OpOutcome, OperationKind, RepoGenerations, RepoOp,
     RepoSnapshot,
 };
-use crate::demo::DEMO_NOW;
+use crate::demo::{DEMO_NOW, lane};
 use crate::state::{AppState, Modal, Selection, Toast};
 use crate::store::{AppStore, StoreDeps};
 use crate::test_support::{FakeBridge, ManualExecutor, bridge_error, snapshot};
@@ -1034,6 +1034,18 @@ fn the_demo_shows_worktrees_and_says_what_it_cannot_do() {
         );
     }
     assert!(!store.run_worktree_action(WorktreeAction::Reveal, &oauth.path));
+    // The branch of one is in use here too, whatever the working copy holds.
+    let (head, held) = (store.state().head, lane::OAUTH);
+    store.checkout(held);
+    let s = store.state();
+    assert_eq!((s.head, s.modal), (head, None));
+    let said = s.toasts.last().unwrap();
+    assert_eq!(
+        said.msg,
+        "feature/oauth-login is checked out in the worktree gitaverse-demo-oauth"
+    );
+    said.actions[0].run.run();
+    assert!(toast(&store).unwrap().contains("demo repository"));
     // The dialog works; only making the worktree needs a real repository.
     store.open_new_worktree();
     store.set_worktree_name("fix/tax");

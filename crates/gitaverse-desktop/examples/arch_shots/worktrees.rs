@@ -6,8 +6,8 @@ use std::sync::Arc;
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error, oid, snapshot};
 use gitaverse_ui_model::worktrees::WORKTREES_SECTION;
 use gitaverse_ui_model::{
-    AppState, CheckoutPolicy, ContextMenu, HeadState, Lane, LaneKind, LocalBranch, Missing, Modal,
-    RepoSnapshot, ThemeKind, Worktree, WorktreeLoss,
+    AppState, BranchRef, CheckoutPolicy, ContextMenu, HeadState, Lane, LaneKind, LocalBranch,
+    Missing, Modal, RepoSnapshot, ThemeKind, Worktree, WorktreeLoss,
 };
 use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
 
@@ -90,9 +90,23 @@ fn atlas(repo_id: &str, path: &str, branch: &str) -> RepoSnapshot {
         lanes.push(lane(branch, "#E6A23C"));
     }
     let lane_of = |name: &str| lanes.iter().position(|l| l.name == name);
+    // Where each branch stands; one without a lane is a name at its commit.
+    let at = |name: &str| match name {
+        "feature/search" => oid(3),
+        "feature/offline-maps" | "print" => oid(2),
+        "fix/zoom-buttons" | "docs/api" | "refactor/projection" => oid(1),
+        _ => oid(4),
+    };
+    let refs = names
+        .iter()
+        .filter(|name| lane_of(name).is_none())
+        .map(|&name| BranchRef {
+            name: name.to_owned(),
+            at: at(name),
+        });
     let branches = names.iter().map(|&name| LocalBranch {
         name: name.to_owned(),
-        at: oid(if name == "feature/search" { 3 } else { 4 }),
+        at: at(name),
         current: name == branch,
         upstream: None,
         ahead: 0,
@@ -107,6 +121,7 @@ fn atlas(repo_id: &str, path: &str, branch: &str) -> RepoSnapshot {
         head: lane_of(branch).expect("the branch in front has a lane"),
         head_name: branch.to_owned(),
         head_state: HeadState::Branch,
+        refs: refs.collect(),
         branches: branches.collect(),
         lanes,
         stashes: Vec::new(),
@@ -324,6 +339,7 @@ pub(super) fn five<D: Driver>(run: &Rc<Run>) {
     point_at(&mut d, "worktrees-section-dark", &release);
     d.shot("worktrees-tooltip-dark");
     close(&mut d);
+    graph(&mut d);
     menus(&mut d);
     dialog(&mut d, &bridge);
     questions(&mut d, &bridge);
@@ -345,6 +361,26 @@ pub(super) fn five<D: Driver>(run: &Rc<Run>) {
         .checkout_branch("feature/offline-maps", CheckoutPolicy::Refuse);
     still(&mut d);
     d.shot("worktrees-held-dark");
+}
+
+/// The branches of other worktrees in the graph: the mark of a pill in words, and the menu of one
+/// that stands at a commit of another branch.
+fn graph<D: Driver>(d: &mut D) {
+    point_at(d, "worktrees-section-dark", "branch-feature/search");
+    d.shot("worktrees-graph-dark");
+    close(d);
+    let pill = (0..8)
+        .find_map(|row| {
+            let name = format!("name-{row}-feature/offline-maps");
+            d.bounds_of("worktrees-section-dark", &name)
+        })
+        .expect("the pill of the branch");
+    let (x, y) = (f32::from(pill.center().x), f32::from(pill.bottom()));
+    d.store()
+        .open_branch_menu("feature/offline-maps", None, f64::from(x), f64::from(y));
+    still(d);
+    d.shot("worktrees-graph-menu-dark");
+    close(d);
 }
 
 fn menus<D: Driver>(d: &mut D) {

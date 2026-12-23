@@ -575,6 +575,48 @@ fn the_newest_commit_of_a_branch_has_its_pill_and_the_other_names() {
     assert_eq!(pills.count(), 1);
 }
 
+/// The demo's branch of its second worktree. Its pill says where the branch is, wherever that
+/// pill stands; merged work of the same name is no branch.
+#[test]
+fn a_branch_of_another_worktree_is_marked() {
+    let mut s = demo();
+    let branch = "feature/oauth-login";
+    let lane = s.lanes.iter().position(|l| l.name == branch).unwrap();
+    let marked = |s: &AppState| -> Vec<Name> {
+        plan(s, None)
+            .rows
+            .into_iter()
+            .flat_map(|r| r.names.shown)
+            .map(|n| n.name)
+            .filter(|n| n.elsewhere)
+            .collect()
+    };
+    let pills = marked(&s);
+    assert_eq!(pills.len(), 1);
+    assert_eq!(pills[0].kind, NameKind::Own { lane, head: false });
+    assert!(
+        pills[0]
+            .title
+            .ends_with("\nChecked out in gitaverse-demo-oauth")
+    );
+    assert!(
+        pills[0]
+            .label
+            .ends_with(", checked out in gitaverse-demo-oauth")
+    );
+    s.lanes[lane].kind = Some(LaneKind::Merged);
+    assert_eq!(marked(&s), Vec::new());
+    // A branch at the newest commit of another one.
+    let at = s.commits.iter().rfind(|c| c.lane == 0).unwrap().id.clone();
+    s.refs.push(BranchRef {
+        name: branch.to_owned(),
+        at,
+    });
+    let pills = marked(&s);
+    assert_eq!(pills.len(), 1);
+    assert_eq!(pills[0].kind, NameKind::Branch { shared: None });
+}
+
 /// `origin` beside a branch that says it is even with it would say the same twice.
 #[test]
 fn a_branch_that_is_even_has_no_mark_of_its_remote() {

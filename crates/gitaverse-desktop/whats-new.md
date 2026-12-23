@@ -28,7 +28,7 @@ To keep two branches open, each in its own folder and its own tab, press **+** n
 
 ### Improved: A branch that is open in another folder
 <!-- id: branch-in-worktree; icon: worktree -->
-Git lets a repository have several folders, called worktrees, each on its own branch. When you check out or delete a branch that another folder has, Gitaverse now says which folder and **Open it** takes you there.
+A branch that another worktree has open now carries the worktree icon, on its name beside the history and in the left panel. When you check it out or delete it, Gitaverse says which folder has it, and **Open it** takes you there.
 
 ### New: Hide and resize the panels
 <!-- id: panels-hide-resize; icon: panel_left -->

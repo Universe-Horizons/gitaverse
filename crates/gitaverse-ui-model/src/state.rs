@@ -287,6 +287,22 @@ pub struct RepoMeta {
     pub complete: bool,
 }
 
+impl RepoMeta {
+    /// A branch as the graph names it, taken apart: its name, and its remote when it is one of
+    /// a remote (`origin/feature/x` is `feature/x` of `origin`).
+    pub fn branch_and_remote<'a>(&'a self, full: &'a str) -> (&'a str, Option<&'a str>) {
+        let local = self.branches.iter().any(|b| b.name == full);
+        self.remotes
+            .iter()
+            .filter(|r| !local && r.branches.iter().any(|b| b.name == full))
+            .find_map(|r| {
+                let name = full.strip_prefix(r.remote.as_str())?.strip_prefix('/')?;
+                Some((name, Some(r.remote.as_str())))
+            })
+            .unwrap_or((full, None))
+    }
+}
+
 /// The diff shown for the selected file of a real repository (TS `DiffState`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffState {

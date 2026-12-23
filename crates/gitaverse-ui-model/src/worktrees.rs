@@ -171,6 +171,15 @@ impl Worktree {
         format!("{} in {}", self.using(), self.name())
     }
 
+    /// The same as a line of its own: "Checked out in shop-login".
+    pub fn used_here_line(&self) -> String {
+        let mut line = self.used_here();
+        if let Some(first) = line.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        line
+    }
+
     /// Git forgets it when the missing ones are cleaned up, unless it is locked.
     pub fn is_forgettable(&self) -> bool {
         !self.is_main && matches!(self.missing, Some(Missing::NoFolder | Missing::Unlinked))

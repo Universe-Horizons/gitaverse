@@ -874,14 +874,17 @@ impl<'a> Planner<'a> {
             .then(|| name.strip_prefix("HEAD (")?.strip_suffix(')'))
             .flatten()
             .unwrap_or(name);
-        let mut out = vec![Name {
+        let own = Name {
             label: branch_a11y(name, l, head),
             ..Name::new(
                 NameKind::Own { lane, head },
                 text,
                 branch_tooltip(name, l, head),
             )
-        }];
+        };
+        // Merged work can have the name of a branch, but it is none.
+        let local = matches!(l.kind, Some(LaneKind::Local) | None);
+        let mut out = vec![if local { self.marked(own, name) } else { own }];
         if l.conflict.is_some() && self.s.rebase.is_none() {
             out.push(Name {
                 label: "1 conflict".to_owned(),
@@ -906,6 +909,14 @@ impl<'a> Planner<'a> {
         out
     }
 
+    /// `pill` of the local branch `branch`, marked when another worktree uses that.
+    fn marked(&self, pill: Name, branch: &str) -> Name {
+        match self.s.worktree_of_branch(branch) {
+            Some(worktree) => pill.used_in(worktree),
+            None => pill,
+        }
+    }
+
     /// The names of a commit, the most important first.
     fn commit_names(&self, pos: usize, c: &Commit) -> Vec<Name> {
         let s = self.s;
@@ -926,14 +937,15 @@ impl<'a> Planner<'a> {
             names.extend(self.branch_names(c.lane, name));
         }
         for r in s.refs.iter().filter(|r| r.at == c.id) {
-            names.push(Name::new(
+            let pill = Name::new(
                 NameKind::Branch { shared },
                 r.name.clone(),
                 match lane {
                     Some(l) if shared.is_some() => branch_tooltip(&r.name, l, false),
                     _ => r.name.clone(),
                 },
-            ));
+            );
+            names.push(self.marked(pill, &r.name));
         }
         for tag in &c.tags {
             names.push(Name::new(NameKind::Tag, tag.clone(), format!("Tag {tag}")));

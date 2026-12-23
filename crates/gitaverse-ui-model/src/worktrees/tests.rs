@@ -49,6 +49,22 @@ fn files(names: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn a_branch_of_a_remote_is_taken_apart() {
+    let mut repo = repo();
+    let of = |repo: &RepoMeta, full: &str| {
+        let (name, remote) = repo.branch_and_remote(full);
+        (name.to_owned(), remote.map(str::to_owned))
+    };
+    let origin = Some("origin".to_owned());
+    assert_eq!(of(&repo, "main"), ("main".to_owned(), None));
+    assert_eq!(of(&repo, "origin/topic"), ("topic".to_owned(), origin));
+    // A folder of a local branch can have the name of a remote.
+    repo.branches[0].name = "origin/topic".to_owned();
+    assert_eq!(of(&repo, "origin/topic"), ("origin/topic".to_owned(), None));
+    assert_eq!(of(&repo, "origin/new"), ("origin/new".to_owned(), None));
+}
+
+#[test]
 fn the_main_folder_is_first_then_the_others_by_name() {
     let w = Worktrees::new(vec![
         row("/z/apple", "a"),

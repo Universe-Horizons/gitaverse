@@ -117,6 +117,10 @@ fn repository() -> Value {
             ),
             ("pill", button("develop, HEAD, 2 ahead")),
             (
+                "held",
+                button("feature/oauth-login, 4 ahead, checked out in gitaverse-demo-oauth"),
+            ),
+            (
                 "c1",
                 item("Fix login, Ana, 2 days ago, lane main", 39, false),
             ),
@@ -136,7 +140,7 @@ fn repository() -> Value {
                 ),
             ),
         ],
-        &["graph", "pill", "u", "s"],
+        &["graph", "pill", "held", "u", "s"],
         Some("graph"),
     )
 }
@@ -1662,7 +1666,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 49 screens, 384 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 49 screens, 385 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -2399,6 +2403,10 @@ fn the_whats_new_dialog_needs_its_title_groups_items_and_close_buttons() {
 
 #[test]
 fn a_branchs_pill_is_named_after_its_branch() {
+    let mut t = repository();
+    t["nodes"]["held"]["aria"]["label"] = json!("feature/oauth-login, 4 ahead");
+    let f = messages(&findings(&with_tree(passing(), "repository", t)));
+    assert_eq!(f.len(), 1, "the worktree is said: {f:?}");
     let mut t = repository();
     t["nodes"]["pill"]["aria"]["label"] = json!("lane 2");
     let f = messages(&findings(&with_tree(passing(), "repository", t)));

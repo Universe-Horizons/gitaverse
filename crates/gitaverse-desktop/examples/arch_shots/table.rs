@@ -241,7 +241,12 @@ impl Scene {
             | Self::HistoryPlaces
             | Self::HistoryPointer
             | Self::HistoryOthers
-            | Self::Panels => Some(LAPTOP),
+            | Self::Panels
+            | Self::WorktreesOne
+            | Self::Worktrees
+            | Self::WorktreesMany
+            | Self::WorktreesDemo
+            | Self::WorktreesRemoved => Some(LAPTOP),
             Self::HistoryPanes => Some((1280.0, 900.0)),
             Self::Panels1280 => Some((1280.0, 800.0)),
             Self::Panels1240 => Some((1240.0, 800.0)),
@@ -1557,6 +1562,18 @@ pub(crate) const STATES: &[State] = &[
         G::Worktrees,
         S::Worktrees,
         "The pointer on the locked one: its folder and its state in words",
+    ),
+    s(
+        "worktrees-graph-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The graph: the pills of branches that other worktrees have carry the icon; the pointer on one",
+    ),
+    s(
+        "worktrees-graph-menu-dark",
+        G::Worktrees,
+        S::Worktrees,
+        "The menu of such a branch at its pill",
     ),
     s(
         "worktrees-menu-dark",
