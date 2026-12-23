@@ -25,7 +25,7 @@ use gitaverse_ui_panels::{
     FolderHomeView, LeftPanel, PanelClock, RebaseBanner, RightPanel, StatusBar, TitleBar, Toolbar,
 };
 use gitaverse_ui_theme::metrics::{font, layout};
-use gitaverse_ui_theme::widgets::{Pane, SplitPane, StackPane, Starfield};
+use gitaverse_ui_theme::widgets::{Pane, SplitPane, StackPane, Starfield, press_watch};
 use gitaverse_ui_theme::{StoreHandle, fonts, set_theme, theme};
 use gpui::{
     AnyView, App, AppContext as _, Bounds, Context, Entity, ExternalPaths, FocusHandle, Focusable,
@@ -781,6 +781,7 @@ impl Render for DesktopWindow {
             .on_action(cx.listener(Self::focus_filter))
             .on_click(move |_, _, _| close_menus.close_menus())
             .child(Starfield::new())
+            .child(press_watch())
             .child(self.title.clone())
             .when_some(sketch.filter(|_| !covered), |root, view| {
                 root.child(div().id("imagination-tab").flex_1().min_h_0().child(view))

@@ -16,7 +16,8 @@ use gitaverse_ui_model::demo::{lane, short_sha};
 use gitaverse_ui_model::{BottomPane, Modal, Selection, ThemeKind};
 use gitaverse_ui_overlays::dialog_title;
 use gitaverse_ui_theme::theme;
-use gpui::TestAppContext;
+use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
+use gpui::{Modifiers, TestAppContext};
 
 use support::{Win, demo};
 
@@ -36,6 +37,20 @@ fn title(w: &Win<'_>) -> String {
 }
 
 // ------------------------------------------------------------------ window
+
+/// A quick click opens the menu before the hint of its button was due: the hint stays away.
+#[gpui::test]
+fn no_hint_comes_up_over_the_menu_that_a_click_opened(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    let caret = w.must("pull-options").center();
+    w.window.simulate_mouse_move(caret, None, Modifiers::none());
+    w.window.executor().advance_clock(TOOLTIP_DELAY / 2);
+    w.click("pull-options");
+    assert!(w.has("pull-menu"));
+    w.window.executor().advance_clock(TOOLTIP_DELAY);
+    w.settle();
+    assert!(w.has("pull-menu") && !w.has("tooltip"));
+}
 
 #[gpui::test]
 fn shows_tabs_toolbar_graph_working_changes_and_the_selected_diff(cx: &mut TestAppContext) {

@@ -18,16 +18,16 @@ use gitaverse_ui_theme::widgets::{
     Button, ChipButton, ContextMenu, DelayedShow, GRAPH_TIP_DELAY, IconButton, MenuItem, Progress,
     Seg, SegButton, SplitPane, Starfield, TOOLTIP_DELAY, Tab, ToastCard, ToastKindStyle,
     ToastStack, bare_input, field, filter_box, focus_ring_shadows, menu, menu_separator,
-    scroll_area, tab_list,
+    press_watch, scroll_area, tab_list,
 };
 use gitaverse_ui_theme::{
     Avatar, Icon, IconName, StatusBadge, Theme, palette, path_label, set_theme, theme,
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Render, ScrollDelta,
-    ScrollWheelEvent, Styled as _, TestAppContext, VisualTestContext, Window, div, point,
-    prelude::FluentBuilder as _, px, size,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, ParentElement as _, Pixels, Point,
+    Render, ScrollDelta, ScrollWheelEvent, Styled as _, TestAppContext, VisualTestContext, Window,
+    div, point, prelude::FluentBuilder as _, px, size,
 };
 use gpui_component::input::InputState;
 
@@ -79,7 +79,7 @@ fn open(
     window
 }
 
-fn bounds(window: &mut VisualTestContext, selector: &'static str) -> gpui::Bounds<gpui::Pixels> {
+fn bounds(window: &mut VisualTestContext, selector: &'static str) -> gpui::Bounds<Pixels> {
     window
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("no element {selector}"))
@@ -312,6 +312,63 @@ fn tooltips_show_after_the_delay(cx: &mut TestAppContext) {
     window.executor().advance_clock(Duration::from_secs(1));
     window.run_until_parked();
     assert_eq!(window.debug_bounds("tooltip"), None);
+}
+
+/// Two buttons with tooltips in a window that watches its presses, and their middles.
+fn watched(cx: &mut TestAppContext) -> (&mut VisualTestContext, Point<Pixels>, Point<Pixels>) {
+    let window = open(cx, |_, _| {
+        div()
+            .flex()
+            .gap(px(200.0))
+            .p(px(40.0))
+            .child(press_watch())
+            .child(IconButton::new("one", IconName::Add, "One").title("One"))
+            .child(IconButton::new("two", IconName::Add, "Two").title("Two"))
+            .into_any_element()
+    });
+    let one = bounds(window, "icon-button-one").center();
+    let two = bounds(window, "icon-button-two").center();
+    (window, one, two)
+}
+
+/// Rests the pointer at `at` for `time`; whether a tooltip shows then.
+fn rest(window: &mut VisualTestContext, at: Point<Pixels>, time: Duration) -> bool {
+    window.simulate_mouse_move(at, None, Modifiers::none());
+    window.run_until_parked();
+    window.executor().advance_clock(time);
+    window.run_until_parked();
+    window.debug_bounds("tooltip").is_some()
+}
+
+#[gpui::test]
+fn a_press_keeps_the_hint_of_what_it_pressed_away(cx: &mut TestAppContext) {
+    let (window, one, two) = watched(cx);
+    let away = point(px(900.0), px(700.0));
+    let near = one + point(px(3.0), px(0.0));
+    // Pressed while the hint waits for its delay: it does not come up over what the click
+    // opened, nor with a small move there.
+    assert!(!rest(window, one, TOOLTIP_DELAY / 2));
+    window.simulate_click(one, Modifiers::none());
+    assert!(!rest(window, one, TOOLTIP_DELAY));
+    assert!(!rest(window, near, TOOLTIP_DELAY));
+    // It comes back with the pointer, and the next control has its own at once.
+    rest(window, away, TOOLTIP_DELAY);
+    assert!(rest(window, one, TOOLTIP_DELAY));
+    window.simulate_click(one, Modifiers::none());
+    assert!(!rest(window, near, TOOLTIP_DELAY));
+    assert!(rest(window, two, TOOLTIP_DELAY));
+}
+
+#[gpui::test]
+fn a_drop_keeps_the_hint_of_its_target_away(cx: &mut TestAppContext) {
+    let (window, one, two) = watched(cx);
+    window.simulate_mouse_down(one, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_move(two, MouseButton::Left, Modifiers::none());
+    window.executor().advance_clock(TOOLTIP_DELAY / 2);
+    window.simulate_mouse_up(two, MouseButton::Left, Modifiers::none());
+    assert!(!rest(window, two, TOOLTIP_DELAY));
+    rest(window, one, TOOLTIP_DELAY);
+    assert!(rest(window, two, TOOLTIP_DELAY));
 }
 
 /// A view with a delayed tooltip, like the graph's commit card.
