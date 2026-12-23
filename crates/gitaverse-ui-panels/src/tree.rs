@@ -153,6 +153,9 @@ pub struct Row {
     pub icon_color: String,
     /// The text.
     pub label: String,
+    /// The length in bytes of the start of a worktree's name that is the main folder's name: it
+    /// tells no rows apart, so it is drawn quiet and cut first. 0 on every other row.
+    pub shared_start: usize,
     /// Bold (the checked-out branch).
     pub bold: bool,
     /// Text on the right (`↑1 ↓0`, `local`, `#42`).
@@ -248,6 +251,7 @@ fn row(key: impl Into<String>, icon: IconName, label: impl Into<String>) -> Row 
         fill: false,
         icon_color: color::MUTED.to_owned(),
         label: label.into(),
+        shared_start: 0,
         bold: false,
         meta: String::new(),
         meta_color: color::MUTED.to_owned(),
@@ -278,7 +282,9 @@ fn mark_elsewhere(s: &AppState, branch: &str, mut row: Row) -> Row {
 }
 
 /// The row of a worktree: its folder's name, the branch or commit at the right, and its marks.
-fn worktree_row(w: &Worktree) -> Row {
+/// `main` is the name of the main folder, with which those of the others often begin.
+fn worktree_row(w: &Worktree, main: &str) -> Row {
+    let rest = w.name().strip_prefix(main);
     let marks = WorktreeMarks {
         shown: w.is_current,
         changes: w.changes.unwrap_or_default(),
@@ -286,6 +292,11 @@ fn worktree_row(w: &Worktree) -> Row {
         missing: w.missing.is_some(),
     };
     Row {
+        shared_start: if rest.is_some_and(|rest| !rest.is_empty()) {
+            main.len()
+        } else {
+            0
+        },
         bold: marks.shown,
         meta: w.place(),
         title: Some(w.tooltip()),
@@ -305,6 +316,7 @@ pub(crate) fn worktree_key(path: &str) -> String {
 /// first section, since below dozens of branches nobody would see it.
 fn worktrees_section(s: &AppState) -> Section {
     let rows = s.worktree_rows().unwrap_or_default().list;
+    let main = rows.iter().find(|w| w.is_main).map_or("", Worktree::name);
     Section {
         title: "Worktrees",
         key: if rows.len() > 1 {
@@ -315,7 +327,7 @@ fn worktrees_section(s: &AppState) -> Section {
         action: IconName::Add,
         action_title: "New worktree",
         on_action: RowAction::NewWorktree,
-        rows: rows.iter().map(worktree_row).collect(),
+        rows: rows.iter().map(|w| worktree_row(w, main)).collect(),
     }
 }
 

@@ -33,7 +33,7 @@ pub(crate) const BANNER_GAP: Pixels = px(14.0);
 pub(crate) const TREE_ICON: Pixels = px(15.0);
 /// The letters of a branch that a worktree's row must have room for; with less it is not shown
 /// (Rust addition).
-pub(crate) const WORKTREE_BRANCH_LETTERS: usize = 6;
+pub(crate) const WORKTREE_BRANCH_LETTERS: usize = 12;
 /// The width of a letter of Geist Mono, in font sizes.
 pub(crate) const MONO_ADVANCE: f32 = 0.6;
 /// The dot before a worktree's number of changed files (Rust addition).

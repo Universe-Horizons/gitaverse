@@ -550,3 +550,27 @@ fn branches_have_a_menu_with_their_own_name() {
     }));
     assert_eq!(menus("Tags").len(), 0);
 }
+
+#[test]
+fn a_worktree_s_name_that_begins_like_the_main_folder_s_says_how_far() {
+    let folder = |path: &str| Worktree {
+        path: path.to_owned(),
+        ..Worktree::default()
+    };
+    let s = with_worktrees(vec![
+        folder("/code/shop-login"),
+        folder("/code/books"),
+        folder("/other/shop"),
+    ]);
+    let secs = sections(&s);
+    let rows = &section(&secs, "Worktrees").rows;
+    let start = |name: &str, path: &str| {
+        let row = rows.iter().find(|r| r.key == worktree_key(path)).unwrap();
+        assert_eq!(row.label, name, "the name itself stays whole");
+        &row.label[..row.shared_start]
+    };
+    assert_eq!(start("shop-login", "/code/shop-login"), "shop");
+    assert_eq!(start("books", "/code/books"), "");
+    // Nothing of a folder of the same name would be left.
+    assert_eq!(start("shop", "/other/shop"), "");
+}

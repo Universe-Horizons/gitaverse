@@ -23,11 +23,11 @@ use gitaverse_ui_theme::widgets::{
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, css_color, fonts, theme};
 use gpui::{
-    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight,
+    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, KeyDownEvent, ListOffset, MouseButton,
     ParentElement as _, Pixels, Point, Render, Rgba, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, list, point,
-    prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window, div, list,
+    point, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 
@@ -355,13 +355,35 @@ fn section_link(
         .into_any_element()
 }
 
+/// Cuts a name that is too long: at the end, or at the start when that says the least.
+fn cut_name(name: Div, at_start: bool) -> Div {
+    if at_start {
+        name.overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis_start()
+    } else {
+        name.truncate()
+    }
+}
+
+/// The name of a row. What a worktree's name has in common with the main folder's is quiet.
+fn row_name(r: &Row, t: &Theme) -> StyledText {
+    let quiet = HighlightStyle {
+        color: Some(t.muted.into()),
+        ..HighlightStyle::default()
+    };
+    let shared = (r.shared_start > 0).then_some((0..r.shared_start, quiet));
+    StyledText::new(r.label.clone()).with_highlights(shared)
+}
+
 /// The branch of a worktree, at the right in the room that the folder's name leaves: the name is
 /// what tells the rows apart. Branches of one kind start alike, so a long one loses its start;
-/// with room for a few letters only it is not shown at all. The tooltip has it whole.
+/// a short one is whole or not shown at all, since its last letters alone say nothing. The tooltip has it whole.
 fn worktree_branch(id: &str, branch: &str, color: Rgba) -> Div {
     let selector = format!("{id}-branch");
     let letters = branch.chars().count().min(sizes::WORKTREE_BRANCH_LETTERS);
-    let least = font::CAPTION * sizes::MONO_ADVANCE * f32::from(u8::try_from(letters).unwrap_or(0));
+    let letters = f32::from(u8::try_from(letters).unwrap_or(0));
+    let least = (font::CAPTION * sizes::MONO_ADVANCE * letters).ceil();
     let line = font::CAPTION * 1.6;
     // Too narrow for `least`, the text goes to a second line, which is outside the box.
     div()
@@ -513,6 +535,7 @@ fn tree_row(
     let marks = r.worktree.as_ref().map(|m| worktree_marks(&id, m, t));
     let branch = worktree_branch(&id, &r.meta, meta_color);
     let elsewhere = format!("{id}-elsewhere");
+    let name = format!("{id}-name");
     // A compact panel leaves out how a branch stands to its remote.
     let all = room == Room::Whole || r.tools.is_empty();
     let faded = r.dim || r.worktree.as_ref().is_some_and(|m| m.missing);
@@ -593,7 +616,7 @@ fn tree_row(
                 .min_w_0()
                 // A worktree's marks follow its name, so the name takes only its own width.
                 .when(!once, gpui::Styled::flex_1)
-                .truncate()
+                .map(|d| cut_name(d, r.shared_start > 0))
                 .text_size(font::UI)
                 .font_weight(if r.bold {
                     font::SEMIBOLD
@@ -601,7 +624,8 @@ fn tree_row(
                     FontWeight::NORMAL
                 })
                 .when(faded, |d| d.text_color(t.muted))
-                .child(r.label.clone()),
+                .debug_selector(move || name)
+                .child(row_name(r, t)),
         )
         .children(marks)
         .when(r.elsewhere, |d| {

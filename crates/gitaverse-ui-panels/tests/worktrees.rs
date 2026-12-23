@@ -183,6 +183,37 @@ impl Render for Narrow {
     }
 }
 
+/// "…velop" is harder to read than nothing.
+#[gpui::test]
+fn a_short_branch_is_whole_or_not_shown(cx: &mut TestAppContext) {
+    let branch = "develop";
+    let names: Vec<String> = (3..=16).map(|n| "x".repeat(n)).collect();
+    let list: Vec<Worktree> = std::iter::once(row(SHOP, "main"))
+        .chain(names.iter().map(|n| row(&format!("/code/{n}"), branch)))
+        .collect();
+    let f = Fixture::new(Some(bridge(&list)));
+    f.ex.run(f.store.open_repository(SHOP));
+    cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
+    let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&f.store), cx));
+    let (_, window) =
+        cx.add_window_view(|window, cx| Narrow(cx.new(|cx| LeftPanel::new(handle, window, cx))));
+    window.simulate_resize(size(px(600.0), px(900.0)));
+    settle(window, &f);
+    let mut shown = 0;
+    for name in &names {
+        let id = format!("tree-row-wt:/code/{name}");
+        let row = bounds(window, &id).unwrap();
+        let words = bounds(window, &format!("{id}-branch")).unwrap();
+        if words.top() < row.center().y {
+            shown += 1;
+            // Seven letters, each 0.6 of the font's size.
+            let whole = gitaverse_ui_theme::metrics::font::CAPTION * (7.0 * 0.6);
+            assert!(words.size.width >= whole, "{name}: {words:?}");
+        }
+    }
+    assert!(shown > 0 && shown < names.len(), "{shown}");
+}
+
 #[gpui::test]
 fn the_marks_stay_visible_in_a_narrow_panel_and_the_button_comes_with_the_pointer(
     cx: &mut TestAppContext,
